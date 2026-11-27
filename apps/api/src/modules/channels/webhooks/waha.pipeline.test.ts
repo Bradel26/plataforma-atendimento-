@@ -14,8 +14,10 @@ const db = vi.hoisted(() => ({
   messageFindUnique: vi.fn(),
   messageCreate: vi.fn(),
   contactFindFirst: vi.fn(),
+  contactFindMany: vi.fn().mockResolvedValue([]),
   contactCreate: vi.fn(),
   conversationFindFirst: vi.fn(),
+  conversationFindMany: vi.fn().mockResolvedValue([]),
   conversationCreate: vi.fn(),
   conversationUpdate: vi.fn(),
   queueFindFirst: vi.fn(),
@@ -26,8 +28,8 @@ const db = vi.hoisted(() => ({
 vi.mock('../../../lib/prisma', () => ({
   prisma: {
     message: { findUnique: db.messageFindUnique, create: db.messageCreate },
-    contact: { findFirst: db.contactFindFirst, create: db.contactCreate, findUniqueOrThrow: vi.fn() },
-    conversation: { findFirst: db.conversationFindFirst, create: db.conversationCreate, update: db.conversationUpdate, updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    contact: { findFirst: db.contactFindFirst, findMany: db.contactFindMany, create: db.contactCreate, findUniqueOrThrow: vi.fn() },
+    conversation: { findFirst: db.conversationFindFirst, findMany: db.conversationFindMany, create: db.conversationCreate, update: db.conversationUpdate, updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     queue: { findFirst: db.queueFindFirst },
     user: { findUnique: vi.fn().mockResolvedValue({ nome: 'Dono' }) },
     channelConfig: { findFirst: db.channelConfigFindFirst, update: db.channelConfigUpdate },
