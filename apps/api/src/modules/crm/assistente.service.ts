@@ -489,6 +489,8 @@ async function perguntarAoOllama(
         model: env.CRM_IA_OLLAMA_MODELO ?? env.OPORTUNIDADE_IA_OLLAMA_MODELO,
         stream: false,
         think: false,
+        // Mantém o modelo carregado: recarregar do disco depois de ociosidade soma dezenas de segundos.
+        keep_alive: '30m',
         ...(formato ? { format: formato } : {}),
         options: { temperature: 0, num_ctx: 4096, num_predict: 256 },
         messages: mensagens,
@@ -525,7 +527,8 @@ export async function perguntarAoAssistenteCrm(
     if (!temModulo(acesso, 'crm')) return acessoNegado('CRM');
     return resumirVidaDoCliente(pergunta, contatoId, acesso);
   }
-  let plano = planoRapido(pergunta);
+  // Regras primeiro (instantâneo); o modelo só planeja o que elas não entendem, porque cada chamada leva segundos.
+  let plano = planoRapido(pergunta) ?? planoPorRegras(pergunta);
   if (!plano) {
     const conteudoPlano = await perguntarAoOllama([
       { role: 'system', content: PROMPT_PLANO },
@@ -734,6 +737,12 @@ export async function perguntarAoAssistenteCrm(
 
   if (planoRapido(pergunta)) {
     return { resposta: respostaRapida(plano, total), fonte: plano.entidade, total, motor: 'crm-direto' };
+  }
+  if (plano.entidade === 'oportunidades' && plano.metrica === 'valor_total' && valorTotal !== null) {
+    // Valor e quantidade já estão calculados: responder direto evita uma segunda chamada ao modelo.
+    const reais = valorTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const contagem = respostaRapida({ ...plano, metrica: 'contagem' }, total).replace(/\.$/, '');
+    return { resposta: `${contagem}, somando ${reais}.`, fonte: plano.entidade, total, valorTotal, motor: 'crm-direto' };
   }
 
   const respostaFinal = await responderComEvidencias(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { conferePlano } from './assistente.confere';
 import { PERGUNTAS_DE_REFERENCIA } from './assistente.perguntas';
-import { periodoDaPergunta, planoPorRegras, planoRapido, refinarPlano, type Plano } from './assistente.plano';
+import { nomeCitado, periodoDaPergunta, planoPorRegras, planoRapido, refinarPlano, type Plano } from './assistente.plano';
 
 const base: Plano = { entidade: 'contatos', metrica: 'lista', situacao: 'TODAS', busca: null, periodoDias: null };
 
@@ -45,8 +45,18 @@ describe('refinarPlano (corrige o que o modelo pequeno erra)', () => {
 
 describe('planoPorRegras (reserva quando o modelo falha)', () => {
   it('monta o plano só pelo texto e devolve nulo sem entidade', () => {
-    expect(planoPorRegras('Mostre as empresas de Recife')).toMatchObject({ entidade: 'empresas', metrica: 'lista', busca: null });
+    expect(planoPorRegras('Mostre as empresas de Recife')).toMatchObject({ entidade: 'empresas', metrica: 'lista', busca: 'Recife' });
     expect(planoPorRegras('bom dia')).toBeNull();
+  });
+});
+
+describe('nomeCitado', () => {
+  it('pega o nome próprio, não siglas nem a primeira palavra', () => {
+    expect(nomeCitado('Resuma a conversa com o cliente Kauã')).toBe('Kauã');
+    expect(nomeCitado('Faça um resumo da conversa com o Pedro Souza')).toBe('Pedro Souza');
+    expect(nomeCitado('Quais parceiros TIM estão travados na esteira?')).toBeNull();
+    expect(nomeCitado('Quanto tenho em negócios?')).toBeNull();
+    expect(nomeCitado('Procure o contato "Maria das Dores"')).toBe('Maria das Dores');
   });
 });
 

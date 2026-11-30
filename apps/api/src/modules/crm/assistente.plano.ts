@@ -72,18 +72,19 @@ const SITUACOES_VALIDAS: Partial<Record<Entidade, Situacao[]>> = {
 const SEM_BUSCA: Entidade[] = ['dashboard', 'monitoramento', 'gestao', 'desempenho', 'configuracoes', 'auditoria', 'chamados_ti'];
 
 export function entidadeDaPergunta(n: string): Entidade | null {
-  if (/\b(dashboard|painel|indicadores?|csat|nps|tme|tma|visao geral|tempo medio de (primeira )?resposta)\b/.test(n)) return 'dashboard';
-  if (/\b(monitoramento|agentes? online|quem esta online|equipe online|status da equipe)\b/.test(n)) return 'monitoramento';
+  if (/\b(dashboard|painel|indicadores?|csat|nps|tme|tma|satisfacao|visao geral|tempo medio de (primeira )?resposta)\b/.test(n)) return 'dashboard';
+  if (/\b(monitoramento|agentes? online|quem esta online|equipe online|status da equipe)\b/.test(n)
+    || (/\b(agentes?|atendentes?|equipe|time|quem)\b/.test(n) && /\b(online|disponiveis?|disponivel)\b/.test(n))) return 'monitoramento';
   if (/\b(auditoria|conversas? de qualquer equipe|conversas? auditadas?)\b/.test(n)) return 'auditoria';
   if (/\b(chamado(s)? de ti|chamados? internos|problemas? de ti)\b/.test(n)) return 'chamados_ti';
   if (/\b(campanhas?|disparos?|envios?)\b/.test(n)) return 'campanhas';
   if (/\b(desempenho|performance|produtividade|sla por consultor)\b/.test(n)) return 'desempenho';
   if (/\b(esteira|credenciamentos?|parceiros? parados?|etapas? do credenciamento)\b/.test(n)) return 'esteira';
   if (/\b(gestao|gargalos?|atrasos?|etapa mais lenta|sem interacao)\b/.test(n)) return 'gestao';
-  if (/\b(configuracoes?|canais?|filas?)\b/.test(n) && /\b(ativos?|configuradas?|cadastradas?|existem|temos)\b/.test(n)) return 'configuracoes';
+  if (/\b(configuracoes?|canais?|filas?)\b/.test(n) && /\b(ativos?|configuradas?|cadastradas?|conectad[oa]s?|existem|temos)\b/.test(n)) return 'configuracoes';
   if (/\b(ligac(ao|oes)|chamadas?|telefonia)\b/.test(n)) return 'chamadas';
   if (/\b(conversas?|atendimentos?|mensagens?)\b/.test(n)) return 'conversas';
-  if (/\b(oportunidades?|negocios?)\b/.test(n)) return 'oportunidades';
+  if (/\b(oportunidades?|negocios?|negociacao|propostas?)\b/.test(n)) return 'oportunidades';
   if (/\b(contatos?)\b/.test(n)) return 'contatos';
   if (/\b(empresas?)\b/.test(n)) return 'empresas';
   if (/\b(tarefas?|atividades?)\b/.test(n)) return 'atividades';
@@ -111,7 +112,7 @@ export function situacaoDaPergunta(entidade: Entidade, n: string): Situacao | nu
     case 'chamadas':
       return /\b(nao atendida|nao atendidas|perdida|perdidas|sem resposta)\b/.test(n) ? 'NAO_ATENDIDAS' : null;
     case 'campanhas':
-      if (/\b(falharam|falhou|falhas?|com erro)\b/.test(n)) return 'FALHAS';
+      if (/\b(falharam|falhou|falhas?|com erro|deram erro|deu erro|erros?)\b/.test(n)) return 'FALHAS';
       if (/\b(ativas?|em andamento)\b/.test(n)) return 'ATIVAS';
       return null;
     case 'chamados_ti':
@@ -184,6 +185,22 @@ export function refinarPlano(pergunta: string, plano: Plano): Plano {
 export function planoPorRegras(pergunta: string): Plano | null {
   const entidade = entidadeDaPergunta(semAcento(pergunta));
   if (!entidade) return null;
-  return refinarPlano(pergunta, { entidade, metrica: 'lista', situacao: 'TODAS', busca: null, periodoDias: null });
+  return refinarPlano(pergunta, { entidade, metrica: 'lista', situacao: 'TODAS', busca: nomeCitado(pergunta), periodoDias: null });
+}
+
+/** Siglas e produtos que aparecem com maiúscula mas não são o nome de quem se procura. */
+const NAO_E_NOME = new Set(['tim', 'ti', 'csat', 'nps', 'tme', 'tma', 'crm', 'cnpj', 'whatsapp', 'starlink', 'protheus']);
+
+/** Primeiro nome próprio da pergunta: sequência de palavras com inicial maiúscula (fora a primeira) ou texto entre aspas. */
+export function nomeCitado(pergunta: string): string | null {
+  const aspas = pergunta.match(/["“]([^"”]{2,80})["”]/);
+  if (aspas?.[1]) return aspas[1].trim();
+  const palavras = pergunta.replace(/[?.!,;:]+/g, ' ').split(/\s+/).filter(Boolean).slice(1);
+  const nome: string[] = [];
+  for (const palavra of palavras) {
+    if (/^\p{Lu}/u.test(palavra) && !NAO_E_NOME.has(semAcento(palavra))) nome.push(palavra);
+    else if (nome.length > 0) break;
+  }
+  return nome.length > 0 ? nome.join(' ') : null;
 }
 

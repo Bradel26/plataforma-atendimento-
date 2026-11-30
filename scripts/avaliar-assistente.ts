@@ -8,17 +8,20 @@ import { PROMPT_PLANO, formatoPlano, planoRapido, planoPorRegras, planoSchema, r
 import { conferePlano } from '../apps/api/src/modules/crm/assistente.confere';
 
 async function main() {
-  const modelo = process.argv[2] ?? 'qwen3:1.7b';
-  const url = process.argv[3] ?? 'http://127.0.0.1:11434';
+  const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const soRegras = process.argv.includes('--regras');
+  const modelo = args[0] ?? 'qwen3:1.7b';
+  const url = args[1] ?? 'http://127.0.0.1:11434';
   let ok = 0;
   let viaRegra = 0;
   const falhas: string[] = [];
   const total: Record<string, number> = {};
   const acertos: Record<string, number> = {};
   for (const caso of PERGUNTAS_DE_REFERENCIA) {
-    let plano = planoRapido(caso.pergunta);
+    // Mesmo caminho do servico: regras primeiro; o modelo so entra quando as regras nao acham a entidade.
+    let plano = planoRapido(caso.pergunta) ?? planoPorRegras(caso.pergunta);
     if (plano) viaRegra += 1;
-    if (!plano) {
+    if (!plano && !soRegras) {
       const r = await fetch(new URL('/api/chat', url), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
