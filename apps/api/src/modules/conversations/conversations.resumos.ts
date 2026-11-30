@@ -95,6 +95,7 @@ async function resumirTrecho(linhas: string): Promise<ResultadoResumo> {
         model: cfg.modelo,
         stream: false,
         think: false,
+        keep_alive: '30m',
         format: formato,
         // num_predict e repeat_penalty: o modelo pequeno as vezes entra em repeticao e so para no timeout.
         options: { temperature: 0, num_ctx: 4096, num_predict: 256, repeat_penalty: 1.1 },

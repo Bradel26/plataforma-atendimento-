@@ -73,6 +73,8 @@ export function AssistenteGlobal() {
   const campoRef = useRef<HTMLTextAreaElement>(null);
   const [posicao, setPosicao] = useState<Posicao>(posicaoInicial);
   const arrasto = useRef<{ dx: number; dy: number; x0: number; y0: number; moveu: boolean } | null>(null);
+  /** O clique que o navegador dispara ao soltar depois de arrastar nao deve abrir/fechar o painel. */
+  const arrastou = useRef(false);
 
   // Janela redimensionada (ou escala do Windows mudou): a bola nao pode ficar fora da tela.
   useEffect(() => {
@@ -82,18 +84,25 @@ export function AssistenteGlobal() {
   }, []);
 
   const iniciarArrasto = (e: EventoPonteiro<HTMLButtonElement>) => {
+    arrastou.current = false;
     arrasto.current = { dx: e.clientX - posicao.x, dy: e.clientY - posicao.y, x0: e.clientX, y0: e.clientY, moveu: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const moverArrasto = (e: EventoPonteiro<HTMLButtonElement>) => {
     const a = arrasto.current;
     if (!a) return;
+    // Sem botao apertado nao ha arrasto: era isso que deixava a bolinha "grudada" no mouse depois de um clique.
+    if (e.buttons === 0) { arrasto.current = null; return; }
     if (!a.moveu && Math.hypot(e.clientX - a.x0, e.clientY - a.y0) < 5) return;
     a.moveu = true;
     setPosicao(limitar({ x: e.clientX - a.dx, y: e.clientY - a.dy }));
   };
-  const terminarArrasto = () => {
-    if (arrasto.current?.moveu) {
+  const terminarArrasto = (e: EventoPonteiro<HTMLButtonElement>) => {
+    const moveu = arrasto.current?.moveu ?? false;
+    arrasto.current = null;
+    arrastou.current = moveu;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (moveu) {
       try { localStorage.setItem(CHAVE_POSICAO, JSON.stringify(posicao)); } catch { /* ignora */ }
     }
   };
@@ -266,7 +275,8 @@ export function AssistenteGlobal() {
         onPointerDown={iniciarArrasto}
         onPointerMove={moverArrasto}
         onPointerUp={terminarArrasto}
-        onClick={() => { if (arrasto.current?.moveu) { arrasto.current = null; return; } setAberto((valor) => !valor); }}
+        onPointerCancel={terminarArrasto}
+        onClick={() => { if (arrastou.current) { arrastou.current = false; return; } setAberto((valor) => !valor); }}
         title="Arraste para mover"
         className="anel-de-foco flex h-14 w-14 touch-none cursor-grab active:cursor-grabbing items-center justify-center rounded-full bg-violet-600 text-white shadow-lg shadow-violet-900/25 transition hover:scale-105 hover:bg-violet-700 focus-visible:outline-violet-400"
       >
