@@ -16,6 +16,10 @@ import { pilulaDoFunil, semFiltroDoFunil } from './funilEsteira';
 import { UFS } from './ufs';
 
 const ESPERA_BUSCA_MS = 350;
+/** Filtros que a Agenda deixa à vista; o resto conta em "Mais filtros". */
+const RAPIDOS_VAZIOS = { responsavelIds: undefined, ufs: undefined, etapas: undefined, paradoHaMaisDe: undefined } as const;
+/** "Só os parados": parado há mais de N dias (7 é o prazo padrão das etapas). */
+const DIAS_PARADO_RAPIDO = 7;
 
 const SITUACOES_PADRAO: Record<EstruturaEsteira['operacao'], Opcao[]> = {
   TIM: [
@@ -285,16 +289,19 @@ export function BarraDeFiltros({
   aoMudar,
   favoritos,
   aoMudarFavoritos,
+  simples = false,
 }: {
   estrutura: EstruturaEsteira;
   filtros: FiltrosEsteira;
   aoMudar: (f: FiltrosEsteira) => void;
   favoritos: FavoritoEsteira[];
   aoMudarFavoritos: (lista: FavoritoEsteira[]) => void;
+  /** Modo da Agenda: poucos filtros à vista (busca, responsável, UF, etapa, parados); o resto em "Mais filtros". */
+  simples?: boolean;
 }) {
   const { usuario } = useAuth();
   const responsaveis = useResponsaveis();
-  const [expandido, setExpandido] = useState(() => quantosFiltros({ ...filtros, busca: undefined }) > 0);
+  const [expandido, setExpandido] = useState(() => quantosFiltros({ ...filtros, busca: undefined, ...(simples ? RAPIDOS_VAZIOS : {}) }) > 0);
   const [busca, setBusca] = useState(filtros.busca ?? '');
   const [cidades, setCidades] = useState((filtros.cidades ?? []).join(', '));
   const idPainel = useId();
@@ -339,6 +346,44 @@ export function BarraDeFiltros({
   const mudarEspecifico = (chave: string, valor: unknown) =>
     estrutura.operacao === 'TIM' ? mudarTim({ [chave]: valor }) : mudarStarlink({ [chave]: valor });
 
+  const filtroResponsavel = (
+    <>
+          {responsaveis ? (
+            <MultiSelecao
+              rotulo="Responsável"
+              opcoes={responsaveis.map((u) => ({ valor: u.id, rotulo: u.nome }))}
+              valores={filtros.responsavelIds}
+              aoMudar={(v) => mudar({ responsavelIds: v })}
+            />
+          ) : (
+            usuario && (
+              <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={soOsMeus}
+                  onChange={(e) => mudar({ responsavelIds: e.target.checked ? [usuario.id] : undefined })}
+                />
+                Só os meus
+              </label>
+            )
+          )}
+    </>
+  );
+  const filtroUf = (
+    <MultiSelecao rotulo="UF" opcoes={UFS.map((uf) => ({ valor: uf, rotulo: uf }))} valores={filtros.ufs} aoMudar={(v) => mudar({ ufs: v })} />
+  );
+  const filtroEtapa = (
+  <MultiSelecao
+      rotulo="Etapa"
+      opcoes={etapas}
+      valores={filtros.etapas}
+      aoMudar={(v) => mudar({ etapas: v as ChaveEtapa[] | undefined })}
+    />
+  );
+
+  const soParados = filtros.paradoHaMaisDe !== undefined && filtros.paradoHaMaisDe > 0;
+  const avancados = quantosFiltros({ ...filtros, busca: undefined, ...RAPIDOS_VAZIOS });
+
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -349,13 +394,35 @@ export function BarraDeFiltros({
           rotulo="Buscar parceiro"
           className="sm:w-80"
         />
+        {simples && (
+          <>
+            <span title="Escolha de quem é a carteira de parceiros">{filtroResponsavel}</span>
+            <span title="Estado do parceiro">{filtroUf}</span>
+            <span title="Em que fase do credenciamento o parceiro está">{filtroEtapa}</span>
+            <label
+              title={`Mostra só quem está há mais de ${DIAS_PARADO_RAPIDO} dias sem andar de etapa`}
+              className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition ${
+                soParados
+                  ? 'border-transparent bg-[var(--brand-primary)]/10 font-semibold text-[var(--brand-primary)]'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={soParados}
+                onChange={(e) => mudar({ paradoHaMaisDe: e.target.checked ? DIAS_PARADO_RAPIDO : undefined })}
+              />
+              Só os parados
+            </label>
+          </>
+        )}
         <button
           type="button"
           aria-expanded={expandido}
           aria-controls={idPainel}
           onClick={() => setExpandido((e) => !e)}
           className={`anel-de-foco inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 text-sm transition ${
-            total > (filtros.busca ? 1 : 0)
+            (simples ? avancados : total - (filtros.busca ? 1 : 0)) > 0
               ? 'border-transparent bg-[var(--brand-primary)]/10 font-semibold text-[var(--brand-primary)]'
               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
           }`}
@@ -363,7 +430,8 @@ export function BarraDeFiltros({
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
             <path d="M3 5h18M6 12h12M10 19h4" />
           </svg>
-          Filtros{total ? ` (${total})` : ''}
+          {simples ? 'Mais filtros' : 'Filtros'}
+          {(simples ? avancados : total) ? ` (${simples ? avancados : total})` : ''}
         </button>
         <Favoritos favoritos={favoritos} filtros={filtros} aoAplicar={aoMudar} aoMudarFavoritos={aoMudarFavoritos} />
         <Button variante="neutro" onClick={() => aoMudar({})} disabled={total === 0} className="h-10">
@@ -391,26 +459,8 @@ export function BarraDeFiltros({
 
       {expandido && (
         <div id={idPainel} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
-          {responsaveis ? (
-            <MultiSelecao
-              rotulo="Responsável"
-              opcoes={responsaveis.map((u) => ({ valor: u.id, rotulo: u.nome }))}
-              valores={filtros.responsavelIds}
-              aoMudar={(v) => mudar({ responsavelIds: v })}
-            />
-          ) : (
-            usuario && (
-              <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={soOsMeus}
-                  onChange={(e) => mudar({ responsavelIds: e.target.checked ? [usuario.id] : undefined })}
-                />
-                Só os meus
-              </label>
-            )
-          )}
-          <MultiSelecao rotulo="UF" opcoes={UFS.map((uf) => ({ valor: uf, rotulo: uf }))} valores={filtros.ufs} aoMudar={(v) => mudar({ ufs: v })} />
+          {!simples && filtroResponsavel}
+          {!simples && filtroUf}
           <label className="w-full sm:w-52">
             <span className="sr-only">Cidades (separe por vírgula)</span>
             <Input
@@ -424,12 +474,7 @@ export function BarraDeFiltros({
               className="h-10"
             />
           </label>
-          <MultiSelecao
-            rotulo="Etapa"
-            opcoes={etapas}
-            valores={filtros.etapas}
-            aoMudar={(v) => mudar({ etapas: v as ChaveEtapa[] | undefined })}
-          />
+          {!simples && filtroEtapa}
           <MultiSelecao
             rotulo="Situação"
             opcoes={situacoes}
@@ -461,6 +506,7 @@ export function BarraDeFiltros({
             )}
           </Popover>
 
+          {!simples && (
           <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700">
             Parado há mais de
             <input
@@ -478,6 +524,7 @@ export function BarraDeFiltros({
             />
             dias
           </label>
+          )}
 
           {estrutura.filtrosEspecificos.map((f) =>
             f.tipo === 'booleano' ? (

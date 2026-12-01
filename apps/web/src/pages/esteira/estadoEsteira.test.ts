@@ -114,7 +114,7 @@ describe('estado da esteira na URL', () => {
 describe('preferência da esteira', () => {
   it('padrão: kanban, colunas padrão, desvios e saídas recolhidos', () => {
     const p = preferenciaPadrao(estrutura);
-    expect(p.visao).toBe('kanban');
+    expect(p.visao).toBe('agenda');
     expect(p.filtros).toEqual({});
     expect(p.lista.colunas).toEqual(['parceiro', 'telefone', 'vsm']);
     expect(p.lista.ordenacao).toBeNull();
@@ -153,9 +153,9 @@ describe('preferência da esteira', () => {
     expect(normalizarPreferencia([1, 2], estrutura)).toEqual(preferenciaPadrao(estrutura));
   });
 
-  it('visão inválida volta a kanban; descarta colunas que não existem', () => {
+  it('visão inválida volta a agenda; descarta colunas que não existem', () => {
     const p = normalizarPreferencia({ visao: 'xpto', lista: { colunas: ['naoExiste', 'cnpj'] } }, estrutura);
-    expect(p.visao).toBe('kanban');
+    expect(p.visao).toBe('agenda');
     expect(p.lista.colunas).toEqual(['cnpj']);
   });
 

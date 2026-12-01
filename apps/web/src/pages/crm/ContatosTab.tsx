@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alerta, Badge, Button, Card, EmptyState, Field, Input, Select } from '../../components/ui';
+import { Alerta, Button, EmptyState, Field, Input, Select } from '../../components/ui';
+import { CartaoDeAcao, Pilula } from '../../components/ui/CartaoDeAcao';
 import { BarraDeSelecao } from '../../components/ui/BarraDeSelecao';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
@@ -327,16 +328,22 @@ export function ContatosTab({ selecionadoId, aoAbrir, aoFechar, aoVoltar }: Prop
     }
   };
 
+  const totalLista = totalContatos ?? contatos.length;
   const painelLista = (
-      <Card
-        titulo="Contatos"
-        descricao={`${totalContatos ?? contatos.length} contato${(totalContatos ?? contatos.length) === 1 ? '' : 's'} encontrado${(totalContatos ?? contatos.length) === 1 ? '' : 's'}${proximoCursor ? ` · ${contatos.length} carregado${contatos.length === 1 ? '' : 's'}` : ''}`}
-        acao={
-          <Button variante={cadastrando ? 'neutro' : 'primario'} onClick={() => setCadastrando((v) => !v)} aria-expanded={cadastrando}>
-            {cadastrando ? 'Cancelar' : 'Novo contato'}
-          </Button>
-        }
-      >
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Contatos</h2>
+          <p className="mt-0.5 text-[13px] text-slate-600">
+            {`${totalLista} contato${totalLista === 1 ? '' : 's'} encontrado${totalLista === 1 ? '' : 's'}${proximoCursor ? ` · ${contatos.length} carregado${contatos.length === 1 ? '' : 's'}` : ''}`}
+            {' · '}
+            <span className="text-red-700">borda vermelha</span> = retorno atrasado, <span className="text-emerald-700">verde</span> = retorno marcado.
+          </p>
+        </div>
+        <Button variante={cadastrando ? 'neutro' : 'primario'} onClick={() => setCadastrando((v) => !v)} aria-expanded={cadastrando}>
+          {cadastrando ? 'Cancelar' : 'Novo contato'}
+        </Button>
+      </div>
         {cadastrando && (
           /*
             Cadastro manual. A maioria dos contatos nasce sozinha, quando alguem
@@ -420,45 +427,46 @@ export function ContatosTab({ selecionadoId, aoAbrir, aoFechar, aoVoltar }: Prop
           </form>
         )}
 
-        <div className="space-y-2">
-          <Input
-            ref={buscaRef}
-            placeholder="Buscar por nome, e-mail ou telefone"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-          />
-          <div className="grid grid-cols-[1fr_80px] gap-2">
-            <Select aria-label="Filtrar por UF" value={uf} onChange={(e) => setUf(e.target.value)}>
-              <option value="">Todas as UFs</option>
-              {UFS_ATENDIDAS.map((u) => (
-                <option key={u.sigla} value={u.sigla}>{u.sigla} — {u.nome}</option>
-              ))}
-            </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="w-full sm:w-80">
+            <span className="sr-only">Buscar contato</span>
             <Input
-              aria-label="Filtrar por DDD"
+              ref={buscaRef}
+              placeholder="Buscar por nome, e-mail ou telefone"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+            />
+          </label>
+          <Select aria-label="Filtrar por UF" value={uf} onChange={(e) => setUf(e.target.value)} className="h-10 w-auto">
+            <option value="">Todas as UFs</option>
+            {UFS_ATENDIDAS.map((u) => (
+              <option key={u.sigla} value={u.sigla}>{u.sigla} — {u.nome}</option>
+            ))}
+          </Select>
+          <label className="w-24">
+            <span className="sr-only">Filtrar por DDD</span>
+            <Input
               placeholder="DDD"
               value={ddd}
               inputMode="numeric"
               maxLength={2}
               onChange={(e) => setDdd(e.target.value.replace(/\D/g, '').slice(0, 2))}
             />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              tamanho="sm"
-              variante="neutro"
-              disabled={!busca.trim() && !uf && !ddd && tags.length === 0 && ciclos.length === 0}
-              onClick={() => {
-                setBusca('');
-                setUf('');
-                setDdd('');
-                setTags([]);
-                setCiclos([]);
-              }}
-            >
-              Limpar filtros
-            </Button>
-          </div>
+          </label>
+          <Button
+            variante="neutro"
+            className="h-10"
+            disabled={!busca.trim() && !uf && !ddd && tags.length === 0 && ciclos.length === 0}
+            onClick={() => {
+              setBusca('');
+              setUf('');
+              setDdd('');
+              setTags([]);
+              setCiclos([]);
+            }}
+          >
+            Limpar filtros
+          </Button>
         </div>
         <div className="mt-2">
           <FiltroEtiquetas
@@ -547,70 +555,65 @@ export function ContatosTab({ selecionadoId, aoAbrir, aoFechar, aoVoltar }: Prop
                 />
                 <span className="text-xs text-slate-500">Selecionar todos</span>
               </div>
-              <ul className="divide-y divide-slate-100">
-                {contatos.map((c) => (
-                  <li key={c.id} className="flex items-start gap-2 px-1">
-                    <input
-                      type="checkbox"
-                      className="mt-3"
-                      aria-label={`Selecionar ${c.nome}`}
-                      checked={selecionados.has(c.id)}
-                      onChange={() => alternarSelecao(c.id)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => aoAbrir(c.id)}
-                      className={`group flex min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2 py-2.5 text-left transition hover:bg-slate-50 ${
-                        selecionado === c.id
-                          ? 'bg-blue-50/80 ring-1 ring-inset ring-blue-200'
-                          : 'border border-transparent'
-                      }`}
-                    >
-                      <AvatarConversa
-                        conversaId={c.id}
-                        nome={c.nome.trim().split(/\s+/).slice(0, 2).map((parte) => parte[0]).join('').toLocaleUpperCase('pt-BR')}
-                        className="mt-0.5 size-9 text-[11px] ring-1 ring-inset ring-blue-200/70"
-                        avatarPath={`/contatos/${c.id}/avatar`}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex min-w-0 items-center justify-between gap-2">
-                          <span className="truncate text-[13px] font-semibold text-slate-800 group-hover:text-blue-700">{c.nome}</span>
+              <ul className="flex flex-col gap-2.5">
+                {contatos.map((c) => {
+                  const retornoAtrasado = !!c.proximoRetorno && new Date(c.proximoRetorno.prazo) < new Date();
+                  return (
+                    <CartaoDeAcao
+                      key={c.id}
+                      urgencia={retornoAtrasado ? 'alta' : c.proximoRetorno ? 'ok' : 'neutra'}
+                      destaque={selecionado === c.id}
+                      rotulo={`Abrir ${c.nome}`}
+                      aoClicar={() => aoAbrir(c.id)}
+                      antes={
+                        <input
+                          type="checkbox"
+                          className="mt-4"
+                          aria-label={`Selecionar ${c.nome}`}
+                          checked={selecionados.has(c.id)}
+                          onChange={() => alternarSelecao(c.id)}
+                        />
+                      }
+                      icone={
+                        <AvatarConversa
+                          conversaId={c.id}
+                          nome={c.nome.trim().split(/\s+/).slice(0, 2).map((parte) => parte[0]).join('').toLocaleUpperCase('pt-BR')}
+                          className="size-10 text-[11px] ring-1 ring-inset ring-blue-200/70"
+                          avatarPath={`/contatos/${c.id}/avatar`}
+                        />
+                      }
+                      titulo={c.nome}
+                      pilulas={
+                        <>
                           {c.cicloDeVida && (
                             <span title={AJUDA_CICLO_DE_VIDA[c.cicloDeVida]}>
-                              <Badge tom={c.cicloDeVida === 'CLIENTE' ? 'sucesso' : 'neutro'}>
-                                {LABEL_CICLO_DE_VIDA[c.cicloDeVida]}
-                              </Badge>
+                              <Pilula tom={c.cicloDeVida === 'CLIENTE' ? 'verde' : 'cinza'}>{LABEL_CICLO_DE_VIDA[c.cicloDeVida]}</Pilula>
                             </span>
                           )}
-                        </span>
-                        {c.conta && <span className="block truncate text-[11px] font-medium text-slate-600">{c.conta.nome}</span>}
-                        {/* Resumo de agenda: telefone, estado, responsavel e atividade sem abrir a ficha. */}
-                        <span className="mt-1 block truncate text-[11px] text-slate-500">
-                          {[c.telefone ?? c.email ?? 'Sem contato', c.uf].filter(Boolean).join(' · ')}
-                        </span>
-                        <span className="mt-0.5 block truncate text-[10px] text-slate-500">
-                          {c.responsavel ? c.responsavel.nome : 'Sem responsável'}
-                          {c.ultimaInteracaoEm ? ` · Último contato ${dataCurta(c.ultimaInteracaoEm)}` : ''}
-                        </span>
-                        {c.proximoRetorno && (
-                          <span className={`mt-0.5 block truncate text-[10px] font-medium ${
-                            new Date(c.proximoRetorno.prazo) < new Date() ? 'text-red-700' : 'text-[var(--brand-primary)]'
-                          }`}>
-                            Próximo retorno {dataCurta(c.proximoRetorno.prazo)} · {c.proximoRetorno.titulo}
-                          </span>
-                        )}
-                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {typeof c.totalConversas === 'number' && (
-                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
+                          {typeof c.totalConversas === 'number' && c.totalConversas > 0 && (
+                            <Pilula tom="azul">
                               {c.totalConversas} conversa{c.totalConversas === 1 ? '' : 's'}
-                            </span>
+                            </Pilula>
                           )}
                           {c.tags && c.tags.length > 0 && <Etiquetas tags={c.tags} />}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                        </>
+                      }
+                      detalhe={[c.conta?.nome, c.responsavel?.nome ?? 'Sem responsável', c.uf].filter(Boolean).join(' · ')}
+                      acao={
+                        c.proximoRetorno ? `Próximo retorno ${dataCurta(c.proximoRetorno.prazo)} · ${c.proximoRetorno.titulo}` : undefined
+                      }
+                      direita={
+                        <>
+                          {retornoAtrasado && <Pilula tom="vermelho">retorno atrasado</Pilula>}
+                          <span className="text-[13px] font-medium tabular-nums text-slate-900">{c.telefone ?? c.email ?? 'Sem contato'}</span>
+                          <span className="text-[11.5px] text-slate-500">
+                            {c.ultimaInteracaoEm ? `Último contato ${dataCurta(c.ultimaInteracaoEm)}` : 'Sem conversa ainda'}
+                          </span>
+                        </>
+                      }
+                    />
+                  );
+                })}
               </ul>
               {proximoCursor && (
                 <div className="flex justify-center border-t border-slate-100 px-2 py-3">
@@ -622,7 +625,7 @@ export function ContatosTab({ selecionadoId, aoAbrir, aoFechar, aoVoltar }: Prop
             </>
           )}
         </div>
-      </Card>
+    </div>
   );
 
   // Filtro de ciclo de vida: acompanha a LISTA (e o que ele filtra), nao a
@@ -681,7 +684,7 @@ export function ContatosTab({ selecionadoId, aoAbrir, aoFechar, aoVoltar }: Prop
   return (
     <div ref={containerRef} className={selecionado ? 'h-[calc(100dvh-8rem)] min-h-[30rem] overflow-hidden' : undefined}>
       {selecionado ? painelFicha : ladoALado ? (
-        <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
           {painelLista}
           <div className="space-y-5">{painelFunil}</div>
         </div>

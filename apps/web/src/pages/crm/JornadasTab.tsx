@@ -9,8 +9,11 @@ import {
   ORDEM_STATUS,
   type ItemCiclo,
   type ListaCiclos,
+  type StatusCiclo,
 } from './cicloParceiro';
 import { PainelDoCiclo, SeloCiclo } from './PainelDoCiclo';
+import { CartaoDeAcao, SecaoDeCartoes, type TomPilula } from '../../components/ui/CartaoDeAcao';
+import { URGENCIA_STATUS } from './CicloParceiroTab';
 
 /**
  * Jornadas: a etapa atual de cada parceiro na relacao com a empresa
@@ -79,7 +82,7 @@ export function JornadasTab() {
 
       <Card
         titulo="Jornadas"
-        descricao="Em que etapa da relação com a empresa cada parceiro esta. Clique num parceiro para ver a implantação e o histórico."
+        descricao="Em que etapa da relação com a empresa cada parceiro está. Clique num parceiro para ver a implantação e o histórico."
       >
         <div className="grid gap-3 sm:grid-cols-[minmax(0,260px)_1fr]">
           <Select aria-label="Filtrar por operação" value={funilId} onChange={(e) => setFunilId(e.target.value)}>
@@ -112,29 +115,21 @@ export function JornadasTab() {
           />
         </Card>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-2">
+        <div className="space-y-6">
           {colunas.map(({ status, itens }) => (
-            <section
+            <SecaoDeCartoes
               key={status}
-              aria-label={LABEL_STATUS_CICLO[status]}
-              className="w-[260px] shrink-0 rounded-xl border border-slate-200 bg-white"
+              titulo={LABEL_STATUS_CICLO[status]}
+              dica={AJUDA_STATUS_CICLO[status]}
+              total={itens.length}
+              tom={TOM_SECAO[status]}
             >
-              <header className="border-b border-slate-100 px-3 py-3" title={AJUDA_STATUS_CICLO[status]}>
-                <div className="flex items-center justify-between gap-2">
-                  <SeloCiclo status={status} />
-                  <span className="text-sm font-semibold text-slate-700">{itens.length}</span>
-                </div>
-              </header>
-              <ul className="max-h-[60vh] space-y-2 overflow-y-auto p-2">
-                {itens.length === 0 && <li className="px-1 py-3 text-center text-xs text-slate-400">Nenhum parceiro</li>}
-                {itens.map((i) => (
-                  <li key={i.id}>
-                    <CartaoDaJornada item={i} ativo={aberto === i.credenciamentoId} aoAbrir={() => abrir(i.credenciamentoId)} />
-                  </li>
-                ))}
-              </ul>
-            </section>
+              {itens.map((i) => (
+                <CartaoDaJornada key={i.id} item={i} ativo={aberto === i.credenciamentoId} aoAbrir={() => abrir(i.credenciamentoId)} />
+              ))}
+            </SecaoDeCartoes>
           ))}
+          {colunas.every((c) => c.itens.length === 0) && <p className="text-sm text-slate-500">Nenhum parceiro com esse filtro.</p>}
         </div>
       )}
 
@@ -145,30 +140,31 @@ export function JornadasTab() {
   );
 }
 
+const TOM_SECAO: Record<StatusCiclo, TomPilula> = {
+  NOVO_PARCEIRO: 'azul',
+  EM_IMPLANTACAO: 'ambar',
+  ATIVO: 'verde',
+  SEM_ACOMPANHAMENTO: 'ambar',
+  EM_RISCO: 'vermelho',
+  INATIVO: 'vermelho',
+  REATIVADO: 'verde',
+};
+
 /** Cartao sem valor: nome, operacao, ha quanto tempo e quem cuida. */
 function CartaoDaJornada({ item, ativo, aoAbrir }: { item: ItemCiclo; ativo: boolean; aoAbrir: () => void }) {
   const parado = item.status === 'SEM_ACOMPANHAMENTO' ? `${item.diasSemInteracao} dias sem acompanhamento` : null;
+  const implantacao =
+    item.status === 'EM_IMPLANTACAO' ? `Implantação: ${item.etapasConcluidas.length} de ${item.totalEtapas} etapas` : null;
   return (
-    <button
-      type="button"
-      onClick={aoAbrir}
-      aria-current={ativo || undefined}
-      className={`w-full rounded-lg border p-2.5 text-left transition hover:bg-slate-50 ${
-        ativo ? 'border-[var(--brand-primary)] bg-slate-50' : 'border-slate-200'
-      }`}
-    >
-      <span className="block truncate text-sm font-medium text-slate-800">{item.contato.nome}</span>
-      <span className="block truncate text-xs text-slate-500">{item.funil.nome}</span>
-      <span className="mt-1 block text-xs text-slate-500">
-        Parceiro há {item.diasComoParceiro} dia{item.diasComoParceiro === 1 ? '' : 's'}
-      </span>
-      {item.status === 'EM_IMPLANTACAO' && (
-        <span className="block text-xs text-slate-500">
-          Implantação: {item.etapasConcluidas.length} de {item.totalEtapas} etapas
-        </span>
-      )}
-      {parado && <span className="block text-xs text-amber-700">{parado}</span>}
-      <span className="mt-1 block truncate text-xs text-slate-400">{item.responsavel?.nome ?? 'sem responsável'}</span>
-    </button>
+    <CartaoDeAcao
+      urgencia={URGENCIA_STATUS[item.status]}
+      destaque={ativo}
+      rotulo={`Abrir ${item.contato.nome}`}
+      aoClicar={aoAbrir}
+      titulo={item.contato.nome}
+      pilulas={<SeloCiclo status={item.status} />}
+      detalhe={`${item.funil.nome} · parceiro há ${item.diasComoParceiro} dia${item.diasComoParceiro === 1 ? '' : 's'} · ${item.responsavel?.nome ?? 'sem responsável'}`}
+      acao={parado ?? implantacao ?? undefined}
+    />
   );
 }

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Badge, Card, Field, Input } from '../../components/ui';
 import { SemDadosAinda } from '../../components/ui/EstadoDeCarga';
+import { CartaoDeAcao, Pilula, SecaoDeCartoes, type UrgenciaCartao } from '../../components/ui/CartaoDeAcao';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { AtribuirEmLote } from './AtribuirEmLote';
 import { RetomadaEmLote } from './RetomadaEmLote';
 import { ApiError, api } from '../../lib/api';
+import { telefoneLegivel } from '../../lib/telefone';
 import { LABEL_TIPO_ATIVIDADE, type ChaveEtapa, type OperacaoDoItem, type TipoAtividade } from '../../lib/types';
 import { rotuloDaOperacao } from '../esteira/indicadoresOperacao';
 
@@ -26,17 +26,19 @@ type ItemParceiro = {
   motivo?: string | null;
 };
 
+type Retorno = {
+  id: string;
+  titulo: string;
+  tipo: TipoAtividade;
+  prazo: string;
+  atrasado: boolean;
+  contato: (Ref & { telefone: string | null }) | null;
+  responsavel: Ref | null;
+};
+
 type Resposta = {
   diasSemInteracao: number;
-  aguardandoRetorno: Array<{
-    id: string;
-    titulo: string;
-    tipo: TipoAtividade;
-    prazo: string;
-    atrasado: boolean;
-    contato: (Ref & { telefone: string | null }) | null;
-    responsavel: Ref | null;
-  }>;
+  aguardandoRetorno: Retorno[];
   aguardandoDocumentacao: ItemParceiro[];
   precisamDeContato: ItemParceiro[];
   resumoPrecisamDeContato?: { total: number; semResponsavel: number; semConversa: number; somenteSemResponsavel: number; somenteSemConversa: number; semResponsavelENemConversa: number };
@@ -47,44 +49,65 @@ type Resposta = {
 const data = (iso: string | null) =>
   iso === null ? 'nunca' : new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 
-/** A regra que coloca alguem na lista: quem le o card sabe por que o parceiro esta ali. */
-function Regra({ children }: { children: React.ReactNode }) {
+const telefoneBonito = (t: string | null | undefined) => {
+  const digitos = (t ?? '').replace(/\D/g, '');
+  return digitos ? telefoneLegivel(digitos.length <= 11 ? `55${digitos}` : digitos) : null;
+};
+
+const TOM_DA_URGENCIA = { alta: 'vermelho', media: 'ambar', ok: 'verde', neutra: 'cinza' } as const;
+
+function CartaoParceiro({ p, urgencia, acao }: { p: ItemParceiro; urgencia: UrgenciaCartao; acao?: string }) {
+  const telefone = telefoneBonito(p.contato.telefone);
   return (
-    <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-      <span className="font-semibold text-slate-700">Como funciona: </span>
-      {children}
-    </p>
+    <CartaoDeAcao
+      para={`/contatos/${p.contato.id}`}
+      urgencia={urgencia}
+      titulo={p.parceiro}
+      pilulas={
+        <>
+          <Pilula tom="roxo">{rotuloDaOperacao(p.operacao.codigo, p.operacao.nome)}</Pilula>
+          <Pilula tom="azul">{p.etapa}</Pilula>
+        </>
+      }
+      detalhe={p.responsavel?.nome ?? 'Sem responsável'}
+      acao={p.motivo && !(p.responsavel === null && p.motivo === 'sem responsável') ? p.motivo : acao}
+      direita={
+        <>
+          <Pilula tom={TOM_DA_URGENCIA[urgencia]}>{p.diasNaEtapa}d na etapa</Pilula>
+          {telefone && <span className="text-[13px] font-medium tabular-nums text-slate-900">{telefone}</span>}
+          <span className="text-[11.5px] text-slate-500">Última interação: {data(p.ultimaInteracaoEm)}</span>
+        </>
+      }
+    />
   );
 }
 
-function ListaDeParceiros({ itens, vazio }: { itens: ItemParceiro[]; vazio: string }) {
-  if (itens.length === 0) return <p className="text-sm text-slate-500">{vazio}</p>;
+function CartaoRetorno({ r }: { r: Retorno }) {
+  const telefone = telefoneBonito(r.contato?.telefone);
   return (
-    <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
-      {itens.map((p) => (
-        <li key={p.id} className="py-2">
-          <div className="flex items-center justify-between gap-2">
-            <Link to={`/contatos/${p.contato.id}`} className="truncate text-sm font-medium text-slate-800 hover:underline">
-              {p.parceiro}
-            </Link>
-            <span className="shrink-0 text-xs text-slate-500">{rotuloDaOperacao(p.operacao.codigo, p.operacao.nome)}</span>
-          </div>
-          <p className="text-xs text-slate-500">
-            {p.etapa} há {p.diasNaEtapa}d · última interação {data(p.ultimaInteracaoEm)} ·{' '}
-            {p.responsavel?.nome ?? 'sem responsável'}
-            {p.motivo && !(p.responsavel === null && p.motivo === 'sem responsável') ? ` · ${p.motivo}` : ''}
-            {p.contato.telefone ? ` · ${p.contato.telefone}` : ''}
-          </p>
-        </li>
-      ))}
-    </ul>
+    <CartaoDeAcao
+      para={r.contato ? `/contatos/${r.contato.id}` : undefined}
+      urgencia={r.atrasado ? 'alta' : 'ok'}
+      titulo={r.contato?.nome ?? 'Sem contato'}
+      pilulas={<Pilula tom="azul">{LABEL_TIPO_ATIVIDADE[r.tipo] ?? r.tipo}</Pilula>}
+      detalhe={r.responsavel?.nome ?? 'Sem responsável'}
+      acao={r.titulo}
+      direita={
+        <>
+          <Pilula tom={r.atrasado ? 'vermelho' : 'verde'}>
+            {r.atrasado ? `atrasado desde ${data(r.prazo)}` : `para ${data(r.prazo)}`}
+          </Pilula>
+          {telefone && <span className="text-[13px] font-medium tabular-nums text-slate-900">{telefone}</span>}
+        </>
+      }
+    />
   );
 }
 
 /**
  * Acompanhamentos (no lugar de "Oportunidades", que para a operacao de
  * credenciamento soava como venda): os parceiros que precisam de alguma acao
- * ou retorno, separados pelo motivo.
+ * ou retorno, separados pelo motivo e do mais urgente para o menos.
  */
 export function AcompanhamentosTab() {
   const { temPerfil } = useAuth();
@@ -108,83 +131,101 @@ export function AcompanhamentosTab() {
 
   if (!dados) return <SemDadosAinda erro={erro} aoTentar={() => void carregar()} rotulo="Carregando acompanhamentos" />;
 
+  const atrasados = dados.aguardandoRetorno.filter((r) => r.atrasado);
+  const noPrazo = dados.aguardandoRetorno.filter((r) => !r.atrasado);
+  const nada =
+    dados.aguardandoRetorno.length +
+      dados.aguardandoDocumentacao.length +
+      dados.precisamDeContato.length +
+      dados.semInteracao.length +
+      dados.reativacao.length ===
+    0;
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Sem interação há" hint="dias">
-          <Input
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] text-slate-600">Quem precisa de uma ação sua agora, do mais urgente para o menos.</p>
+        <label
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700"
+          title="Parceiros sem nenhuma conversa há mais dias que este número entram em 'Sem interação'"
+        >
+          Sem interação há
+          <input
             type="number"
             min={1}
             max={180}
             value={dias}
             onChange={(e) => setDias(Math.max(1, Number(e.target.value) || 1))}
-            className="w-28"
+            className="w-12 bg-transparent text-right tabular-nums outline-none"
+            aria-label="Dias sem interação"
           />
-        </Field>
+          dias
+        </label>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card titulo="Aguardando retorno" descricao={`${dados.aguardandoRetorno.length} retorno(s) marcados e não feitos`}>
-          <Regra>Mostra os retornos que você ou a equipe agendaram e ainda não fizeram. Os vencidos ficam marcados como atrasados.</Regra>
-          {dados.aguardandoRetorno.length === 0 ? (
-            <p className="text-sm text-slate-500">Nenhum retorno pendente.</p>
-          ) : (
-            <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
-              {dados.aguardandoRetorno.map((r) => (
-                <li key={r.id} className="py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm text-slate-800">
-                      {r.contato ? (
-                        <Link to={`/contatos/${r.contato.id}`} className="font-medium hover:underline">
-                          {r.contato.nome}
-                        </Link>
-                      ) : null}{' '}
-                      — {r.titulo}
-                    </span>
-                    <Badge tom={r.atrasado ? 'erro' : 'neutro'}>{r.atrasado ? 'atrasado' : data(r.prazo)}</Badge>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {LABEL_TIPO_ATIVIDADE[r.tipo] ?? r.tipo} · {r.responsavel?.nome ?? 'sem responsável'}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+      {nada && <p className="text-sm text-slate-500">Nada pendente por aqui. Tudo em dia.</p>}
 
-        <Card
-          titulo="Aguardando documentação"
-          descricao={`${dados.aguardandoDocumentacao.length} parceiro(s) na etapa de pendência`}
-        >
-          <Regra>Parceiros parados na etapa de pendência, esperando enviar documentos. Saem da lista quando avançam na esteira.</Regra>
-          <ListaDeParceiros itens={dados.aguardandoDocumentacao} vazio="Ninguém com pendência de documentos." />
-        </Card>
-
-        <Card titulo="Precisam de contato" descricao="Na esteira sem responsável ou sem nenhuma conversa">
-          <Regra>Parceiros em credenciamento que ainda não têm responsável ou nunca conversaram com a equipe. Defina um responsável e inicie a conversa.</Regra>
-          {dados.resumoPrecisamDeContato && (
-            <p className="mb-2 text-xs text-slate-500">
-              Total {dados.resumoPrecisamDeContato.total} = {dados.resumoPrecisamDeContato.somenteSemResponsavel} só sem responsável + {dados.resumoPrecisamDeContato.somenteSemConversa} só sem conversa + {dados.resumoPrecisamDeContato.semResponsavelENemConversa} sem os dois. Só conversa com o cliente conta como interação; tarefas e notas do CRM não contam.
-            </p>
-          )}
-          <ListaDeParceiros itens={dados.precisamDeContato} vazio="Todos já tem responsável e conversa." />
-          {temPerfil('ADMIN', 'SUPERVISOR') && <AtribuirEmLote itens={dados.precisamDeContato} aoConcluir={() => void carregar()} />}
-        </Card>
-
-        <Card titulo={`Sem interação há ${dados.diasSemInteracao}+ dias`} descricao="Última mensagem antiga, ainda na esteira">
-          <Regra>Parceiros em credenciamento que pararam de responder. O prazo é o número de dias do campo acima.</Regra>
-          <ListaDeParceiros itens={dados.semInteracao} vazio="Nenhum parceiro esquecido." />
-          {temPerfil('ADMIN', 'SUPERVISOR') && <RetomadaEmLote itens={dados.semInteracao} aoConcluir={() => void carregar()} />}
-        </Card>
-
-        <Card titulo="Precisam de reativação" descricao="TIM descredenciados e Starlink em Nurture">
-          <Regra>
-            Parceiros que saíram da esteira mas ainda podem voltar: na TIM, os descredenciados; na Starlink, os que
-            foram para Nurture. O motivo registrado na saída aparece ao lado. Use para tentar retomar o contato.
-          </Regra>
-          <ListaDeParceiros itens={dados.reativacao} vazio="Nenhum parceiro para reativar." />
-        </Card>
-      </div>
+      <SecaoDeCartoes titulo="Retornos atrasados" dica="você marcou um retorno e a data já passou" total={atrasados.length} tom="vermelho">
+        {atrasados.map((r) => (
+          <CartaoRetorno key={r.id} r={r} />
+        ))}
+      </SecaoDeCartoes>
+      {dados.resumoPrecisamDeContato && dados.precisamDeContato.length > 0 && (
+        <p className="-mb-3 text-xs text-slate-500">
+          Precisam de contato: total {dados.resumoPrecisamDeContato.total} = {dados.resumoPrecisamDeContato.somenteSemResponsavel} só sem responsável + {dados.resumoPrecisamDeContato.somenteSemConversa} só sem conversa + {dados.resumoPrecisamDeContato.semResponsavelENemConversa} sem os dois. Só conversa com o cliente conta como interação; tarefas e notas do CRM não contam.
+        </p>
+      )}
+      <SecaoDeCartoes
+        titulo="Precisam de contato"
+        dica="na esteira sem responsável ou sem nenhuma conversa"
+        total={dados.precisamDeContato.length}
+        tom="vermelho"
+      >
+        {dados.precisamDeContato.map((p) => (
+          <CartaoParceiro key={p.id} p={p} urgencia="alta" acao="Definir um responsável e iniciar a conversa" />
+        ))}
+      </SecaoDeCartoes>
+      {temPerfil('ADMIN', 'SUPERVISOR') && dados.precisamDeContato.length > 0 && (
+        <AtribuirEmLote itens={dados.precisamDeContato} aoConcluir={() => void carregar()} />
+      )}
+      <SecaoDeCartoes
+        titulo="Aguardando documentação"
+        dica="parados na etapa de pendência, esperando enviar documentos"
+        total={dados.aguardandoDocumentacao.length}
+        tom="ambar"
+      >
+        {dados.aguardandoDocumentacao.map((p) => (
+          <CartaoParceiro key={p.id} p={p} urgencia="media" />
+        ))}
+      </SecaoDeCartoes>
+      <SecaoDeCartoes
+        titulo={`Sem interação há ${dados.diasSemInteracao}+ dias`}
+        dica="pararam de responder e continuam na esteira"
+        total={dados.semInteracao.length}
+        tom="ambar"
+      >
+        {dados.semInteracao.map((p) => (
+          <CartaoParceiro key={p.id} p={p} urgencia="media" />
+        ))}
+      </SecaoDeCartoes>
+      {temPerfil('ADMIN', 'SUPERVISOR') && dados.semInteracao.length > 0 && (
+        <RetomadaEmLote itens={dados.semInteracao} aoConcluir={() => void carregar()} />
+      )}
+      <SecaoDeCartoes titulo="Retornos agendados" dica="marcados e ainda dentro do prazo" total={noPrazo.length} tom="verde">
+        {noPrazo.map((r) => (
+          <CartaoRetorno key={r.id} r={r} />
+        ))}
+      </SecaoDeCartoes>
+      <SecaoDeCartoes
+        titulo="Precisam de reativação"
+        dica="TIM descredenciados e Starlink em Nurture que ainda podem voltar"
+        total={dados.reativacao.length}
+        tom="cinza"
+      >
+        {dados.reativacao.map((p) => (
+          <CartaoParceiro key={p.id} p={p} urgencia="neutra" />
+        ))}
+      </SecaoDeCartoes>
     </div>
   );
 }

@@ -18,7 +18,7 @@ import type {
   VivensisStatus,
 } from '../../lib/esteiraTypes';
 
-export type Visao = 'kanban' | 'funil' | 'lista';
+export type Visao = 'agenda' | 'kanban' | 'funil' | 'lista';
 export type CampoOcultavel = 'responsavel' | 'cidade' | 'etiquetas' | 'ultimaInteracao';
 export type FavoritoEsteira = { nome: string; filtros: FiltrosEsteira };
 export type TamanhoPagina = 25 | 50 | 100;
@@ -52,7 +52,7 @@ export type PropsDaVisao = {
   irPara: (visao: Visao, filtros: FiltrosEsteira) => void;
 };
 
-export const VISOES: readonly Visao[] = ['kanban', 'funil', 'lista'];
+export const VISOES: readonly Visao[] = ['agenda', 'kanban', 'funil', 'lista'];
 export const OPERACOES: readonly Operacao[] = ['TIM', 'STARLINK'];
 export const LIMITE_FAVORITOS = 20;
 export const TAMANHOS_PAGINA: readonly TamanhoPagina[] = [25, 50, 100];
@@ -226,7 +226,7 @@ export function estadoDaUrl(search: string): { visao?: Visao; filtros?: Partial<
 
 export function preferenciaPadrao(estrutura: EstruturaEsteira): PreferenciaEsteira {
   return {
-    visao: 'kanban',
+    visao: 'agenda',
     filtros: {},
     lista: {
       colunas: estrutura.colunas.filter((c) => c.padrao).map((c) => c.chave),
@@ -312,7 +312,7 @@ export function normalizarPreferencia(valor: unknown, estrutura: EstruturaEsteir
   const funil = ehObjeto(valor.funil) ? valor.funil : {};
 
   return {
-    visao: typeof valor.visao === 'string' && de(VISOES)(valor.visao) ? valor.visao : 'kanban',
+    visao: typeof valor.visao === 'string' && de(VISOES)(valor.visao) ? valor.visao : 'agenda',
     filtros: normalizarFiltros(valor.filtros, etapas),
     lista: { colunas: escolhidas ?? padrao.lista.colunas, larguras, ordenacao, tamanhoPagina },
     funil: { periodo: normalizarPeriodoFunil(funil.periodo), comparar: funil.comparar === true },

@@ -8,6 +8,7 @@ import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { ApiError, api, baixarArquivo } from '../../lib/api';
 import type { EstruturaEsteira, FiltrosEsteira, Operacao, VinculoResumo } from '../../lib/esteiraTypes';
+import { AgendaView } from './AgendaView';
 import { BarraDeFiltros } from './BarraDeFiltros';
 import { ROTULO_OPERACAO } from './cadastroEsteira';
 import { DetalheVinculo } from './DetalheVinculo';
@@ -35,11 +36,12 @@ import { NovoParceiro } from './NovoParceiro';
 import { carregarPreferenciasEsteira, lembrarUltimaOperacao, usePreferenciaEsteira } from './usePreferenciaEsteira';
 
 const OPCOES_VISAO: ReadonlyArray<{ valor: Visao; rotulo: string }> = [
+  { valor: 'agenda', rotulo: 'Agenda' },
   { valor: 'kanban', rotulo: 'Kanban' },
   { valor: 'funil', rotulo: 'Funil' },
   { valor: 'lista', rotulo: 'Lista' },
 ];
-const VISOES: Record<Visao, (p: PropsDaVisao) => JSX.Element> = { kanban: KanbanView, funil: FunilView, lista: ListaView };
+const VISOES: Record<Visao, (p: PropsDaVisao) => JSX.Element> = { agenda: AgendaView, kanban: KanbanView, funil: FunilView, lista: ListaView };
 
 /**
  * Esteira de parceiros por operação (spec 6): `/esteira/:operacao` com a visão
@@ -132,7 +134,7 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
 
   // Precedência: URL > preferência > padrão (cada parte por si).
   const daUrl = useMemo(() => estadoDaUrl(search), [search]);
-  const visao: Visao = daUrl.visao ?? pref?.visao ?? 'kanban';
+  const visao: Visao = daUrl.visao ?? pref?.visao ?? 'agenda';
   const filtros: FiltrosEsteira = useMemo(() => daUrl.filtros ?? pref?.filtros ?? {}, [daUrl.filtros, pref?.filtros]);
 
   // Sem nada na URL: reflete a preferência nela, para o endereço poder ser compartilhado.
@@ -203,7 +205,9 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
         descricao={
           estrutura?.nivel === 'LEITURA'
             ? 'Você tem acesso somente leitura a esta operação.'
-            : 'Credenciamento de parceiros por operação: cada uma com as próprias etapas e regras.'
+            : visao === 'agenda'
+              ? 'Quem precisa de contato primeiro: os parceiros parados há mais tempo aparecem no topo.'
+              : 'Credenciamento de parceiros por operação: cada uma com as próprias etapas e regras.'
         }
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -217,7 +221,7 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
             />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[12.5px] font-semibold text-slate-500">Visualização:</span>
+            <span className="text-[12.5px] font-semibold text-slate-500">Ver como:</span>
             <Segmentado rotulo="Visualização" opcoes={OPCOES_VISAO} valor={visao} aoMudar={mudarVisao} />
           </div>
           {estrutura && (
@@ -264,6 +268,7 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
             aoMudar={mudarFiltros}
             favoritos={pref.favoritos}
             aoMudarFavoritos={mudarFavoritos}
+            simples={visao === 'agenda'}
           />
           <ComponenteDaVisao
             key={versao}
