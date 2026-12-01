@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, Field, Input } from '../../components/ui';
+import { CartaoDeAcao, Pilula } from '../../components/ui/CartaoDeAcao';
 import { api } from '../../lib/api';
 import type { Contato } from '../../lib/types';
 import { LinhaDoTempo } from './ficha/LinhaDoTempo';
@@ -33,20 +34,18 @@ export function HistoricoTab() {
         <Field label="Buscar">
           <Input placeholder="Nome, e-mail ou telefone" value={busca} onChange={(e) => setBusca(e.target.value)} />
         </Field>
-        <ul className="mt-2 max-h-[60vh] divide-y divide-slate-100 overflow-y-auto">
+        <ul className="mt-3 flex max-h-[60vh] flex-col gap-2 overflow-y-auto p-0.5">
           {achados.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => setEscolhido(c)}
-                className={`w-full px-1 py-2 text-left hover:bg-slate-50 ${escolhido?.id === c.id ? 'bg-slate-50' : ''}`}
-              >
-                <span className="block truncate text-sm font-medium text-slate-800">{c.nome}</span>
-                <span className="block truncate text-xs text-slate-500">
-                  {[c.conta?.nome, c.telefone, c.uf].filter(Boolean).join(' · ') || '—'}
-                </span>
-              </button>
-            </li>
+            <CartaoDeAcao
+              key={c.id}
+              urgencia={c.proximoRetorno && new Date(c.proximoRetorno.prazo) < new Date() ? 'alta' : c.proximoRetorno ? 'ok' : 'neutra'}
+              destaque={escolhido?.id === c.id}
+              rotulo={`Ver histórico de ${c.nome}`}
+              aoClicar={() => setEscolhido(c)}
+              titulo={c.nome}
+              pilulas={c.cicloDeVida === 'CLIENTE' ? <Pilula tom="verde">Cliente</Pilula> : undefined}
+              detalhe={[c.conta?.nome, c.telefone, c.uf].filter(Boolean).join(' · ') || '—'}
+            />
           ))}
           {achados.length === 0 && <li className="py-2 text-sm text-slate-500">Nenhum contato encontrado.</li>}
         </ul>

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alerta, Badge, Button, Card, Field, Input, Select } from '../../components/ui';
+import { Alerta, Button, Card, Field, Input, Select } from '../../components/ui';
 import { useToast } from '../../components/ui/Toast';
 import { BarraDeMeta } from '../../components/viz/BarraDeMeta';
+import { CartaoDeAcao, Pilula, type TomPilula, type UrgenciaCartao } from '../../components/ui/CartaoDeAcao';
 import { ApiError, api } from '../../lib/api';
-import { LABEL_SITUACAO_META, TOM_SITUACAO_META, type SituacaoMeta, type Usuario } from '../../lib/types';
+import { LABEL_SITUACAO_META, type SituacaoMeta, type Usuario } from '../../lib/types';
 
 /**
  * Metas operacionais do consultor de credenciamento: cadastrar, credenciar,
@@ -57,32 +58,38 @@ function textoDoValor(ind: Indicador, item: Item) {
     : `${fmt(item.realizado)} / ${fmt(item.alvo)}`;
 }
 
+const URGENCIA_META: Record<SituacaoMeta, UrgenciaCartao> = { ATINGIDA: 'ok', NO_RITMO: 'ok', ABAIXO: 'alta', SEM_META: 'neutra' };
+const TOM_PILULA_META: Record<SituacaoMeta, TomPilula> = { ATINGIDA: 'verde', NO_RITMO: 'azul', ABAIXO: 'vermelho', SEM_META: 'cinza' };
+
 function LinhasDeMeta({ indicadores, itens }: { indicadores: Indicador[]; itens: Item[] }) {
   return (
-    <ul className="divide-y divide-slate-100">
+    <ul className="flex flex-col gap-2.5">
       {indicadores.map((ind) => {
         const item = itens.find((i) => i.indicador === ind.chave);
         if (!item) return null;
         const semDados = item.alvo !== null && item.realizado === null;
+        const comMeta = item.alvo !== null && !semDados;
         return (
-          <li key={ind.chave} className="grid gap-x-4 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-slate-800">{ind.rotulo}</p>
-              {/* Como medir, ao lado do numero: quem le sabe de onde ele vem. */}
-              <p className="text-xs text-slate-500">{ind.comoMede}</p>
-            </div>
-            <div className="flex flex-col items-start gap-1 sm:items-end">
-              <span className="text-sm font-semibold text-slate-800">
-                {semDados ? 'sem dados no período' : textoDoValor(ind, item)}
-              </span>
-              {item.alvo !== null && !semDados && (
-                <div className="flex items-center gap-2">
-                  <BarraDeMeta percentual={item.percentual} situacao={item.situacao} />
-                  <Badge tom={TOM_SITUACAO_META[item.situacao]}>{LABEL_SITUACAO_META[item.situacao]}</Badge>
-                </div>
-              )}
-            </div>
-          </li>
+          <CartaoDeAcao
+            key={ind.chave}
+            urgencia={comMeta ? URGENCIA_META[item.situacao] : 'neutra'}
+            titulo={ind.rotulo}
+            pilulas={comMeta ? <Pilula tom={TOM_PILULA_META[item.situacao]}>{LABEL_SITUACAO_META[item.situacao]}</Pilula> : undefined}
+            /* Como medir, ao lado do numero: quem le sabe de onde ele vem. */
+            detalhe={ind.comoMede}
+            direita={
+              <>
+                <span className="text-sm font-semibold text-slate-900">
+                  {semDados ? 'sem dados no período' : textoDoValor(ind, item)}
+                </span>
+                {comMeta && (
+                  <span className="w-40">
+                    <BarraDeMeta percentual={item.percentual} situacao={item.situacao} />
+                  </span>
+                )}
+              </>
+            }
+          />
         );
       })}
     </ul>

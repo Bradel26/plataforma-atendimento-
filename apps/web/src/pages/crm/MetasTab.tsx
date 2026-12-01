@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alerta, Badge, Button, Card, Field, Input, Select } from '../../components/ui';
+import { Alerta, Button, Card, Field, Input, Select } from '../../components/ui';
 import { BarraDeMeta } from '../../components/viz/BarraDeMeta';
+import { CartaoDeAcao, Pilula, type TomPilula, type UrgenciaCartao } from '../../components/ui/CartaoDeAcao';
 import { ApiError, api } from '../../lib/api';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { MetasOperacionais } from './MetasOperacionais';
 import {
   LABEL_SITUACAO_META,
-  TOM_SITUACAO_META,
   moeda,
   type EscopoMeta,
   type LinhaDeMeta,
@@ -44,8 +44,21 @@ const nomeDoMes = (iso: string) =>
 /** Dinheiro, ou travessao. Nulo nunca vira "R$ 0,00". */
 const dinheiro = (v: number | null) => (v === null ? '—' : moeda(v));
 
+const URGENCIA_META: Record<LinhaDeMeta['situacao'], UrgenciaCartao> = {
+  ATINGIDA: 'ok',
+  NO_RITMO: 'ok',
+  ABAIXO: 'alta',
+  SEM_META: 'neutra',
+};
+const TOM_PILULA_META: Record<LinhaDeMeta['situacao'], TomPilula> = {
+  ATINGIDA: 'verde',
+  NO_RITMO: 'azul',
+  ABAIXO: 'vermelho',
+  SEM_META: 'cinza',
+};
+
 /**
- * A tabela do painel. A barra tem sempre a coluna numerica ao lado.
+ * Os cartoes do painel (antes uma tabela). A barra tem sempre a coluna numerica ao lado.
  *
  * `aoRemover` so vem para quem pode editar. Voltar uma meta para "nao definida"
  * precisa existir na tela: sem isso, um valor digitado errado ficaria para
@@ -63,55 +76,40 @@ function Tabela({
 }) {
   if (linhas.length === 0) return null;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <caption className="sr-only">{titulo}</caption>
-        <thead>
-          <tr className="text-left text-xs text-slate-500">
-            <th className="py-1.5 pr-3 font-medium">Pessoa</th>
-            <th className="py-1.5 pr-3 font-medium">Progresso</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Realizado</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Meta</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Projeção</th>
-            <th className="py-1.5 pr-3 text-right font-medium">Falta/dia</th>
-            <th className="py-1.5 font-medium">Situação</th>
-            {aoRemover && <th className="py-1.5 pl-3 font-medium sr-only">Ação</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {linhas.map((l) => (
-            <tr key={`${l.escopo}-${l.usuarioId}`}>
-              <td className="py-2 pr-3 text-slate-800">
-                {l.nome}
-                {l.integrantes !== undefined && (
-                  <span className="block text-xs text-slate-500">{l.integrantes} pessoa(s)</span>
-                )}
-              </td>
-              <td className="py-2 pr-3"><BarraDeMeta percentual={l.percentual} situacao={l.situacao} /></td>
-              <td className="py-2 pr-3 text-right text-slate-800">{moeda(l.realizado)}</td>
-              <td className="py-2 pr-3 text-right text-slate-600">{l.meta === 0 ? '—' : moeda(l.meta)}</td>
-              <td className="py-2 pr-3 text-right text-slate-600">{dinheiro(l.projecao)}</td>
-              <td className="py-2 pr-3 text-right text-slate-600">{dinheiro(l.ritmoNecessario)}</td>
-              <td className="py-2">
-                <Badge tom={TOM_SITUACAO_META[l.situacao]}>{LABEL_SITUACAO_META[l.situacao]}</Badge>
-              </td>
+    <ul className="flex flex-col gap-2.5" aria-label={titulo}>
+      {linhas.map((l) => (
+        <CartaoDeAcao
+          key={`${l.escopo}-${l.usuarioId}`}
+          urgencia={URGENCIA_META[l.situacao]}
+          titulo={l.nome}
+          pilulas={
+            <>
+              <Pilula tom={TOM_PILULA_META[l.situacao]}>{LABEL_SITUACAO_META[l.situacao]}</Pilula>
+              {l.integrantes !== undefined && <Pilula tom="cinza">{l.integrantes} pessoa(s)</Pilula>}
+            </>
+          }
+          detalhe={`Meta ${l.meta === 0 ? '—' : moeda(l.meta)} · Projeção ${dinheiro(l.projecao)} · Falta/dia ${dinheiro(l.ritmoNecessario)}`}
+          acao={`Realizado ${moeda(l.realizado)}`}
+          direita={
+            <>
+              <span className="w-40">
+                <BarraDeMeta percentual={l.percentual} situacao={l.situacao} />
+              </span>
               {aoRemover && (
-                <td className="py-2 pl-3 text-right">
-                  <button
-                    type="button"
-                    aria-label={`Remover meta de ${l.nome}`}
-                    onClick={() => aoRemover(l)}
-                    className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
-                  >
-                    Remover
-                  </button>
-                </td>
+                <button
+                  type="button"
+                  aria-label={`Remover meta de ${l.nome}`}
+                  onClick={() => aoRemover(l)}
+                  className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
+                >
+                  Remover
+                </button>
               )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+            </>
+          }
+        />
+      ))}
+    </ul>
   );
 }
 

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SemDadosAinda } from '../../components/ui/EstadoDeCarga';
 import { Link } from 'react-router-dom';
-import { Alerta, Badge, Button, Card } from '../../components/ui';
+import { Alerta, Button, Card } from '../../components/ui';
+import { CartaoDeAcao, Pilula, SecaoDeCartoes, type TomPilula, type UrgenciaCartao } from '../../components/ui/CartaoDeAcao';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { ApiError, api } from '../../lib/api';
-import { StatTile } from '../../components/viz/StatTile';
-import { ESTADO } from '../../lib/viz';
 import { LABEL_TIPO_ATIVIDADE, type TipoAtividade } from '../../lib/types';
 import { AgendarRetorno } from './AgendarRetorno';
 
@@ -70,6 +69,12 @@ function somarSemanas(iso: string, semanas: number) {
 const hojeLocal = () => {
   const agora = new Date();
   return new Date(agora.getTime() - agora.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 10);
+};
+
+/** Dia local (`AAAA-MM-DD`) de um instante ISO. */
+const hojeDe = (iso: string) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 10);
 };
 
 export function AgendaDaSemana() {
@@ -161,172 +166,132 @@ export function AgendaDaSemana() {
   const proximos = abertos(agenda.dias.filter((d) => d.dia > hoje).flatMap((d) => d.itens));
   // Atrasadas desta semana (dias ja passados) somam com as de antes dela.
   const atrasadasNaSemana = abertos(agenda.dias.filter((d) => d.dia < hoje).flatMap((d) => d.itens));
-  const atrasadas = agenda.atrasadas.length + atrasadasNaSemana.length;
-  const pendentes = atrasadas + deHoje.length + proximos.length + agenda.semPrazo.length;
+  const atrasadas = [...agenda.atrasadas, ...atrasadasNaSemana];
+  const pendentes = atrasadas.length + deHoje.length + proximos.length + agenda.semPrazo.length;
+  const diaCurto = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
+  const semanaDe = rotuloDoDia(dados.inicio).data;
 
-  const linha = (item: ItemAgenda) => (
-    <li key={item.id} className="flex items-start gap-2 py-1">
-      <span className="w-10 shrink-0 pt-0.5 text-xs text-slate-500">{hora(item.prazo)}</span>
-      <span className="min-w-0 grow">
-        <span
-          className={`block truncate text-sm ${
-            item.concluidoEm ? 'text-slate-400 line-through' : 'text-slate-800'
-          }`}
-          title={item.titulo}
-        >
-          {item.titulo}
-        </span>
-        <span className="block truncate text-[11px] text-slate-500">
-          {LABEL_TIPO_ATIVIDADE[item.tipo as TipoAtividade] ?? item.tipo}
-          {item.responsavel ? ` · ${item.responsavel.nome}` : ''}
-        </span>
-        {/* Nome clicavel: da agenda direto para a oportunidade ou o contato,
-            sem precisar procurar o registro em Contatos/Oportunidades depois.
-            As duas rotas ja existem (`/oportunidades/:id`, `/contatos/:id`) —
-            so faltava o link daqui pra la. */}
-        {item.oportunidade && podeAbrirOportunidade ? (
-          <Link
-            to={`/jornadas/${item.oportunidade.id}`}
-            className="block truncate text-xs text-[var(--brand-primary)] underline-offset-2 hover:underline"
-          >
+  /** Nome clicavel: da agenda direto para a jornada ou o contato (as rotas ja existem). */
+  const vinculo = (item: ItemAgenda) => {
+    const classe = 'text-[var(--brand-primary)] underline-offset-2 hover:underline';
+    if (item.oportunidade && podeAbrirOportunidade) {
+      return (
+        <>
+          {' · '}
+          <Link to={`/jornadas/${item.oportunidade.id}`} className={classe}>
             {item.oportunidade.titulo}
           </Link>
-        ) : item.oportunidade ? (
-          <span className="block truncate text-xs text-slate-500">{item.oportunidade.titulo}</span>
-        ) : (
-          item.contato && (
-            <Link
-              to={`/contatos/${item.contato.id}`}
-              className="block truncate text-xs text-[var(--brand-primary)] underline-offset-2 hover:underline"
-            >
-              {item.contato.nome}
-            </Link>
-          )
-        )}
-      </span>
-      {item.obrigatoria && <Badge tom="neutro">etapa</Badge>}
-      {/* Concluir da propria agenda: abrir a ficha para marcar uma tarefa feita
-          e o tipo de passo que faz a agenda ser abandonada. */}
-      {!item.concluidoEm && (
-        <div className="flex shrink-0 gap-2">
-        <button type="button" onClick={() => void editar(item)} className="text-xs text-slate-500 underline-offset-2 hover:underline">editar</button>
-        <button
-          type="button"
-          onClick={() => void concluir(item.id)}
-          disabled={concluindo === item.id}
-          className="shrink-0 text-xs text-slate-500 underline-offset-2 hover:underline"
-        >
-          concluir
-        </button>
-        <button type="button" onClick={() => void cancelar(item)} className="text-xs text-slate-500 underline-offset-2 hover:underline">cancelar</button>
-        </div>
-      )}
-    </li>
+        </>
+      );
+    }
+    if (item.oportunidade) return ` · ${item.oportunidade.titulo}`;
+    if (item.contato) {
+      return (
+        <>
+          {' · '}
+          <Link to={`/contatos/${item.contato.id}`} className={classe}>
+            {item.contato.nome}
+          </Link>
+        </>
+      );
+    }
+    return null;
+  };
+
+  const botao = 'text-xs text-slate-500 underline-offset-2 hover:underline disabled:opacity-50';
+  const cartao = (item: ItemAgenda, urgencia: UrgenciaCartao, prazo: string, tom: TomPilula) => (
+    <CartaoDeAcao
+      key={item.id}
+      urgencia={urgencia}
+      titulo={item.titulo}
+      pilulas={
+        <>
+          <Pilula tom="azul">{LABEL_TIPO_ATIVIDADE[item.tipo as TipoAtividade] ?? item.tipo}</Pilula>
+          {item.obrigatoria && (
+            <Pilula tom="cinza" titulo="Tarefa exigida pela etapa do funil">
+              etapa
+            </Pilula>
+          )}
+        </>
+      }
+      detalhe={
+        <>
+          {item.responsavel?.nome ?? 'Sem responsável'}
+          {vinculo(item)}
+        </>
+      }
+      direita={
+        <>
+          <Pilula tom={tom}>{prazo}</Pilula>
+          <span className="flex gap-3">
+            <button type="button" onClick={() => void editar(item)} className={botao}>
+              editar
+            </button>
+            <button type="button" onClick={() => void concluir(item.id)} disabled={concluindo === item.id} className={botao}>
+              concluir
+            </button>
+            <button type="button" onClick={() => void cancelar(item)} className={botao}>
+              cancelar
+            </button>
+          </span>
+        </>
+      }
+    />
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {erro && <Alerta>{erro}</Alerta>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile rotulo="Retornos de hoje" valor={deHoje.length} estado={deHoje.length ? ESTADO.info : undefined} />
-        <StatTile rotulo="Retornos atrasados" valor={atrasadas} estado={atrasadas ? ESTADO.grave : undefined} />
-        <StatTile rotulo="Próximos retornos" valor={proximos.length} detalhe="no resto desta semana" />
-        <StatTile rotulo="Atividades pendentes" valor={pendentes} detalhe={`${agenda.semPrazo.length} sem data`} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] text-slate-600">
+          O que você precisa fazer: primeiro o que já passou da data, depois hoje e os próximos dias. Semana de {semanaDe}.
+        </p>
+        <span className="flex items-center gap-1">
+          <Button variante="neutro" onClick={() => setInicio(somarSemanas(dados.inicio, -1))} aria-label="Semana anterior">
+            &larr;
+          </Button>
+          <Button variante="neutro" onClick={() => setInicio(null)}>
+            Hoje
+          </Button>
+          <Button variante="neutro" onClick={() => setInicio(somarSemanas(dados.inicio, 1))} aria-label="Próxima semana">
+            &rarr;
+          </Button>
+        </span>
       </div>
 
       <AgendarRetorno aoAgendar={() => void carregar()} />
 
-      <Card
-        titulo="Agenda da semana"
-        descricao={`${agenda.totalNaSemana} compromisso(s) com data nesta semana`}
-        acao={
-          <span className="flex items-center gap-1">
-            <Button variante="neutro" onClick={() => setInicio(somarSemanas(dados.inicio, -1))}>
-              &larr;
-            </Button>
-            <Button variante="neutro" onClick={() => setInicio(null)}>
-              Hoje
-            </Button>
-            <Button variante="neutro" onClick={() => setInicio(somarSemanas(dados.inicio, 1))}>
-              &rarr;
-            </Button>
-          </span>
-        }
+      {pendentes === 0 && <p className="text-sm text-slate-500">Nada marcado para esta semana. Tudo em dia.</p>}
+
+      <SecaoDeCartoes titulo="Atrasadas" dica="a data já passou e ainda não foram concluídas" total={atrasadas.length} tom="vermelho">
+        {atrasadas.slice(0, 30).map((i) => cartao(i, 'alta', `atrasada desde ${diaCurto(i.prazo)}`, 'vermelho'))}
+        {atrasadas.length > 30 && (
+          <li className="px-1 text-xs text-slate-500">e mais {atrasadas.length - 30} atrasada(s): conclua ou cancele as de cima para ver as demais.</li>
+        )}
+      </SecaoDeCartoes>
+      <SecaoDeCartoes titulo="Hoje" dica="compromissos de hoje" total={deHoje.length} tom="ambar">
+        {deHoje.map((i) => cartao(i, 'media', `hoje ${hora(i.prazo)}`.trim(), 'ambar'))}
+      </SecaoDeCartoes>
+      <SecaoDeCartoes titulo="Próximos dias" dica="o resto desta semana" total={proximos.length} tom="verde">
+        {proximos.map((i) => {
+          const { nome, data } = rotuloDoDia(i.prazo ? hojeDe(i.prazo) : hoje);
+          return cartao(i, 'ok', `${nome} ${data} ${hora(i.prazo)}`.trim(), 'verde');
+        })}
+      </SecaoDeCartoes>
+      <SecaoDeCartoes
+        titulo="Sem data"
+        dica="a tarefa que a etapa do funil exige nasce sem prazo, de propósito"
+        total={agenda.semPrazo.length}
+        tom="cinza"
       >
-        {/* Atrasadas primeiro, sempre. */}
-        {agenda.atrasadas.length > 0 && (
-          <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-            <p className="text-xs font-medium text-amber-800">
-              {agenda.atrasadas.length} atrasada(s) de antes desta semana
-            </p>
-            <ul className="mt-1 divide-y divide-amber-100">{agenda.atrasadas.slice(0, 8).map(linha)}</ul>
-            {agenda.atrasadas.length > 8 && (
-              <p className="mt-1 text-xs text-amber-700">
-                e mais {agenda.atrasadas.length - 8} atrasada(s) &mdash; o número do cabeçalho conta
-                todas.
-              </p>
-            )}
-          </div>
+        {agenda.semPrazo.slice(0, 15).map((i) => cartao(i, 'neutra', 'sem data', 'cinza'))}
+        {agenda.semPrazo.length > 15 && (
+          <li className="px-1 text-xs text-slate-500">
+            e mais {agenda.semPrazo.length - 15} sem data: a lista completa está em Jornadas e nas fichas.
+          </li>
         )}
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          {agenda.dias.map((d) => {
-            const { nome, data } = rotuloDoDia(d.dia);
-            return (
-              <div
-                key={d.dia}
-                aria-current={d.dia === hoje ? 'date' : undefined}
-                className={`min-h-40 rounded-xl border p-3 ${
-                  d.dia === hoje
-                    ? 'border-2 border-[var(--brand-primary)] bg-[var(--brand-primary)]/10 ring-2 ring-[var(--brand-primary)]/20'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <p className="flex min-h-6 items-baseline justify-between text-sm">
-                  <span className={`font-semibold ${d.dia === hoje ? 'text-[var(--brand-primary)]' : 'text-slate-700'}`}>
-                    {nome} {data}
-                  </span>
-                  {d.dia === hoje ? (
-                    <span className="rounded-full bg-[var(--brand-primary)] px-2 py-0.5 text-[10px] font-semibold text-white">Hoje</span>
-                  ) : d.itens.length > 0 ? (
-                    <span className="text-xs text-slate-500">{d.itens.length}</span>
-                  ) : null}
-                </p>
-                {d.itens.length === 0 ? (
-                  // Dia vazio continua na tela: dia livre e informacao para quem vai
-                  // marcar visita, e some justamente quando importa.
-                  <p className="py-1 text-xs text-slate-500">livre</p>
-                ) : (
-                  <ul className="divide-y divide-slate-100">{d.itens.map(linha)}</ul>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {agenda.semPrazo.length > 0 && (
-          <div className="mt-3 rounded-lg border border-slate-200 px-3 py-2">
-            <p className="text-xs font-medium text-slate-600">
-              {agenda.semPrazo.length} pendente(s) sem data
-            </p>
-            <p className="text-xs text-slate-500">
-              Não cabem em nenhum dia. A tarefa que a etapa do funil exige nasce sem prazo de
-              proposito &mdash; um prazo inventado viraria atraso sem ninguém ter combinado data.
-            </p>
-            {/* Mostra as primeiras e diz quantas faltam.
-                A base de dev tem quase 200 pendentes sem data: despejar todas aqui
-                empurraria os sete dias — que sao o assunto da tela — para fora do
-                alcance da vista. O numero completo continua no cabecalho. */}
-            <ul className="mt-1 divide-y divide-slate-100">{agenda.semPrazo.slice(0, 8).map(linha)}</ul>
-            {agenda.semPrazo.length > 8 && (
-              <p className="mt-1 text-xs text-slate-500">
-                e mais {agenda.semPrazo.length - 8} sem data &mdash; a lista completa está em
-                Jornadas e nas fichas.
-              </p>
-            )}
-          </div>
-        )}
-      </Card>
+      </SecaoDeCartoes>
     </div>
   );
 }

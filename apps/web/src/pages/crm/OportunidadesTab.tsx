@@ -65,7 +65,9 @@ function CartaoOportunidade({
     <li
       draggable
       onDragStart={() => aoArrastar(o.id)}
-      className="cursor-grab rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:shadow-md active:cursor-grabbing"
+      className={`cursor-grab rounded-xl border border-l-4 border-slate-200 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition hover:-translate-y-px hover:shadow-md active:cursor-grabbing ${
+        sinal?.tom === 'alerta' ? 'border-l-red-500' : sinal ? 'border-l-amber-400' : 'border-l-emerald-400'
+      }`}
     >
       {/* Titulo como botao, e nao o cartao inteiro: o cartao e
           arrastavel, e clique em area de arraste erra com facilidade
