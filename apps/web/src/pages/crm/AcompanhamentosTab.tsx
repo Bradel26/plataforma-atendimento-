@@ -171,8 +171,11 @@ export function AcompanhamentosTab() {
         ))}
       </SecaoDeCartoes>
       {dados.resumoPrecisamDeContato && dados.precisamDeContato.length > 0 && (
-        <p className="-mb-3 text-xs text-slate-500">
-          Precisam de contato: total {dados.resumoPrecisamDeContato.total} = {dados.resumoPrecisamDeContato.somenteSemResponsavel} só sem responsável + {dados.resumoPrecisamDeContato.somenteSemConversa} só sem conversa + {dados.resumoPrecisamDeContato.semResponsavelENemConversa} sem os dois. Só conversa com o cliente conta como interação; tarefas e notas do CRM não contam.
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">
+          <strong className="font-semibold text-slate-800">Precisam de contato: {dados.resumoPrecisamDeContato.total}</strong> —{' '}
+          {dados.resumoPrecisamDeContato.somenteSemResponsavel} só sem responsável, {dados.resumoPrecisamDeContato.somenteSemConversa} só
+          sem conversa e {dados.resumoPrecisamDeContato.semResponsavelENemConversa} sem os dois. Só conversa com o cliente conta como
+          interação; tarefas e notas do CRM não contam.
         </p>
       )}
       <SecaoDeCartoes
