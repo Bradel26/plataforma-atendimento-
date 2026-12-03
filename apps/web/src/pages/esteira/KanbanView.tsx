@@ -33,8 +33,8 @@ const CAMPOS_DO_CARTAO: ReadonlyArray<{ valor: CampoOcultavel; rotulo: string }>
 
 /** Só o que o cartão usa (as escritas devolvem o detalhe inteiro). */
 export function resumoDoDetalhe(v: VinculoDetalhe): VinculoResumo {
-  const { id, operacao, parceiro, responsavel, etapa, diasNaEtapa, parado, ultimaInteracaoEm, etiquetas, destinos } = v;
-  return { id, operacao, parceiro, responsavel, etapa, diasNaEtapa, parado, ultimaInteracaoEm, etiquetas, destinos };
+  const { id, operacao, parceiro, responsavel, etapa, diasNaEtapa, parado, ultimaInteracaoEm, proximaAcao, proximaAcaoEm, ultimoContatoEm, etiquetas, destinos } = v;
+  return { id, operacao, parceiro, responsavel, etapa, diasNaEtapa, parado, ultimaInteracaoEm, proximaAcao, proximaAcaoEm, ultimoContatoEm, etiquetas, destinos };
 }
 
 /**

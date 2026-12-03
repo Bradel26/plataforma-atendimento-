@@ -150,6 +150,10 @@ export type VinculoResumo = {
   diasNaEtapa: number;
   parado: boolean;
   ultimaInteracaoEm: string;
+  /** Follow-up: próximo passo combinado, quando (dia `YYYY-MM-DD`) e o último contato. */
+  proximaAcao: string | null;
+  proximaAcaoEm: string | null;
+  ultimoContatoEm: string | null;
   etiquetas: string[];
   destinos: Destinos;
 };
@@ -217,11 +221,23 @@ export type HistoricoVinculo = {
   criadoEm: string;
 };
 
+export type ContatoVinculo = {
+  id: string;
+  tipo: string;
+  data: string;
+  resumo: string;
+  proximaAcao: string;
+  proximaAcaoEm: string;
+  autorId: string | null;
+  criadoEm: string;
+};
+
 export type VinculoDetalhe = VinculoResumo & {
   campos: CamposTim | CamposStarlink;
   /** Só TIM. */
   vendedores?: VendedorPdv[];
   notas: Array<{ id: string; texto: string; autorId: string | null; criadoEm: string }>;
+  contatos: ContatoVinculo[];
   historico: HistoricoVinculo[];
   auditoria: Array<{ id: string; campo: string; de: unknown; para: unknown; usuarioId: string | null; criadoEm: string }>;
   situacao: Situacao;
@@ -243,6 +259,29 @@ export type ColunaKanban = { chave: ChaveEtapa; total: number; itens: VinculoRes
 export type RespostaKanban = { colunas: ColunaKanban[] };
 export type RespostaKanbanColuna = { chave: ChaveEtapa; itens: VinculoResumo[]; proximoCursor: string | null };
 export type RespostaLista = { total: number; pagina: number; linhas: VinculoLinha[] };
+
+/** Linha do follow-up: a da Lista mais os prazos calculados no servidor. */
+export type ItemFollowUp = VinculoLinha & {
+  encerrado: boolean;
+  diasAtraso: number | null;
+  diasPara: number | null;
+  diasSemContato: number | null;
+};
+
+export type RespostaFollowUp = {
+  /** Dia civil de hoje (America/Sao_Paulo), `YYYY-MM-DD`. */
+  hoje: string;
+  /** Em acompanhamento no escopo do usuário (sem os filtros de tela). */
+  total: number;
+  baseTotal: number;
+  encerrados: number;
+  vencidas: ItemFollowUp[];
+  paraHoje: ItemFollowUp[];
+  proximas: ItemFollowUp[];
+  futuras: ItemFollowUp[];
+  parados: ItemFollowUp[];
+  contagem: { vencidas: number; paraHoje: number; proximas: number; futuras: number; parados: number };
+};
 
 export type EtapaFunil = {
   trilho: number;
