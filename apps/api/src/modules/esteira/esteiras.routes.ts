@@ -37,6 +37,7 @@ import {
   type VendedorInput,
 } from './esteiras.schemas';
 import { parseFiltros } from './filtros';
+import { followUp, resumoDoFollowUp } from './followup.service';
 import { funilDaOperacao, periodoDosFiltros } from './funil';
 import { LIMITE_IMPORTACAO_BYTES, exportar, importar } from './planilhas.service';
 import {
@@ -99,6 +100,22 @@ esteirasRoutes.patch(
 // ---------------------------------------------------------------------------
 // Consultas (leitura)
 // ---------------------------------------------------------------------------
+
+/** Selo do menu (vencidas + hoje, das operações que o usuário enxerga). Antes das rotas `/:operacao/*`. */
+esteirasRoutes.get(
+  '/follow-up/resumo',
+  asyncHandler(async (_req, res) => {
+    res.json(await resumoDoFollowUp());
+  }),
+);
+
+esteirasRoutes.get(
+  '/:operacao/follow-up',
+  exigirOperacao('LEITURA'),
+  asyncHandler(async (req, res) => {
+    res.json(await followUp(res.locals.operacao, filtrosDa(req)));
+  }),
+);
 
 esteirasRoutes.get(
   '/:operacao/estrutura',
