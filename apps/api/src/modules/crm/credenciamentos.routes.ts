@@ -11,6 +11,7 @@ import {
   funisPermitidos,
 } from './credenciamentos.service';
 import { acompanhamentos, desempenhoOperacional, gestaoOperacao, painelOperacoes } from './credenciamentos.indicadores';
+import { followUpDoPainel } from '../esteira/followup.indicadores';
 import { z } from 'zod';
 
 /**
@@ -64,6 +65,16 @@ credenciamentosRoutes.get(
   validateQuery(painelSchema),
   asyncHandler(async (_req, res) => {
     res.json({ operacoes: await painelOperacoes(periodoDe(res.locals.query)) });
+  }),
+);
+
+/** Dashboard: follow-up dos parceiros (grupos por data da proxima acao, contatos no periodo), por operacao. */
+credenciamentosRoutes.get(
+  '/follow-up',
+  requireRole('ADMIN', 'SUPERVISOR', 'GESTOR'),
+  validateQuery(painelSchema),
+  asyncHandler(async (_req, res) => {
+    res.json({ operacoes: await followUpDoPainel(periodoDe(res.locals.query)) });
   }),
 );
 
