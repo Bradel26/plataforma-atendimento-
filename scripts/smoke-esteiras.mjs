@@ -448,6 +448,66 @@ try {
   );
   const registros = await prisma.registroEsteira.count({ where: { organizacaoId, usuarioId } });
   checar(registros === 4, 'registros da esteira: 2 exportações + 2 importações (a prévia não registra)', `${registros}`);
+
+  // --- Follow-up: contatos, Agenda e carteira ----------------------------------
+  const diaBrFu = (deslocamento = 0) =>
+    new Date(Date.now() + deslocamento * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const diaDeHojeFu = diaBrFu();
+  const caminhoContatosFu = `/esteiras/tim/vinculos/${vTim.id}/contatos`;
+  const novoContatoFu = (extra = {}) => ({
+    tipo: 'WhatsApp',
+    data: diaDeHojeFu,
+    resumo: `${MARCA} conversa`,
+    proximaAcao: `${MARCA} enviar proposta`,
+    proximaAcaoEm: diaBrFu(3),
+    ...extra,
+  });
+
+  const agendaAntesFu = await req('GET', '/esteiras/tim/follow-up', t);
+  checar(
+    agendaAntesFu.status === 200 && agendaAntesFu.dados.total + agendaAntesFu.dados.encerrados === agendaAntesFu.dados.baseTotal,
+    'Agenda: em acompanhamento + encerrados = base',
+    `${agendaAntesFu.dados.total} + ${agendaAntesFu.dados.encerrados} x ${agendaAntesFu.dados.baseTotal}`,
+  );
+  const idsDeFu = (r, grupo) => (r.dados[grupo] ?? []).map((l) => l.id);
+  checar(idsDeFu(agendaAntesFu, 'parados').includes(vTim.id), 'parceiro novo, sem próxima ação, está em Parados');
+
+  const contatoFu1 = await req('POST', caminhoContatosFu, { ...t, corpo: novoContatoFu() });
+  checar(contatoFu1.status === 201, 'registrar contato válido (201)', resumo(contatoFu1));
+  checar(
+    contatoFu1.dados.vinculo?.proximaAcaoEm === diaBrFu(3) && contatoFu1.dados.vinculo?.ultimoContatoEm === diaDeHojeFu,
+    'contato atualiza a próxima ação e o último contato do card',
+    JSON.stringify([contatoFu1.dados.vinculo?.proximaAcaoEm, contatoFu1.dados.vinculo?.ultimoContatoEm]),
+  );
+  const agendaDepoisFu = await req('GET', '/esteiras/tim/follow-up', t);
+  checar(idsDeFu(agendaDepoisFu, 'proximas').includes(vTim.id) && !idsDeFu(agendaDepoisFu, 'parados').includes(vTim.id), 'o card sai de Parados e entra em Próximos 7 dias');
+
+  const contatoFuturoFu = await req('POST', caminhoContatosFu, { ...t, corpo: novoContatoFu({ data: diaBrFu(1) }) });
+  checar(contatoFuturoFu.status === 400, 'contato com data futura é recusado (400)', resumo(contatoFuturoFu));
+
+  const contatoAntigoFu = await req('POST', caminhoContatosFu, { ...t, corpo: novoContatoFu({ data: diaBrFu(-10) }) });
+  checar(contatoAntigoFu.status === 201 && contatoAntigoFu.dados.vinculo?.ultimoContatoEm === diaDeHojeFu, 'contato com data antiga não regride o último contato', `ultimo ${contatoAntigoFu.dados.vinculo?.ultimoContatoEm}`);
+
+  const resumoMenuFu = await req('GET', '/esteiras/follow-up/resumo', tk);
+  checar(
+    resumoMenuFu.status === 200 && Number.isInteger(resumoMenuFu.dados.vencidas) && Number.isInteger(resumoMenuFu.dados.hoje),
+    'resumo do menu responde com vencidas e hoje',
+    JSON.stringify(resumoMenuFu.dados),
+  );
+
+  // Usuário só-TIM não enxerga a Starlink: nem a Agenda, nem apagar contato por lá.
+  const agendaSlFu = await req('GET', '/esteiras/starlink/follow-up', tk);
+  checar(agendaSlFu.status === 404, 'só-TIM não vê a Agenda da Starlink (404)', resumo(agendaSlFu));
+  const idContatoFu = contatoFu1.dados.vinculo?.contatos?.[0]?.id;
+  const delSlFu = await req('DELETE', `/esteiras/starlink/vinculos/${vTim.id}/contatos/${idContatoFu}`, tk);
+  checar(delSlFu.status === 404, 'só-TIM não apaga contato pela Starlink (404)', resumo(delSlFu));
+
+  const exclusaoFu = await req('DELETE', `${caminhoContatosFu}/${idContatoFu}`, t);
+  checar(
+    exclusaoFu.status === 200 && exclusaoFu.dados.vinculo?.contatos?.length === (contatoAntigoFu.dados.vinculo?.contatos?.length ?? 0) - 1,
+    'excluir contato (200) tira uma linha do histórico',
+    resumo(exclusaoFu),
+  );
 } catch (erro) {
   falhas += 1;
   console.error('FALHOU roteiro interrompido:', erro instanceof Error ? erro.message : erro);
