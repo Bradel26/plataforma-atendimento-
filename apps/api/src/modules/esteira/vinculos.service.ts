@@ -28,6 +28,7 @@ import { apenasVisivel } from '../../lib/visibilidade';
 import { ufDoTelefone } from '../../lib/ddd';
 import { numeroNormalizado } from '../channels/whatsapp.modo';
 import { estagioIniciaCiclo } from '../crm/cicloParceiro';
+import { dataDoDia, diaCivil, diaDaData, maiorData, validarContato } from './followup';
 import { iniciarCiclos } from '../crm/cicloParceiro.service';
 import { diasDesde } from '../crm/esteira';
 import { acessoDoUsuarioAtual } from './acesso';
@@ -90,6 +91,7 @@ import {
 import { vinculoAntesDeCriar, whereDoVinculo } from './vinculo';
 
 export type { CriarVinculoInput } from './esteiras.schemas';
+import type { ContatoInput } from './esteiras.schemas';
 
 const JA_NA_ESTEIRA = 'Este parceiro já está nesta esteira';
 
@@ -128,6 +130,10 @@ export type VinculoResumo = {
   diasNaEtapa: number;
   parado: boolean;
   ultimaInteracaoEm: Date;
+  /** Follow-up: próximo passo combinado, quando (dia civil `YYYY-MM-DD`) e o último contato. */
+  proximaAcao: string | null;
+  proximaAcaoEm: string | null;
+  ultimoContatoEm: string | null;
   etiquetas: string[];
   /** Resultado da avaliação de mover para cada etapa ativa da operação (a atual é PROIBIDO). */
   destinos: Destinos;
@@ -137,6 +143,7 @@ export type VinculoDetalhe = VinculoResumo & {
   campos: CamposTim | CamposStarlink;
   vendedores?: Array<{ id: string; nome: string; cpf: string | null; telefone: string | null; status: string; criadoEm: Date; atualizadoEm: Date }>;
   notas: Array<{ id: string; texto: string; autorId: string | null; criadoEm: Date }>;
+  contatos: Array<{ id: string; tipo: string; data: string; resumo: string; proximaAcao: string; proximaAcaoEm: string; autorId: string | null; criadoEm: Date }>;
   historico: Array<{
     id: string;
     tipo: TipoHistoricoEsteira;
@@ -225,6 +232,9 @@ function montarBase(v: VinculoDb, agora: Date): Omit<VinculoResumo, 'destinos'> 
     diasNaEtapa,
     parado: estaParado(diasNaEtapa, estagio.diasParado, tipo),
     ultimaInteracaoEm: v.ultimaInteracaoEm,
+    proximaAcao: v.proximaAcao,
+    proximaAcaoEm: diaDaData(v.proximaAcaoEm),
+    ultimoContatoEm: diaDaData(v.ultimoContatoEm),
     etiquetas: etiquetasDoVinculo(v.operacao, camposDoVinculo(v)),
   };
 }
@@ -250,7 +260,7 @@ export function montarLinha(v: VinculoDb, agora = new Date()): VinculoLinha {
 
 async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
   const resumo = montarResumo(v);
-  const [historico, notas, auditoria, vendedores] = await Promise.all([
+  const [historico, notas, contatos, auditoria, vendedores] = await Promise.all([
     prisma.credenciamentoHistorico.findMany({
       where: { credenciamentoId: v.id },
       include: {
@@ -261,6 +271,7 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
       orderBy: { criadoEm: 'desc' },
     }),
     prisma.credenciamentoNota.findMany({ where: { credenciamentoId: v.id }, orderBy: { criadoEm: 'desc' } }),
+    prisma.credenciamentoContato.findMany({ where: { credenciamentoId: v.id }, orderBy: [{ data: 'desc' }, { criadoEm: 'desc' }] }),
     prisma.credenciamentoAuditoria.findMany({ where: { credenciamentoId: v.id }, orderBy: { criadoEm: 'desc' } }),
     v.operacao === 'TIM'
       ? prisma.pdvVendedor.findMany({ where: { credenciamentoId: v.id }, orderBy: { criadoEm: 'asc' } })
@@ -292,6 +303,16 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
         }
       : {}),
     notas: notas.map((n) => ({ id: n.id, texto: n.texto, autorId: n.autorId, criadoEm: n.criadoEm })),
+    contatos: contatos.map((c) => ({
+      id: c.id,
+      tipo: c.tipo,
+      data: diaDaData(c.data)!,
+      resumo: c.resumo,
+      proximaAcao: c.proximaAcao,
+      proximaAcaoEm: diaDaData(c.proximaAcaoEm)!,
+      autorId: c.autorId,
+      criadoEm: c.criadoEm,
+    })),
     historico: historico.map((h) => ({
       id: h.id,
       tipo: h.tipo,
@@ -589,6 +610,10 @@ type ColunasDoVinculo = {
   observacoes?: string | null;
   motivoSituacao?: string | null;
   classeMotivo?: ClasseMotivo | null;
+  /** Follow-up (datas como valor de coluna `@db.Date`). */
+  proximaAcao?: string | null;
+  proximaAcaoEm?: Date | null;
+  ultimoContatoEm?: Date | null;
 };
 
 type Gravacao = {
@@ -609,7 +634,15 @@ function auditoriaDaGravacao(v: VinculoDb, g: Gravacao): Diferenca[] {
   const linhas = [
     ...(g.vinculo
       ? diferencas(
-          { responsavelId: v.responsavelId, observacoes: v.observacoes, motivoSituacao: v.motivoSituacao, classeMotivo: v.classeMotivo },
+          {
+            responsavelId: v.responsavelId,
+            observacoes: v.observacoes,
+            motivoSituacao: v.motivoSituacao,
+            classeMotivo: v.classeMotivo,
+            proximaAcao: v.proximaAcao,
+            proximaAcaoEm: v.proximaAcaoEm,
+            ultimoContatoEm: v.ultimoContatoEm,
+          },
           g.vinculo,
         )
       : []),
@@ -885,6 +918,9 @@ export type EditarCamposInput = {
   responsavelId?: string | null;
   observacoes?: string | null;
   justificativa?: string;
+  /** Reagendar (os dois juntos) ou limpar (os dois nulos). */
+  proximaAcao?: string | null;
+  proximaAcaoEm?: string | null;
 };
 
 /**
@@ -905,6 +941,8 @@ export async function editarCampos(operacao: Operacao, id: string, input: Editar
   const vinculo: ColunasDoVinculo = semIndefinidos({
     responsavelId: input.responsavelId,
     observacoes: input.observacoes === undefined ? undefined : texto(input.observacoes),
+    proximaAcao: input.proximaAcao === undefined ? undefined : texto(input.proximaAcao),
+    proximaAcaoEm: input.proximaAcaoEm === undefined ? undefined : input.proximaAcaoEm === null ? null : dataDoDia(input.proximaAcaoEm),
   });
   const avisosExtras: Aviso[] = [];
   let gravacao: Gravacao;
@@ -969,40 +1007,101 @@ export async function editarCampos(operacao: Operacao, id: string, input: Editar
  * nota carimba `primeiroContatoEm` — o card sai de Aguardando para Em atendimento,
  * gravado como MOVIMENTO pelo mesmo caminho de mover.
  */
+/**
+ * Na Starlink, o primeiro contato (por nota ou por contato registrado) carimba
+ * `primeiroContatoEm` e tira o card de Aguardando para Em atendimento, gravado como
+ * MOVIMENTO pelo mesmo caminho de mover. Na TIM, e nos contatos seguintes, não muda a etapa.
+ */
+function gravacaoDoPrimeiroContato(v: VinculoDb, usuarioId: string, agora: Date, origem: 'nota' | 'contato'): Gravacao {
+  const base: Gravacao = { usuarioId, movimento: null };
+  if (v.operacao !== 'STARLINK') return base;
+  const antes = camposStarlink(v);
+  if (antes.primeiroContatoEm != null) return base;
+  const depois = aplicarTravas(antes, { primeiroContatoEm: agora });
+  const para = estagioDaChave(v, derivarEtapaStarlink(depois));
+  return {
+    ...base,
+    starlink: depois,
+    movimento:
+      para && para.id !== v.estagioId
+        ? { para, tipo: 'MOVIMENTO', motivo: `Primeiro contato registrado por ${origem}`, observacao: null, motivoSituacao: null, classeMotivo: null }
+        : null,
+  };
+}
+
 export async function adicionarNota(operacao: Operacao, id: string, textoNota: string): Promise<VinculoDetalhe> {
   const v = await carregarVisivel(operacao, id);
   const usuario = usuarioAtual();
   const agora = new Date();
-  let gravacao: Gravacao = { usuarioId: usuario.id, movimento: null };
-
-  if (operacao === 'STARLINK') {
-    const antes = camposStarlink(v);
-    if (antes.primeiroContatoEm == null) {
-      const depois = aplicarTravas(antes, { primeiroContatoEm: agora });
-      const para = estagioDaChave(v, derivarEtapaStarlink(depois));
-      gravacao = {
-        ...gravacao,
-        starlink: depois,
-        movimento:
-          para && para.id !== v.estagioId
-            ? {
-                para,
-                tipo: 'MOVIMENTO',
-                motivo: 'Primeiro contato registrado por nota',
-                observacao: null,
-                motivoSituacao: null,
-                classeMotivo: null,
-              }
-            : null,
-      };
-    }
-  }
+  const gravacao = gravacaoDoPrimeiroContato(v, usuario.id, agora, 'nota');
 
   await prisma.$transaction(async (tx) => {
     await tx.credenciamentoNota.create({ data: { credenciamentoId: v.id, autorId: usuario.id, texto: textoNota } });
     await gravar(tx, v, gravacao, agora);
   });
   // Nota não libera a venda: o "pronto" não muda.
+  return concluir(id, agora, false);
+}
+
+// ---------------------------------------------------------------------------
+// Contatos do follow-up
+// ---------------------------------------------------------------------------
+
+/**
+ * Registra um contato: histórico, último contato (nunca regride) e a próxima ação
+ * do card, numa transação só. Os cinco campos são obrigatórios e a data do contato
+ * não pode ser futura (400 sem gravar nada). Na Starlink vale como primeiro contato.
+ */
+export async function registrarContato(operacao: Operacao, id: string, input: ContatoInput): Promise<VinculoDetalhe> {
+  const v = await carregarVisivel(operacao, id);
+  const agora = new Date();
+  const valido = validarContato(input, diaCivil(agora));
+  if (!valido.ok) throw new AppError(400, 'CONTATO_INVALIDO', `Corrija: ${valido.faltando.join(', ')}`, { campos: valido.faltando });
+  const c = valido.valor;
+  const usuario = usuarioAtual();
+  const gravacao: Gravacao = {
+    ...gravacaoDoPrimeiroContato(v, usuario.id, agora, 'contato'),
+    vinculo: {
+      proximaAcao: c.proximaAcao,
+      proximaAcaoEm: dataDoDia(c.proximaAcaoEm),
+      ultimoContatoEm: dataDoDia(maiorData(diaDaData(v.ultimoContatoEm), c.data)),
+    },
+  };
+  await prisma.$transaction(async (tx) => {
+    await tx.credenciamentoContato.create({
+      data: {
+        credenciamentoId: v.id,
+        tipo: c.tipo,
+        data: dataDoDia(c.data),
+        resumo: c.resumo,
+        proximaAcao: c.proximaAcao,
+        proximaAcaoEm: dataDoDia(c.proximaAcaoEm),
+        autorId: usuario.id,
+      },
+    });
+    await gravar(tx, v, gravacao, agora);
+  });
+  return concluir(id, agora, false);
+}
+
+/**
+ * Apaga um contato do histórico (só do vínculo visível; de outro alcance, 404) e
+ * audita. Não recalcula o card: a próxima ação e o último contato ficam como estão.
+ */
+export async function excluirContato(operacao: Operacao, id: string, contatoId: string): Promise<VinculoDetalhe> {
+  const v = await carregarVisivel(operacao, id);
+  const contato = await prisma.credenciamentoContato.findFirst({ where: { id: contatoId, credenciamentoId: v.id } });
+  if (!contato) throw notFound('Contato não encontrado');
+  const agora = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.credenciamentoContato.delete({ where: { id: contato.id } });
+    await gravar(
+      tx,
+      v,
+      { usuarioId: usuarioAtual().id, movimento: null, auditoriaExtra: [{ campo: 'contato_excluido', de: `${contato.tipo} em ${diaDaData(contato.data)}`, para: null }] },
+      agora,
+    );
+  });
   return concluir(id, agora, false);
 }
 

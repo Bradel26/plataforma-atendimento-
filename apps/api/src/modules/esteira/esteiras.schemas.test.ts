@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIMITE_IDS_EXPORTACAO, exportarQuerySchema } from './esteiras.schemas';
+import { LIMITE_IDS_EXPORTACAO, contatoSchema, editarVinculoSchemas, exportarQuerySchema } from './esteiras.schemas';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -24,4 +24,37 @@ describe('exportarQuerySchema — ids da seleção', () => {
     const demais = Array.from({ length: LIMITE_IDS_EXPORTACAO + 1 }, (_, i) => uuid(i)).join(',');
     expect(exportarQuerySchema.safeParse({ ids: demais }).success).toBe(false);
   });
+});
+
+describe('contatoSchema', () => {
+  const completo = { tipo: 'WhatsApp', data: '2026-12-03', resumo: 'Falou com o dono', proximaAcao: 'Enviar proposta', proximaAcaoEm: '2026-12-08' };
+
+  it('aceita o corpo completo', () => {
+    expect(contatoSchema.parse(completo)).toEqual(completo);
+  });
+
+  it('recusa tipo fora da lista, resumo vazio e data fora do formato', () => {
+    expect(contatoSchema.safeParse({ ...completo, tipo: 'Fax' }).success).toBe(false);
+    expect(contatoSchema.safeParse({ ...completo, resumo: '   ' }).success).toBe(false);
+    expect(contatoSchema.safeParse({ ...completo, data: '03/12/2026' }).success).toBe(false);
+    expect(contatoSchema.safeParse({ ...completo, proximaAcaoEm: '' }).success).toBe(false);
+  });
+});
+
+describe('editarVinculoSchemas — proxima acao', () => {
+  for (const operacao of ['TIM', 'STARLINK'] as const) {
+    const schema = editarVinculoSchemas[operacao];
+
+    it(`${operacao}: texto e data andam juntos`, () => {
+      expect(schema.safeParse({ proximaAcao: 'Ligar', proximaAcaoEm: '2026-12-08' }).success).toBe(true);
+      expect(schema.safeParse({ proximaAcao: 'Ligar' }).success).toBe(false);
+      expect(schema.safeParse({ proximaAcaoEm: '2026-12-08' }).success).toBe(false);
+      expect(schema.safeParse({ proximaAcao: 'Ligar', proximaAcaoEm: null }).success).toBe(false);
+    });
+
+    it(`${operacao}: limpar os dois e permitido, e nao mexer nos dois tambem`, () => {
+      expect(schema.safeParse({ proximaAcao: null, proximaAcaoEm: null }).success).toBe(true);
+      expect(schema.safeParse({}).success).toBe(true);
+    });
+  }
 });

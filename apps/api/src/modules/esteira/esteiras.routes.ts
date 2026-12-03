@@ -13,6 +13,7 @@ import { configurarEtapa } from './estrutura.service';
 import { estruturaDaEsteira, kanban, kanbanColuna, lista } from './consultas.service';
 import {
   configEtapaSchema,
+  contatoSchema,
   criarVinculoSchema,
   editarVinculoSchemas,
   exportarCorpoSchema,
@@ -25,6 +26,7 @@ import {
   notaSchema,
   vendedorSchema,
   type ConfigEtapaInput,
+  type ContatoInput,
   type ExportarCorpo,
   type ExportarQuery,
   type KanbanColunaQuery,
@@ -41,9 +43,11 @@ import {
   adicionarNota,
   criarVinculo,
   editarCampos,
+  excluirContato,
   inativarVendedor,
   moverVinculo,
   obterVinculo,
+  registrarContato,
   salvarVendedor,
 } from './vinculos.service';
 
@@ -285,6 +289,23 @@ esteirasRoutes.post(
   asyncHandler(async (req, res) => {
     const { texto } = req.body as NotaInput;
     res.status(201).json({ vinculo: await adicionarNota(res.locals.operacao, param(req, 'id'), texto) });
+  }),
+);
+
+esteirasRoutes.post(
+  '/:operacao/vinculos/:id/contatos',
+  exigirOperacao('EDICAO'),
+  validateBody(contatoSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json({ vinculo: await registrarContato(res.locals.operacao, param(req, 'id'), req.body as ContatoInput) });
+  }),
+);
+
+esteirasRoutes.delete(
+  '/:operacao/vinculos/:id/contatos/:contatoId',
+  exigirOperacao('EDICAO'),
+  asyncHandler(async (req, res) => {
+    res.json({ vinculo: await excluirContato(res.locals.operacao, param(req, 'id'), param(req, 'contatoId')) });
   }),
 );
 

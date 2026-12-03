@@ -26,6 +26,9 @@ const linha = (operacao: 'TIM' | 'STARLINK', valores: VinculoLinha['valores']): 
   diasNaEtapa: 0,
   parado: false,
   ultimaInteracaoEm: new Date('2026-10-01T12:00:00Z'),
+  proximaAcao: null,
+  proximaAcaoEm: null,
+  ultimoContatoEm: null,
   etiquetas: [],
   valores,
 });
