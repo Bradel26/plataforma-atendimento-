@@ -1923,11 +1923,16 @@ model Credenciamento {
   /// Etapa em que estava antes de uma saida, para reativar no ponto certo.
   estagioAntesDaSaidaId String?       @map("estagio_antes_da_saida_id")
   ultimaInteracaoEm     DateTime      @default(now()) @map("ultima_interacao_em")
+  /// Follow-up: proximo passo combinado, quando fazer e data do ultimo contato (dia civil, sem hora).
+  proximaAcao     String?   @map("proxima_acao")
+  proximaAcaoEm   DateTime? @map("proxima_acao_em") @db.Date
+  ultimoContatoEm DateTime? @map("ultimo_contato_em") @db.Date
 
   historico           CredenciamentoHistorico[]
   tim                 CredenciamentoTim?
   starlink            CredenciamentoStarlink?
   notas               CredenciamentoNota[]
+  contatos            CredenciamentoContato[]
   auditoria           CredenciamentoAuditoria[]
   cicloParceiro       CicloParceiro?
   contato             Contact                   @relation(fields: [contatoId], references: [id], onDelete: Cascade)
@@ -1942,6 +1947,7 @@ model Credenciamento {
   @@index([organizacaoId, operacao, estagioId, atualizadoEm])
   @@index([organizacaoId, operacao, responsavelId])
   @@index([organizacaoId, funilId, estagioDesde])
+  @@index([organizacaoId, operacao, proximaAcaoEm])
   @@map("credenciamentos")
 }
 
@@ -3009,6 +3015,24 @@ model CredenciamentoNota {
 
   @@index([credenciamentoId, criadoEm])
   @@map("credenciamento_notas")
+}
+
+/// Contato registrado no follow-up da esteira: o que foi falado e o proximo passo combinado.
+model CredenciamentoContato {
+  id               String   @id @default(uuid())
+  credenciamentoId String   @map("credenciamento_id")
+  tipo             String
+  data             DateTime @db.Date
+  resumo           String
+  proximaAcao      String   @map("proxima_acao")
+  proximaAcaoEm    DateTime @map("proxima_acao_em") @db.Date
+  autorId          String?  @map("autor_id")
+  criadoEm         DateTime @default(now()) @map("criado_em")
+
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@index([credenciamentoId, data])
+  @@map("credenciamento_contatos")
 }
 
 /// Trilha de auditoria de edicao de campo operacional, responsavel, situacao e vendedores.
