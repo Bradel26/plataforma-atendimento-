@@ -1,0 +1,106 @@
+/**
+ * Regra do follow-up das esteiras (pura, sem banco): em que grupo cada card cai a
+ * partir da data da proxima acao, e a validacao do registro de contato.
+ * Mesma logica do follow-up do site de prospeccao Starlink; ver
+ * docs/superpowers/specs/2026-12-03-esteiras-followup-design.md.
+ *
+ * Datas sao dias civis `YYYY-MM-DD` no fuso de Sao Paulo.
+ */
+
+export const TIPOS_CONTATO = ['Ligação', 'WhatsApp', 'E-mail', 'Visita', 'Reunião', 'Outro'] as const;
+export type TipoContato = (typeof TIPOS_CONTATO)[number];
+
+const FUSO = 'America/Sao_Paulo';
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Dia civil (`YYYY-MM-DD`) de um instante, no fuso de Sao Paulo. */
+export function diaCivil(d: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+const utc = (iso: string) => {
+  const [a = 0, m = 1, d = 1] = iso.split('-').map(Number);
+  return Date.UTC(a, m - 1, d);
+};
+
+/** `ate - de` em dias, com sinal. */
+export function diasEntre(deISO: string, ateISO: string): number {
+  return Math.round((utc(ateISO) - utc(deISO)) / 86_400_000);
+}
+
+/** O ultimo contato nunca regride: vale a maior das duas datas. */
+export function maiorData(atual: string | null, nova: string): string {
+  return atual && atual > nova ? atual : nova;
+}
+
+export type CartaoFollowUp = { proximaAcaoEm: string | null; ultimoContatoEm: string | null; encerrado: boolean };
+export type ItemFollowUp<T> = T & { diasAtraso: number | null; diasPara: number | null; diasSemContato: number | null };
+export type GruposFollowUp<T> = {
+  vencidas: ItemFollowUp<T>[];
+  paraHoje: ItemFollowUp<T>[];
+  proximas: ItemFollowUp<T>[];
+  futuras: ItemFollowUp<T>[];
+  parados: ItemFollowUp<T>[];
+  encerrados: number;
+};
+
+/** Mais tempo sem contato primeiro; quem nunca foi contatado (null) vem antes de todos. */
+const maisFrioPrimeiro = (a: { diasSemContato: number | null }, b: { diasSemContato: number | null }) =>
+  (b.diasSemContato ?? Infinity) - (a.diasSemContato ?? Infinity);
+
+/**
+ * Vencida (< 0 dias), para hoje (0), proximos 7 dias (1 a 7), futura (> 7) ou parada
+ * (sem acao agendada). Encerrados ficam fora dos grupos e so entram na contagem.
+ */
+export function classificarFollowUp<T extends CartaoFollowUp>(cartoes: T[], hoje: string): GruposFollowUp<T> {
+  const g: GruposFollowUp<T> = { vencidas: [], paraHoje: [], proximas: [], futuras: [], parados: [], encerrados: 0 };
+  for (const c of cartoes) {
+    if (c.encerrado) {
+      g.encerrados += 1;
+      continue;
+    }
+    const diasSemContato = c.ultimoContatoEm ? diasEntre(c.ultimoContatoEm, hoje) : null;
+    if (!c.proximaAcaoEm) {
+      g.parados.push({ ...c, diasAtraso: null, diasPara: null, diasSemContato });
+      continue;
+    }
+    const d = diasEntre(hoje, c.proximaAcaoEm);
+    const item = { ...c, diasAtraso: d < 0 ? -d : null, diasPara: d >= 0 ? d : null, diasSemContato };
+    if (d < 0) g.vencidas.push(item);
+    else if (d === 0) g.paraHoje.push(item);
+    else if (d <= 7) g.proximas.push(item);
+    else g.futuras.push(item);
+  }
+  g.vencidas.sort((a, b) => (b.diasAtraso ?? 0) - (a.diasAtraso ?? 0));
+  g.paraHoje.sort(maisFrioPrimeiro);
+  g.proximas.sort((a, b) => (a.diasPara ?? 0) - (b.diasPara ?? 0));
+  g.futuras.sort((a, b) => (a.diasPara ?? 0) - (b.diasPara ?? 0));
+  g.parados.sort(maisFrioPrimeiro);
+  return g;
+}
+
+export type ContatoEntrada = { tipo: string; data: string; resumo: string; proximaAcao: string; proximaAcaoEm: string };
+
+const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+/** Os cinco campos sao obrigatorios; a data do contato nao pode ser futura; a da proxima acao pode ser passada. */
+export function validarContato(
+  e: Partial<Record<keyof ContatoEntrada, unknown>>,
+  hoje: string,
+): { ok: true; valor: ContatoEntrada } | { ok: false; faltando: string[] } {
+  const tipo = texto(e.tipo);
+  const data = texto(e.data);
+  const resumo = texto(e.resumo);
+  const proximaAcao = texto(e.proximaAcao);
+  const proximaAcaoEm = texto(e.proximaAcaoEm);
+
+  const faltando: string[] = [];
+  if (!(TIPOS_CONTATO as readonly string[]).includes(tipo)) faltando.push('Tipo');
+  if (!DATA.test(data)) faltando.push('Data');
+  else if (data > hoje) faltando.push('Data do contato não pode ser futura');
+  if (!resumo) faltando.push('Resumo');
+  if (!proximaAcao) faltando.push('Próxima ação');
+  if (!DATA.test(proximaAcaoEm)) faltando.push('Data da próxima ação');
+  if (faltando.length > 0) return { ok: false, faltando };
+  return { ok: true, valor: { tipo, data, resumo, proximaAcao, proximaAcaoEm } };
+}
