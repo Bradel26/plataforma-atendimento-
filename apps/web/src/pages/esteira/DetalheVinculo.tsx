@@ -19,6 +19,8 @@ import { useResponsaveis } from './BarraDeFiltros';
 import { CamposStarlink } from './CamposStarlink';
 import { CamposTim } from './CamposTim';
 import { CampoLeitura, CampoTexto, Secao } from './camposUi';
+import { ContatosVinculo } from './ContatosVinculo';
+import { useNomes } from './useNomes';
 import { useRegrasDaEsteira, type ExtrasDaRegra } from './DialogoMovimento';
 import {
   ROTULO_TIPO_HISTORICO,
@@ -31,10 +33,11 @@ import {
 import { parametroDaOperacao } from './estadoEsteira';
 import { colunasDoKanban, decidirMovimento, dialogoVazio, podeSoltar, textoParado, type ContextoDialogo } from './regrasMovimento';
 
-type Aba = 'dados' | 'operacao' | 'notas' | 'historico' | 'auditoria';
+type Aba = 'dados' | 'operacao' | 'contatos' | 'notas' | 'historico' | 'auditoria';
 const ABAS: Array<{ chave: Aba; rotulo: string }> = [
   { chave: 'dados', rotulo: 'Dados' },
   { chave: 'operacao', rotulo: 'Operação' },
+  { chave: 'contatos', rotulo: 'Contatos' },
   { chave: 'notas', rotulo: 'Notas' },
   { chave: 'historico', rotulo: 'Histórico' },
   { chave: 'auditoria', rotulo: 'Auditoria' },
@@ -208,6 +211,7 @@ export function DetalheVinculo({
             ) : (
               <CamposStarlink vinculo={detalhe} estrutura={estrutura} leitura={leitura} salvarCampos={(campos) => salvar({ campos })} />
             ))}
+          {aba === 'contatos' && <ContatosVinculo detalhe={detalhe} leitura={leitura} base={base} aoAtualizar={aplicar} />}
           {aba === 'notas' && <AbaNotas detalhe={detalhe} leitura={leitura} base={base} aoAtualizar={aplicar} />}
           {aba === 'historico' && <AbaHistorico detalhe={detalhe} />}
           {aba === 'auditoria' && <AbaAuditoria detalhe={detalhe} estrutura={estrutura} />}
@@ -397,20 +401,6 @@ function AbaDados({
       </Secao>
     </div>
   );
-}
-
-/** Nomes conhecidos de usuários (a auditoria e as notas só trazem o id). */
-function useNomes(detalhe: VinculoDetalhe): Map<string, string> {
-  const { usuario } = useAuth();
-  const responsaveis = useResponsaveis();
-  return useMemo(() => {
-    const nomes = new Map<string, string>();
-    for (const u of responsaveis ?? []) nomes.set(u.id, u.nome);
-    for (const h of detalhe.historico) if (h.usuario) nomes.set(h.usuario.id, h.usuario.nome);
-    if (detalhe.responsavel) nomes.set(detalhe.responsavel.id, detalhe.responsavel.nome);
-    if (usuario) nomes.set(usuario.id, usuario.nome);
-    return nomes;
-  }, [detalhe, responsaveis, usuario]);
 }
 
 function AbaNotas({
