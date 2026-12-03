@@ -22,6 +22,9 @@ const linha = (id: string, parceiro: Partial<VinculoLinha['parceiro']>): Vinculo
   diasNaEtapa: 1,
   parado: false,
   ultimaInteracaoEm: '2026-10-26T12:00:00Z',
+  proximaAcao: null,
+  proximaAcaoEm: null,
+  ultimoContatoEm: null,
   etiquetas: [],
   valores: {},
 });
