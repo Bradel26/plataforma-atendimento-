@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, rotuloPrazo } from './followUpEsteira';
+import type { IndicadorFollowUp } from '../../lib/types';
+import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, consolidarFollowUp, rotuloPrazo } from './followUpEsteira';
 
 const dias = (p: Partial<{ diasAtraso: number | null; diasPara: number | null; diasSemContato: number | null }>) => ({
   diasAtraso: null,
@@ -41,5 +42,95 @@ describe('GRUPOS_FOLLOWUP', () => {
 describe('TIPOS_CONTATO_WEB', () => {
   it('tem os seis tipos da spec', () => {
     expect([...TIPOS_CONTATO_WEB]).toEqual(['Ligação', 'WhatsApp', 'E-mail', 'Visita', 'Reunião', 'Outro']);
+  });
+});
+
+describe('consolidarFollowUp', () => {
+  const op = (p: Partial<IndicadorFollowUp>): IndicadorFollowUp => ({
+    operacao: 'TIM',
+    vencidas: 0,
+    paraHoje: 0,
+    proximas: 0,
+    futuras: 0,
+    parados: 0,
+    encerrados: 0,
+    contatosPorTipo: {},
+    diasMedioSemContato: null,
+    diasMedioSemContatoParados: null,
+    responsaveis: [],
+    ...p,
+  });
+  const resp = (p: Partial<IndicadorFollowUp['responsaveis'][number]>) => ({
+    id: 'A',
+    nome: 'Ana',
+    vencidas: 0,
+    paraHoje: 0,
+    atrasoMedio: null,
+    contatos: 0,
+    semAcao: 0,
+    ...p,
+  });
+
+  it('soma contagens e contatos por tipo das duas operacoes', () => {
+    const r = consolidarFollowUp([
+      op({ vencidas: 4, parados: 17, encerrados: 6, contatosPorTipo: { WhatsApp: 3, Ligação: 1 } }),
+      op({ operacao: 'STARLINK', vencidas: 5, parados: 24, encerrados: 7, contatosPorTipo: { WhatsApp: 2, Visita: 4 } }),
+    ]);
+    expect(r).toMatchObject({ vencidas: 9, parados: 41, encerrados: 13 });
+    expect(r.contatosPorTipo).toEqual({ WhatsApp: 5, Ligação: 1, Visita: 4 });
+  });
+
+  it('une o responsavel presente nas duas operacoes e pondera o atraso medio pelas vencidas', () => {
+    const r = consolidarFollowUp([
+      op({ responsaveis: [resp({ vencidas: 3, atrasoMedio: 3, contatos: 2, semAcao: 1 })] }),
+      op({ operacao: 'STARLINK', responsaveis: [resp({ vencidas: 1, atrasoMedio: 7, contatos: 5, paraHoje: 2 })] }),
+    ]);
+    expect(r.responsaveis).toEqual([{ id: 'A', nome: 'Ana', vencidas: 4, paraHoje: 2, atrasoMedio: 4, contatos: 7, semAcao: 1 }]);
+  });
+
+  it('atraso medio nulo numa operacao nao puxa a media da outra', () => {
+    const r = consolidarFollowUp([
+      op({ responsaveis: [resp({ vencidas: 0, atrasoMedio: null })] }),
+      op({ operacao: 'STARLINK', responsaveis: [resp({ vencidas: 2, atrasoMedio: 6 })] }),
+    ]);
+    expect(r.responsaveis[0]?.atrasoMedio).toBe(6);
+  });
+
+  it('sem vencidas em nenhuma operacao, o atraso medio continua nulo', () => {
+    const r = consolidarFollowUp([op({ responsaveis: [resp({})] }), op({ responsaveis: [resp({})] })]);
+    expect(r.responsaveis[0]?.atrasoMedio).toBeNull();
+  });
+
+  it('dias sem contato: media ponderada pelos em acompanhamento; nula so se as duas forem nulas', () => {
+    const r = consolidarFollowUp([
+      op({ vencidas: 1, parados: 1, diasMedioSemContato: 10, diasMedioSemContatoParados: 20 }),
+      op({ operacao: 'STARLINK', vencidas: 1, parados: 3, diasMedioSemContato: 20, diasMedioSemContatoParados: 40 }),
+    ]);
+    expect(r.diasMedioSemContato).toBe(16.7); // (10*2 + 20*4) / 6 em acompanhamento
+    expect(r.diasMedioSemContatoParados).toBe(35); // (20*1 + 40*3) / 4
+    expect(consolidarFollowUp([op({}), op({})]).diasMedioSemContato).toBeNull();
+  });
+
+  it('responsavel sem id (Sem responsavel) tambem se une entre operacoes', () => {
+    const r = consolidarFollowUp([
+      op({ responsaveis: [resp({ id: null, nome: 'Sem responsável', semAcao: 1 })] }),
+      op({ responsaveis: [resp({ id: null, nome: 'Sem responsável', semAcao: 2 })] }),
+    ]);
+    expect(r.responsaveis).toHaveLength(1);
+    expect(r.responsaveis[0]?.semAcao).toBe(3);
+  });
+
+  it('ordena por vencidas (mais primeiro) e depois por nome', () => {
+    const r = consolidarFollowUp([
+      op({ responsaveis: [resp({ id: 'B', nome: 'Beto', vencidas: 1, atrasoMedio: 2 }), resp({ id: 'A', nome: 'Ana', vencidas: 3, atrasoMedio: 2 })] }),
+    ]);
+    expect(r.responsaveis.map((x) => x.id)).toEqual(['A', 'B']);
+  });
+
+  it('lista vazia: zeros e medias nulas', () => {
+    expect(consolidarFollowUp([])).toEqual({
+      vencidas: 0, paraHoje: 0, proximas: 0, futuras: 0, parados: 0, encerrados: 0,
+      contatosPorTipo: {}, diasMedioSemContato: null, diasMedioSemContatoParados: null, responsaveis: [],
+    });
   });
 });
