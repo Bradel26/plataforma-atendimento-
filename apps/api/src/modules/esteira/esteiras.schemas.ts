@@ -2,6 +2,7 @@ import { DepTim, MotivoPerdaStarlink, StatusItemTim, StatusVendedor, TipoCaptaca
 import { z } from 'zod';
 import { cnpjValido } from '../crm/cnpj';
 import { ETAPAS } from './catalogo';
+import { TIPOS_CONTATO } from './followup';
 
 const digitos = (v: string) => v.replace(/\D/g, '');
 
@@ -107,17 +108,39 @@ const camposStarlinkSchema = z
   })
   .strict();
 
+/** Dia civil `YYYY-MM-DD` (follow-up). */
+const diaIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida');
+
 const edicaoComum = {
   responsavelId: z.string().uuid().nullable().optional(),
   observacoes: textoOpcional(2000),
   justificativa: z.string().trim().max(1000).optional(),
+  /** Follow-up: reagendar (os dois juntos) ou limpar (os dois nulos). */
+  proximaAcao: textoOpcional(500),
+  proximaAcaoEm: diaIso.nullable().optional(),
 };
+
+/** Texto e data da próxima ação andam juntos: os dois preenchidos, os dois nulos ou nenhum dos dois. */
+const proximaAcaoJunta = (e: { proximaAcao?: string | null; proximaAcaoEm?: string | null }) =>
+  e.proximaAcao === undefined && e.proximaAcaoEm === undefined
+    ? true
+    : e.proximaAcao !== undefined && e.proximaAcaoEm !== undefined && (e.proximaAcao === null) === (e.proximaAcaoEm === null);
+const MSG_PROXIMA_ACAO = { message: 'Informe a próxima ação e a data juntas', path: ['proximaAcao'] };
 
 /** Edição do vínculo, um schema por operação (a rota escolhe pela URL). */
 export const editarVinculoSchemas = {
-  TIM: z.object({ campos: camposTimSchema.default({}), ...edicaoComum }),
-  STARLINK: z.object({ campos: camposStarlinkSchema.default({}), ...edicaoComum }),
+  TIM: z.object({ campos: camposTimSchema.default({}), ...edicaoComum }).refine(proximaAcaoJunta, MSG_PROXIMA_ACAO),
+  STARLINK: z.object({ campos: camposStarlinkSchema.default({}), ...edicaoComum }).refine(proximaAcaoJunta, MSG_PROXIMA_ACAO),
 };
+
+/** Contato do follow-up: os cinco campos são obrigatórios; a regra da data futura fica em `validarContato`. */
+export const contatoSchema = z.object({
+  tipo: z.enum(TIPOS_CONTATO),
+  data: diaIso,
+  resumo: z.string().trim().min(1, 'Escreva o resumo').max(5000),
+  proximaAcao: z.string().trim().min(1, 'Informe a próxima ação').max(500),
+  proximaAcaoEm: diaIso,
+});
 
 export const notaSchema = z.object({
   texto: z.string().trim().min(1, 'Escreva a nota').max(5000),
@@ -218,6 +241,7 @@ export type CriarVinculoInput = z.infer<typeof criarVinculoSchema>;
 export type ExportarQuery = z.infer<typeof exportarQuerySchema>;
 export type MoverVinculoInput = z.infer<typeof moverVinculoSchema>;
 export type NotaInput = z.infer<typeof notaSchema>;
+export type ContatoInput = z.infer<typeof contatoSchema>;
 export type VendedorInput = z.infer<typeof vendedorSchema>;
 export type KanbanQuery = z.infer<typeof kanbanQuerySchema>;
 export type KanbanColunaQuery = z.infer<typeof kanbanColunaQuerySchema>;

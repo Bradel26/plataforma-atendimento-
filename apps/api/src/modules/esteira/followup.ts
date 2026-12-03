@@ -28,6 +28,12 @@ export function diasEntre(deISO: string, ateISO: string): number {
   return Math.round((utc(ateISO) - utc(deISO)) / 86_400_000);
 }
 
+/** Dia civil gravado numa coluna `@db.Date` (meia-noite UTC), como `YYYY-MM-DD`. */
+export const diaDaData = (d: Date | null): string | null => (d ? d.toISOString().slice(0, 10) : null);
+
+/** `YYYY-MM-DD` como valor para uma coluna `@db.Date` (meia-noite UTC, sem deslocar o dia). */
+export const dataDoDia = (iso: string): Date => new Date(`${iso}T00:00:00.000Z`);
+
 /** O ultimo contato nunca regride: vale a maior das duas datas. */
 export function maiorData(atual: string | null, nova: string): string {
   return atual && atual > nova ? atual : nova;

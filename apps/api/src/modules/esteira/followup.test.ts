@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TIPOS_CONTATO, classificarFollowUp, diaCivil, diasEntre, maiorData, validarContato, type CartaoFollowUp } from './followup';
+import { TIPOS_CONTATO, classificarFollowUp, dataDoDia, diaCivil, diaDaData, diasEntre, maiorData, validarContato, type CartaoFollowUp } from './followup';
 
 const HOJE = '2026-12-03';
 
@@ -137,5 +137,15 @@ describe('maiorData', () => {
   });
   it('sem data anterior, vale a nova', () => {
     expect(maiorData(null, '2026-12-01')).toBe('2026-12-01');
+  });
+});
+
+describe('dataDoDia e diaDaData (coluna @db.Date)', () => {
+  it('ida e volta preserva o dia civil, sem deslocar por fuso', () => {
+    expect(diaDaData(dataDoDia('2026-12-03'))).toBe('2026-12-03');
+    expect(dataDoDia('2026-12-03').toISOString()).toBe('2026-12-03T00:00:00.000Z');
+  });
+  it('nulo continua nulo', () => {
+    expect(diaDaData(null)).toBeNull();
   });
 });
