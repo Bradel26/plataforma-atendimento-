@@ -42,6 +42,7 @@ const FILHAS: Record<string, string> = {
   CredenciamentoStarlink: 'Credenciamento',
   PdvVendedor: 'Credenciamento',
   CredenciamentoNota: 'Credenciamento',
+  CredenciamentoContato: 'Credenciamento',
   CredenciamentoAuditoria: 'Credenciamento',
   // Permissao por operacao e preferencias: sempre pelo usuario, ja da organizacao.
   UsuarioOperacao: 'User',
