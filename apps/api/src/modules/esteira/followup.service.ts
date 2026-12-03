@@ -1,0 +1,97 @@
+/**
+ * Follow-up das esteiras (leitura): a Agenda agrupada por data da proxima acao e o
+ * resumo de pendencias do menu. A regra de classificacao e pura (`followup.ts`);
+ * aqui so a consulta, sempre pelo mesmo `whereDaConsulta` da Lista (carteira e
+ * operacoes permitidas) — quem nao enxerga o vinculo nao o ve aqui.
+ *
+ * As escritas (registrar/excluir contato, reagendar) ficam em `vinculos.service.ts`.
+ */
+import type { Operacao } from '@prisma/client';
+import { prisma } from '../../lib/prisma';
+import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
+import type { VinculoLinha } from './colunas';
+import { whereDaConsulta } from './consultas.service';
+import type { FiltrosEsteira } from './filtros';
+import { classificarFollowUp, diaCivil, type GruposFollowUp, type ItemFollowUp } from './followup';
+import { inclusao, montarLinha } from './vinculos.service';
+
+export type LinhaFollowUp = VinculoLinha & { encerrado: boolean };
+
+export type ContagemFollowUp = { vencidas: number; paraHoje: number; proximas: number; futuras: number; parados: number };
+
+export type RespostaFollowUp = {
+  hoje: string;
+  /** Em acompanhamento no escopo (sem os filtros de tela): `baseTotal - encerrados`. */
+  total: number;
+  /** Universo no escopo (carteira e operacao), sem os filtros de tela. */
+  baseTotal: number;
+  encerrados: number;
+  vencidas: Array<ItemFollowUp<LinhaFollowUp>>;
+  paraHoje: Array<ItemFollowUp<LinhaFollowUp>>;
+  proximas: Array<ItemFollowUp<LinhaFollowUp>>;
+  futuras: Array<ItemFollowUp<LinhaFollowUp>>;
+  parados: Array<ItemFollowUp<LinhaFollowUp>>;
+  /** Do escopo inteiro, nao dos filtros: e o que o dashboard e o selo do menu mostram. */
+  contagem: ContagemFollowUp;
+};
+
+const contagemDe = (g: GruposFollowUp<unknown>): ContagemFollowUp => ({
+  vencidas: g.vencidas.length,
+  paraHoje: g.paraHoje.length,
+  proximas: g.proximas.length,
+  futuras: g.futuras.length,
+  parados: g.parados.length,
+});
+
+/** Encerrado = etapa do tipo SAIDA (desistencia, descredenciado, nurture, descartado). */
+async function linhasDoEscopo(operacao: Operacao, filtros: FiltrosEsteira, agora: Date): Promise<LinhaFollowUp[]> {
+  const vinculos = await prisma.credenciamento.findMany({ where: await whereDaConsulta(operacao, filtros, agora), include: inclusao });
+  return vinculos.map((v) => {
+    const linha = montarLinha(v, agora);
+    return { ...linha, encerrado: linha.etapa.tipo === 'SAIDA' };
+  });
+}
+
+const semFiltros = (f: FiltrosEsteira) => Object.values(f).every((v) => v === undefined || (Array.isArray(v) && v.length === 0));
+
+/**
+ * Agenda do follow-up de uma operacao. As listas obedecem aos filtros da tela;
+ * `baseTotal`, `encerrados` e `contagem` ignoram os filtros (so o escopo), para o
+ * dashboard bater com a Agenda sem filtros.
+ */
+export async function followUp(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaFollowUp> {
+  const agora = new Date();
+  const hoje = diaCivil(agora);
+  const escopo = await linhasDoEscopo(operacao, {}, agora);
+  const filtradas = semFiltros(filtros) ? escopo : await linhasDoEscopo(operacao, filtros, agora);
+  const doEscopo = classificarFollowUp(escopo, hoje);
+  const g = classificarFollowUp(filtradas, hoje);
+  return {
+    hoje,
+    total: escopo.length - doEscopo.encerrados,
+    baseTotal: escopo.length,
+    encerrados: doEscopo.encerrados,
+    vencidas: g.vencidas,
+    paraHoje: g.paraHoje,
+    proximas: g.proximas,
+    futuras: g.futuras,
+    parados: g.parados,
+    contagem: contagemDe(doEscopo),
+  };
+}
+
+/** Selo do menu: vencidas + para hoje, somando as operacoes em que o usuario tem ao menos LEITURA. */
+export async function resumoDoFollowUp(): Promise<{ vencidas: number; hoje: number }> {
+  const acesso = await acessoDoUsuarioAtual();
+  const agora = new Date();
+  const hoje = diaCivil(agora);
+  let vencidas = 0;
+  let paraHoje = 0;
+  for (const operacao of ['TIM', 'STARLINK'] as const) {
+    if (resolverAcesso(acesso, operacao, 'LEITURA') !== 'OK') continue;
+    const g = classificarFollowUp(await linhasDoEscopo(operacao, {}, agora), hoje);
+    vencidas += g.vencidas.length;
+    paraHoje += g.paraHoje.length;
+  }
+  return { vencidas, hoje: paraHoje };
+}
