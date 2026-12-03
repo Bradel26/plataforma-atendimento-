@@ -44,7 +44,7 @@ const contagemDe = (g: GruposFollowUp<unknown>): ContagemFollowUp => ({
 });
 
 /** Encerrado = etapa do tipo SAIDA (desistencia, descredenciado, nurture, descartado). */
-async function linhasDoEscopo(operacao: Operacao, filtros: FiltrosEsteira, agora: Date): Promise<LinhaFollowUp[]> {
+export async function linhasDoEscopo(operacao: Operacao, filtros: FiltrosEsteira, agora: Date): Promise<LinhaFollowUp[]> {
   const vinculos = await prisma.credenciamento.findMany({ where: await whereDaConsulta(operacao, filtros, agora), include: inclusao });
   return vinculos.map((v) => {
     const linha = montarLinha(v, agora);
