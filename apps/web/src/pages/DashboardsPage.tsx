@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alerta } from '../components/ui';
 import { SkeletonCard } from '../components/ui/Skeleton';
+import { FollowUpPainel } from './dashboard/FollowUpPainel';
 import { PainelOperacoes } from './dashboard/PainelOperacoes';
 import { BarraComAlvo, BarraEmpilhada, Barras, Indicador, Painel, Selo, TituloSecao, type Tom } from './dashboard/blocos';
 import { useAuth } from '../features/auth/AuthProvider';
@@ -436,6 +437,8 @@ export function DashboardsPage() {
       {/* Visao geral dos parceiros, uma metade por operacao (TIM | Starlink).
           A janela de "novos no periodo" e a mesma do seletor acima. */}
       <PainelOperacoes desde={desdeDaJanela} />
+      {/* PROTOTIPO: so aparece com ?demo=1 */}
+      <FollowUpPainel desde={desdeDaJanela} />
     </div>
   );
 }

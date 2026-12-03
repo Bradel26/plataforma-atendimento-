@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Tooltip } from '../ui/Tooltip';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { useBranding } from '../../features/branding/BrandingProvider';
+import { useFollowUpPendentes } from '../../lib/useFollowUpPendentes';
 import { NAV, itemDaRota } from './nav';
 
 const CHAVE_COLAPSO = 'plataforma:sidebar-colapsada';
@@ -53,6 +54,7 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
     return () => consulta.removeEventListener('change', aoMudar);
   }, []);
   const navRef = useRef<HTMLElement>(null);
+  const pendenciasDeFollowUp = useFollowUpPendentes(temEsteira);
 
   const itens = NAV.filter((item) => temModulo(item.rota.slice(1))).filter(
     (item) => item.rota !== '/esteira' || temEsteira,
@@ -99,12 +101,14 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
   const link = (item: (typeof itens)[number]) => {
     const estaAtivo = item.rota === ativo;
     const Icone = item.icone;
+    const pendencias = item.rota === '/esteira' ? pendenciasDeFollowUp : 0;
+    const textoPendencias = `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'} de follow-up`;
     const conteudo = (
       <Link
         key={item.rota}
         to={item.rota}
         aria-current={estaAtivo ? 'page' : undefined}
-        aria-label={colapsada ? item.label : undefined}
+        aria-label={colapsada ? (pendencias > 0 ? `${item.label}, ${textoPendencias}` : item.label) : undefined}
         className={`item-menu group anel-de-foco relative flex items-center gap-3 rounded-xl px-2 py-1.5 text-sm transition ${
           estaAtivo ? 'font-semibold texto-sobre-cor-fixa' : 'text-slate-400 hover:bg-[rgb(255_255_255/0.06)] hover:text-[#F1F5F9]'
         } ${colapsada ? 'md:justify-center md:px-0' : ''}`}
@@ -133,6 +137,17 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
           recolhido, texto visivel quando nao.
         */}
         <span className={`truncate ${colapsada ? 'md:sr-only' : ''}`}>{item.label}</span>
+        {pendencias > 0 && (
+          <span
+            aria-label={textoPendencias}
+            title="Follow-up vencido ou para hoje"
+            className={`ml-auto shrink-0 rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-5 texto-sobre-cor-fixa ${
+              colapsada ? 'md:absolute md:right-1 md:top-0 md:ml-0' : ''
+            }`}
+          >
+            {pendencias > 99 ? '99+' : pendencias}
+          </span>
+        )}
       </Link>
     );
     return colapsada ? (

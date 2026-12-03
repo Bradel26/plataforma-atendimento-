@@ -1685,3 +1685,31 @@ export type ResumoVendedor = {
   meta: { valor: number; definida: boolean };
   whatsapp: Array<{ id: string; nome: string | null; ativo: boolean; modo: string | null }>;
 };
+
+/** Linha "por responsável" do painel de follow-up (espelha `LinhaDeResponsavel` da API). */
+export type LinhaResponsavelFollowUp = {
+  id: string | null;
+  nome: string;
+  vencidas: number;
+  paraHoje: number;
+  /** Atraso médio, em dias, das vencidas desta pessoa (`null` se não tem nenhuma). */
+  atrasoMedio: number | null;
+  /** Contatos registrados por esta pessoa no período. */
+  contatos: number;
+  semAcao: number;
+};
+
+/** Indicadores de follow-up de uma operação (`GET /credenciamentos/follow-up`; espelha `IndicadorFollowUp` da API). */
+export type IndicadorFollowUp = {
+  operacao: 'TIM' | 'STARLINK';
+  vencidas: number;
+  paraHoje: number;
+  proximas: number;
+  futuras: number;
+  parados: number;
+  encerrados: number;
+  contatosPorTipo: Record<string, number>;
+  diasMedioSemContato: number | null;
+  diasMedioSemContatoParados: number | null;
+  responsaveis: LinhaResponsavelFollowUp[];
+};

@@ -4,6 +4,8 @@
  * A classificacao em si e feita no servidor (`/esteiras/:operacao/follow-up`).
  */
 
+import type { IndicadorFollowUp, LinhaResponsavelFollowUp } from '../../lib/types';
+
 export type ChaveGrupoFollowUp = 'vencidas' | 'paraHoje' | 'proximas' | 'futuras' | 'parados';
 export type TomFollowUp = 'vermelho' | 'ambar' | 'azul' | 'cinza';
 
@@ -40,3 +42,55 @@ export function rotuloPrazo(i: { diasAtraso: number | null; diasPara: number | n
 
 /** `YYYY-MM-DD` como `DD/MM/AAAA` (sem passar por Date: nao desloca o dia por fuso). */
 export const dataBr = (iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '—');
+
+/** Media ponderada que ignora lados sem dado (`null`); `null` so se nenhum lado tem. */
+function mediaPonderada(pares: Array<{ valor: number | null; peso: number }>): number | null {
+  const com = pares.filter((p): p is { valor: number; peso: number } => p.valor !== null && p.peso > 0);
+  const peso = com.reduce((s, p) => s + p.peso, 0);
+  if (!peso) return null;
+  return Math.round((com.reduce((s, p) => s + p.valor * p.peso, 0) / peso) * 10) / 10;
+}
+
+/**
+ * "TIM + Starlink" do painel: soma as contagens e os contatos por tipo, pondera as medias
+ * (dias sem contato pelos em acompanhamento, dos parados pelos parados, atraso do
+ * responsavel pelas vencidas) e une os responsaveis pelo `id` (sem id = "Sem responsavel").
+ */
+export function consolidarFollowUp(ops: IndicadorFollowUp[]): Omit<IndicadorFollowUp, 'operacao'> {
+  const soma = (f: (o: IndicadorFollowUp) => number) => ops.reduce((s, o) => s + f(o), 0);
+  const acompanhamento = (o: IndicadorFollowUp) => o.vencidas + o.paraHoje + o.proximas + o.futuras + o.parados;
+
+  const contatosPorTipo: Record<string, number> = {};
+  for (const o of ops) for (const [tipo, n] of Object.entries(o.contatosPorTipo)) contatosPorTipo[tipo] = (contatosPorTipo[tipo] ?? 0) + n;
+
+  type Acumulo = { linha: LinhaResponsavelFollowUp; atrasos: Array<{ valor: number | null; peso: number }> };
+  const porId = new Map<string, Acumulo>();
+  for (const o of ops) {
+    for (const r of o.responsaveis) {
+      const chave = r.id ?? '';
+      const a = porId.get(chave) ?? { linha: { ...r, vencidas: 0, paraHoje: 0, contatos: 0, semAcao: 0, atrasoMedio: null }, atrasos: [] };
+      a.linha.vencidas += r.vencidas;
+      a.linha.paraHoje += r.paraHoje;
+      a.linha.contatos += r.contatos;
+      a.linha.semAcao += r.semAcao;
+      a.atrasos.push({ valor: r.atrasoMedio, peso: r.vencidas });
+      porId.set(chave, a);
+    }
+  }
+  const responsaveis = [...porId.values()]
+    .map(({ linha, atrasos }) => ({ ...linha, atrasoMedio: mediaPonderada(atrasos) }))
+    .sort((a, b) => b.vencidas - a.vencidas || a.nome.localeCompare(b.nome, 'pt-BR'));
+
+  return {
+    vencidas: soma((o) => o.vencidas),
+    paraHoje: soma((o) => o.paraHoje),
+    proximas: soma((o) => o.proximas),
+    futuras: soma((o) => o.futuras),
+    parados: soma((o) => o.parados),
+    encerrados: soma((o) => o.encerrados),
+    contatosPorTipo,
+    diasMedioSemContato: mediaPonderada(ops.map((o) => ({ valor: o.diasMedioSemContato, peso: acompanhamento(o) }))),
+    diasMedioSemContatoParados: mediaPonderada(ops.map((o) => ({ valor: o.diasMedioSemContatoParados, peso: o.parados }))),
+    responsaveis,
+  };
+}
