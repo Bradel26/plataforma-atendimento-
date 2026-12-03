@@ -15,7 +15,7 @@ import { entrar } from './helpers';
 const SEGUNDA_ETAPA_TIM = 'TIM_DOCUMENTACAO';
 
 const busca = (page: Page) => page.getByRole('searchbox', { name: 'Buscar parceiro' });
-const visao = (page: Page, nome: 'Kanban' | 'Lista' | 'Funil') =>
+const visao = (page: Page, nome: 'Kanban' | 'Lista' | 'Funil' | 'Agenda') =>
   page.getByRole('group', { name: 'Visualização' }).getByRole('button', { name: nome, exact: true });
 
 test.describe('Esteira TIM', () => {
@@ -72,5 +72,47 @@ test.describe('Esteira TIM', () => {
     await expect(page).toHaveURL(/visao=funil/);
     await expect(page).toHaveURL(/busca=/);
     await expect(busca(page)).toHaveValue(nome);
+  });
+
+  test('Agenda: registra um contato com próxima ação em 3 dias e o parceiro vai para "Próximos 7 dias"', async ({ page }) => {
+    await entrar(page, 'admin', '/esteira/tim');
+
+    const marca = String(Date.now());
+    const nome = `[TESTE] Follow-up E2E ${marca}`;
+    const telefone = `629${marca.slice(-8)}`;
+
+    // Parceiro novo, sem próxima ação: cai em "Parados".
+    await page.getByRole('button', { name: 'Novo parceiro' }).click();
+    const modal = page.getByRole('dialog', { name: 'Novo parceiro · TIM' });
+    await modal.getByRole('group', { name: 'Procurar por' }).getByRole('button', { name: 'Telefone', exact: true }).click();
+    await modal.getByLabel('Telefone').fill(telefone);
+    await modal.getByRole('button', { name: 'Procurar' }).click();
+    await modal.getByLabel('Nome do contato').fill(nome);
+    await modal.getByLabel('UF').selectOption('GO');
+    await modal.getByRole('button', { name: 'Adicionar à TIM' }).click();
+    await page.getByRole('dialog', { name: nome }).getByRole('button', { name: 'Fechar' }).click();
+
+    await visao(page, 'Agenda').click();
+    await busca(page).fill(nome);
+    const parados = page.getByRole('region').filter({ has: page.getByRole('heading', { name: /^Parados/ }) });
+    await expect(parados.getByRole('button', { name: `Abrir ${nome}` })).toBeVisible();
+
+    // Registra o contato pela aba Contatos da gaveta.
+    await page.getByRole('button', { name: `Abrir ${nome}` }).click();
+    const gaveta = page.getByRole('dialog', { name: nome });
+    await gaveta.getByRole('tab', { name: 'Contatos' }).click();
+    await gaveta.getByLabel('Tipo *').selectOption('WhatsApp');
+    await gaveta.getByLabel('Resumo *').fill('Conversa de teste');
+    await gaveta.getByLabel('Próxima ação *').fill('Enviar proposta');
+    const em3dias = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    await gaveta.getByLabel('Data da próxima ação *').fill(em3dias);
+    await gaveta.getByRole('button', { name: 'Salvar contato' }).click();
+    await expect(gaveta.getByText('Enviar proposta').first()).toBeVisible();
+    await gaveta.getByRole('button', { name: 'Fechar' }).click();
+
+    // O cartão mudou de grupo.
+    const proximos = page.getByRole('region').filter({ has: page.getByRole('heading', { name: /^Próximos 7 dias/ }) });
+    await expect(proximos.getByRole('button', { name: `Abrir ${nome}` })).toBeVisible();
+    await expect(parados.getByRole('button', { name: `Abrir ${nome}` })).toHaveCount(0);
   });
 });

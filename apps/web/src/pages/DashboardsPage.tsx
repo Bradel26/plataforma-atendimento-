@@ -437,7 +437,6 @@ export function DashboardsPage() {
       {/* Visao geral dos parceiros, uma metade por operacao (TIM | Starlink).
           A janela de "novos no periodo" e a mesma do seletor acima. */}
       <PainelOperacoes desde={desdeDaJanela} />
-      {/* PROTOTIPO: so aparece com ?demo=1 */}
       <FollowUpPainel desde={desdeDaJanela} />
     </div>
   );
