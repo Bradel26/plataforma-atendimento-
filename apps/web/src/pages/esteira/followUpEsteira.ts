@@ -94,3 +94,13 @@ export function consolidarFollowUp(ops: IndicadorFollowUp[]): Omit<IndicadorFoll
     responsaveis,
   };
 }
+
+/** Reagendar sem registrar contato: texto e data da proxima acao andam juntos (como na API). */
+export function validarReagendamento(
+  acao: string,
+  em: string,
+): { ok: true; corpo: { proximaAcao: string; proximaAcaoEm: string } } | { ok: false; faltando: string[] } {
+  const texto = acao.trim();
+  const faltando = [...(texto ? [] : ['Próxima ação']), ...(em ? [] : ['Data da próxima ação'])];
+  return faltando.length ? { ok: false, faltando } : { ok: true, corpo: { proximaAcao: texto, proximaAcaoEm: em } };
+}

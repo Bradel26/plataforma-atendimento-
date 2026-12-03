@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicadorFollowUp } from '../../lib/types';
-import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, consolidarFollowUp, rotuloPrazo } from './followUpEsteira';
+import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, consolidarFollowUp, rotuloPrazo, validarReagendamento } from './followUpEsteira';
 
 const dias = (p: Partial<{ diasAtraso: number | null; diasPara: number | null; diasSemContato: number | null }>) => ({
   diasAtraso: null,
@@ -132,5 +132,15 @@ describe('consolidarFollowUp', () => {
       vencidas: 0, paraHoje: 0, proximas: 0, futuras: 0, parados: 0, encerrados: 0,
       contatosPorTipo: {}, diasMedioSemContato: null, diasMedioSemContatoParados: null, responsaveis: [],
     });
+  });
+});
+
+describe('validarReagendamento', () => {
+  it('texto e data preenchidos viram o corpo do PATCH (texto aparado)', () => {
+    expect(validarReagendamento('  Ligar de novo ', '2026-12-10')).toEqual({ ok: true, corpo: { proximaAcao: 'Ligar de novo', proximaAcaoEm: '2026-12-10' } });
+  });
+  it('lista o que falta, com os rotulos do formulario', () => {
+    expect(validarReagendamento('   ', '')).toEqual({ ok: false, faltando: ['Próxima ação', 'Data da próxima ação'] });
+    expect(validarReagendamento('Ligar', '')).toEqual({ ok: false, faltando: ['Data da próxima ação'] });
   });
 });

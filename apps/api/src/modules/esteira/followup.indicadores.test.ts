@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { indicadoresDeFollowUp } from './followup.indicadores';
+import { filtroDosContatosDoPainel, indicadoresDeFollowUp } from './followup.indicadores';
 
 const HOJE = '2026-12-03';
 
@@ -77,5 +77,23 @@ describe('indicadoresDeFollowUp', () => {
     expect(x.parados).toBe(1);
     expect(x.diasMedioSemContato).toBeNull();
     expect(x.diasMedioSemContatoParados).toBeNull();
+  });
+});
+
+describe('filtroDosContatosDoPainel', () => {
+  const de = new Date('2026-11-03T00:00:00Z');
+  const ate = new Date('2026-12-03T00:00:00Z');
+
+  it('prende o credenciamento a organizacao atual mesmo quando a carteira nao filtra nada (ADMIN ve tudo)', () => {
+    // CredenciamentoContato nao tem organizacaoId: o isolamento tem de vir pela relacao.
+    expect(filtroDosContatosDoPainel({ de, ate }, {}, 'org-A')).toEqual({
+      data: { gte: de, lte: ate },
+      credenciamento: { AND: [{}, { organizacaoId: 'org-A' }] },
+    });
+  });
+
+  it('mantem o escopo da carteira junto com a organizacao', () => {
+    const escopo = { operacao: { in: ['TIM' as const] }, responsavelId: 'u1' };
+    expect(filtroDosContatosDoPainel({ de, ate }, escopo, 'org-A').credenciamento).toEqual({ AND: [escopo, { organizacaoId: 'org-A' }] });
   });
 });
