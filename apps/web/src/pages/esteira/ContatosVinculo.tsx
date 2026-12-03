@@ -4,7 +4,7 @@ import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
 import type { RespostaVinculo, VinculoDetalhe } from '../../lib/esteiraTypes';
-import { TIPOS_CONTATO_WEB, dataBr } from './followUpEsteira';
+import { TIPOS_CONTATO_WEB, dataBr, validarReagendamento } from './followUpEsteira';
 import { useNomes } from './useNomes';
 
 /** Dia civil de hoje em Brasília (`AAAA-MM-DD`): limite da data do contato. */
@@ -38,6 +38,10 @@ export function ContatosVinculo({
   const [acaoEm, setAcaoEm] = useState('');
   const [erros, setErros] = useState<string[]>([]);
   const [ocupado, setOcupado] = useState(false);
+  const [reagendando, setReagendando] = useState(false);
+  const [novaAcao, setNovaAcao] = useState('');
+  const [novaData, setNovaData] = useState('');
+  const [errosReagendar, setErrosReagendar] = useState<string[]>([]);
 
   const vencida = !!detalhe.proximaAcaoEm && detalhe.proximaAcaoEm < hoje;
 
@@ -69,6 +73,30 @@ export function ContatosVinculo({
       mostrar('sucesso', 'Contato registrado');
     } catch (e) {
       mostrar('erro', e instanceof ApiError ? e.message : 'Falha ao registrar o contato');
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const abrirReagendar = () => {
+    setNovaAcao(detalhe.proximaAcao ?? '');
+    setNovaData(detalhe.proximaAcaoEm ?? '');
+    setErrosReagendar([]);
+    setReagendando(true);
+  };
+
+  /** Muda a proxima acao sem registrar contato (ex.: "me liga semana que vem"). */
+  const reagendar = async () => {
+    const v = validarReagendamento(novaAcao, novaData);
+    if (!v.ok) return setErrosReagendar(v.faltando);
+    setOcupado(true);
+    try {
+      const r = await api.patch<RespostaVinculo>(`${base}/vinculos/${detalhe.id}`, v.corpo);
+      aoAtualizar(r.vinculo);
+      setReagendando(false);
+      mostrar('sucesso', 'Próxima ação reagendada');
+    } catch (e) {
+      mostrar('erro', e instanceof ApiError ? e.message : 'Falha ao reagendar');
     } finally {
       setOcupado(false);
     }
@@ -110,15 +138,59 @@ export function ContatosVinculo({
             Próxima ação ({dataBr(detalhe.proximaAcaoEm)}): <b>{detalhe.proximaAcao}</b>
           </span>
           {!leitura && (
-            <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={() => void removerAcao()}>
-              Remover próxima ação
-            </Button>
+            <span className="flex gap-2">
+              <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={abrirReagendar}>
+                Reagendar
+              </Button>
+              <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={() => void removerAcao()}>
+                Remover próxima ação
+              </Button>
+            </span>
           )}
         </div>
       ) : (
-        <div className="rounded-lg bg-slate-100 px-3 py-2 text-slate-700">
-          Sem próxima ação agendada.{leitura ? '' : ' Registre um contato para definir o próximo passo.'}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 px-3 py-2 text-slate-700">
+          <span>Sem próxima ação agendada.{leitura ? '' : ' Registre um contato ou agende o próximo passo.'}</span>
+          {!leitura && (
+            <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={abrirReagendar}>
+              Agendar
+            </Button>
+          )}
         </div>
+      )}
+
+      {!leitura && reagendando && (
+        <form
+          className="flex flex-col gap-3 rounded-lg border border-slate-200 p-3"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void reagendar();
+          }}
+        >
+          <h3 className="text-sm font-bold">Reagendar sem registrar contato</h3>
+          {errosReagendar.length > 0 && (
+            <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+              Corrija: {errosReagendar.join(', ')}.
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Nova próxima ação">
+              <Input maxLength={500} value={novaAcao} onChange={(e) => setNovaAcao(e.target.value)} />
+            </Field>
+            <Field label="Nova data">
+              <Input type="date" value={novaData} onChange={(e) => setNovaData(e.target.value)} />
+            </Field>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variante="neutro" tamanho="sm" onClick={() => setReagendando(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" tamanho="sm" disabled={ocupado}>
+              Salvar nova data
+            </Button>
+          </div>
+        </form>
       )}
 
       {!leitura && (

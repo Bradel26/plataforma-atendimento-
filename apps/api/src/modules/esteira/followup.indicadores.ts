@@ -6,8 +6,9 @@
  * mesmo escopo da Agenda (`whereDaConsulta`: carteira e operacoes permitidas), entao
  * os totais batem com a Agenda sem filtros.
  */
-import type { Operacao } from '@prisma/client';
+import type { Operacao, Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { organizacaoAtual } from '../../lib/tenant';
 import { arred1 } from '../crm/indicadoresEsteira';
 import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
 import { whereDaConsulta } from './consultas.service';
@@ -102,6 +103,19 @@ export function indicadoresDeFollowUp(
   };
 }
 
+/**
+ * Contatos do periodo dentro do escopo. `CredenciamentoContato` nao tem `organizacaoId` e a
+ * extensao de isolamento so filtra o modelo raiz: sem a organizacao na relacao, um ADMIN
+ * (carteira `{}`) contaria contatos de outras organizacoes.
+ */
+export function filtroDosContatosDoPainel(
+  periodo: { de: Date; ate: Date },
+  escopo: Prisma.CredenciamentoWhereInput,
+  organizacaoId: string,
+): Prisma.CredenciamentoContatoWhereInput {
+  return { data: { gte: periodo.de, lte: periodo.ate }, credenciamento: { AND: [escopo, { organizacaoId }] } };
+}
+
 /** Uma entrada por operacao que o usuario enxerga; os contatos sao os registrados dentro do periodo. */
 export async function followUpDoPainel(periodo: { desde: Date; ate: Date }): Promise<IndicadorFollowUp[]> {
   const acesso = await acessoDoUsuarioAtual();
@@ -117,7 +131,7 @@ export async function followUpDoPainel(periodo: { desde: Date; ate: Date }): Pro
       linhasDoEscopo(operacao, {}, agora),
       (async () =>
         prisma.credenciamentoContato.findMany({
-          where: { data: { gte: de, lte: ate }, credenciamento: await whereDaConsulta(operacao, {}, agora) },
+          where: filtroDosContatosDoPainel({ de, ate }, await whereDaConsulta(operacao, {}, agora), organizacaoAtual()),
           select: { tipo: true, autorId: true },
         }))(),
     ]);
