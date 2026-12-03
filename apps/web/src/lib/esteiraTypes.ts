@@ -348,6 +348,9 @@ export type EditarVinculoInput = {
   campos?: Partial<CamposTim> | Partial<CamposStarlink>;
   responsavelId?: string | null;
   observacoes?: string | null;
+  /** Texto e data da próxima ação andam juntos (os dois preenchidos ou os dois `null`). */
+  proximaAcao?: string | null;
+  proximaAcaoEm?: string | null;
   justificativa?: string;
 };
 
