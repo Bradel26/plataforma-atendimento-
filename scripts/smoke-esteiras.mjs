@@ -14,7 +14,8 @@
  * caem em cascata), contas e os `registros_esteira` do usuário de teste (por id).
  *
  * Com `SMOKE_LIMPAR_E2E=1`, apaga também o parceiro que o E2E
- * `tests/e2e/esteira.spec.ts` deixa (`[TESTE] Parceiro E2E <número>`, nome
+ * `tests/e2e/esteira.spec.ts` deixa (`[TESTE] Parceiro E2E <número>` e
+ * `[TESTE] Follow-up E2E <número>`, nome
  * exato por regex, na mesma organização).
  *
  * Roteiro: login admin; o mesmo CNPJ na TIM (201) e na Starlink (201); repetir
@@ -95,7 +96,7 @@ const EMAIL_TESTE = `smoke-esteiras-${EXECUCAO}@teste.local`;
 const SENHA_TEMPORARIA = `Tmp-${randomUUID()}`;
 const SENHA_NOVA = `Nova-${randomUUID()}`;
 const CHAVE_PREFERENCIA = `esteira:TIM:smoke-${EXECUCAO}`;
-const NOME_E2E = /^\[TESTE\] Parceiro E2E \d+$/;
+const NOME_E2E = /^\[TESTE\] (Parceiro|Follow-up) E2E \d+$/;
 
 const { PrismaClient } = await import('@prisma/client');
 const prisma = new PrismaClient();
@@ -205,7 +206,7 @@ async function limpar(admin) {
   let e2e = 0;
   if (process.env.SMOKE_LIMPAR_E2E === '1') {
     const candidatos = await prisma.contact.findMany({
-      where: { organizacaoId, nome: { startsWith: '[TESTE] Parceiro E2E ' } },
+      where: { organizacaoId, OR: [{ nome: { startsWith: '[TESTE] Parceiro E2E ' } }, { nome: { startsWith: '[TESTE] Follow-up E2E ' } }] },
       select: { id: true, nome: true },
     });
     const ids = candidatos.filter((x) => NOME_E2E.test(x.nome)).map((x) => x.id);

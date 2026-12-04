@@ -57,6 +57,8 @@ test.describe('Esteira TIM', () => {
     await expect(gaveta).toBeHidden();
 
     // --- Filtro + troca de visão ---------------------------------------------
+    // A visão inicial vem da preferência salva do usuário: fixa o Kanban.
+    await visao(page, 'Kanban').click();
     await busca(page).fill(nome);
     await expect(page).toHaveURL(/busca=/);
     const coluna = page.getByRole('region', { name: new RegExp(`^${etapaDestino.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:`) });
@@ -103,7 +105,7 @@ test.describe('Esteira TIM', () => {
     await gaveta.getByRole('tab', { name: 'Contatos' }).click();
     await gaveta.getByLabel('Tipo *').selectOption('WhatsApp');
     await gaveta.getByLabel('Resumo *').fill('Conversa de teste');
-    await gaveta.getByLabel('Próxima ação *').fill('Enviar proposta');
+    await gaveta.getByLabel('Próxima ação *', { exact: true }).fill('Enviar proposta');
     const em3dias = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
     await gaveta.getByLabel('Data da próxima ação *').fill(em3dias);
     await gaveta.getByRole('button', { name: 'Salvar contato' }).click();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Alerta, Button, EmptyState } from '../../components/ui';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { ApiError, api } from '../../lib/api';
@@ -93,10 +93,11 @@ function CartaoAgenda({ l, grupo, aoAbrir }: { l: ItemFollowUp; grupo: GrupoFoll
 }
 
 function Grupo({ grupo, itens, aoAbrir }: { grupo: GrupoFollowUp; itens: ItemFollowUp[]; aoAbrir: (l: ItemFollowUp) => void }) {
+  const idTitulo = useId();
   if (!itens.length) return null;
   return (
-    <section className="flex flex-col gap-2.5">
-      <h2 className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
+    <section aria-labelledby={idTitulo} className="flex flex-col gap-2.5">
+      <h2 id={idTitulo} className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
         {grupo.titulo}
         <Pilula tom={grupo.tom}>{itens.length}</Pilula>
         <span className="text-xs font-normal text-slate-500">{grupo.dica}</span>
