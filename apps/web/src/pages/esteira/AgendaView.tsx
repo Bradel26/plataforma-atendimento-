@@ -6,7 +6,15 @@ import type { ItemFollowUp, RespostaFollowUp, VinculoLinha, VinculoResumo } from
 import { telefoneLegivel } from '../../lib/telefone';
 import { DetalheVinculo } from './DetalheVinculo';
 import { parametroDaOperacao, queryDosFiltros, type PropsDaVisao } from './estadoEsteira';
-import { GRUPOS_FOLLOWUP, dataBr, estadoDaAgenda, rotuloPrazo, type GrupoFollowUp, type TomFollowUp } from './followUpEsteira';
+import {
+  GRUPOS_FOLLOWUP,
+  dataBr,
+  estadoDaAgenda,
+  pendenciaStarlink,
+  rotuloPrazo,
+  type GrupoFollowUp,
+  type TomFollowUp,
+} from './followUpEsteira';
 
 const resumoDaLinha = (l: VinculoLinha): VinculoResumo => ({ ...l, destinos: {} });
 
@@ -44,7 +52,8 @@ function etiquetasDe(l: VinculoLinha, rotuloDe: RotuloDe): Array<{ tom: Tom; tex
   if (potencial) lista.push({ tom: 'ambar', texto: `Potencial ${potencial}` });
   if (v.vsm === true) lista.push({ tom: 'azul', texto: 'VSM' });
   if (v.prontoVenda === true) lista.push({ tom: 'verde', texto: 'Pronto para vender' });
-  if (v.treinamento === false) lista.push({ tom: 'ambar', texto: 'Falta treinar' });
+  const pendencia = l.operacao === 'STARLINK' ? pendenciaStarlink(v) : null;
+  if (pendencia) lista.push(pendencia);
   const dep = { TIM: 'Aguarda a TIM', PARCEIRO: 'Aguarda o parceiro', BRADEL: 'Aguarda a Bradel' }[String(v.dep)];
   if (dep) lista.push({ tom: 'cinza', texto: dep });
   if (v.vendaLiberada === true) lista.push({ tom: 'verde', texto: 'Venda liberada' });

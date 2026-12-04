@@ -40,6 +40,20 @@ export function rotuloPrazo(i: { diasAtraso: number | null; diasPara: number | n
   return { tom: 'cinza', texto: i.diasSemContato === null ? 'nunca contatado' : `${i.diasSemContato}d sem contato` };
 }
 
+/**
+ * Pendencia do parceiro no VSM, no vocabulario do site de prospeccao: so para quem
+ * esta no VSM. Nao respondido conta como pendente (mesma regra do painel).
+ */
+export function pendenciaStarlink(v: { vsm?: unknown; treinamento?: unknown; contrato?: unknown }):{ tom: 'vermelho' | 'ambar' | 'verde'; texto: string } | null {
+  if (v.vsm !== true) return null;
+  const treinou = v.treinamento === true;
+  const assinou = v.contrato === true;
+  if (treinou && assinou) return { tom: 'verde', texto: 'Sem pendência' };
+  if (treinou) return { tom: 'ambar', texto: 'Falta assinar contrato' };
+  if (assinou) return { tom: 'ambar', texto: 'Falta treinar' };
+  return { tom: 'vermelho', texto: 'Falta treinar e assinar contrato' };
+}
+
 /** `YYYY-MM-DD` como `DD/MM/AAAA` (sem passar por Date: nao desloca o dia por fuso). */
 export const dataBr = (iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '—');
 

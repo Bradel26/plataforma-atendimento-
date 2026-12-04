@@ -1,6 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicadorFollowUp } from '../../lib/types';
-import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, consolidarFollowUp, estadoDaAgenda, rotuloPrazo, validarReagendamento } from './followUpEsteira';
+import {
+  GRUPOS_FOLLOWUP,
+  TIPOS_CONTATO_WEB,
+  consolidarFollowUp,
+  estadoDaAgenda,
+  pendenciaStarlink,
+  rotuloPrazo,
+  validarReagendamento,
+} from './followUpEsteira';
+
+describe('pendenciaStarlink', () => {
+  it('fora do VSM nao tem etiqueta de pendencia', () => {
+    expect(pendenciaStarlink({ vsm: null, treinamento: true, contrato: true })).toBeNull();
+    expect(pendenciaStarlink({ vsm: false, treinamento: null, contrato: null })).toBeNull();
+  });
+  it('no VSM sem treino nem contrato: falta os dois, em vermelho', () => {
+    expect(pendenciaStarlink({ vsm: true, treinamento: null, contrato: false })).toEqual({
+      tom: 'vermelho',
+      texto: 'Falta treinar e assinar contrato',
+    });
+  });
+  it('treinou e nao assinou: falta assinar contrato', () => {
+    expect(pendenciaStarlink({ vsm: true, treinamento: true, contrato: null })).toEqual({ tom: 'ambar', texto: 'Falta assinar contrato' });
+  });
+  it('assinou e nao treinou: falta treinar', () => {
+    expect(pendenciaStarlink({ vsm: true, treinamento: false, contrato: true })).toEqual({ tom: 'ambar', texto: 'Falta treinar' });
+  });
+  it('treinou e assinou: sem pendencia, em verde', () => {
+    expect(pendenciaStarlink({ vsm: true, treinamento: true, contrato: true })).toEqual({ tom: 'verde', texto: 'Sem pendência' });
+  });
+});
 
 const dias = (p: Partial<{ diasAtraso: number | null; diasPara: number | null; diasSemContato: number | null }>) => ({
   diasAtraso: null,
