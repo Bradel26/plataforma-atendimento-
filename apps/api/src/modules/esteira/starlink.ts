@@ -52,6 +52,9 @@ export const CAMPOS_STARLINK_VAZIO: CamposStarlink = {
   perdido: null,
   vivensisStatus: null,
   motivoPerda: null,
+  jaVendeu: null,
+  vendasVsm: null,
+  instalacoesVsm: null,
 };
 
 type CampoTriEstado = 'cnpjApto' | 'mei' | 'altCnae' | 'vsm' | 'treinamento' | 'parceiro' | 'contrato' | 'prontoVenda';

@@ -1,9 +1,19 @@
 import type { CamposStarlink as Campos, EstruturaEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
 import { BotaoTriEstado } from './BotaoTriEstado';
-import { CampoData, CampoSelecao, Secao } from './camposUi';
+import { CampoData, CampoLeitura, CampoSelecao, Secao } from './camposUi';
 import { campoEditavel } from './gavetaVinculo';
 
-type TriEstado = 'cnpjApto' | 'mei' | 'altCnae' | 'vsm' | 'treinamento' | 'parceiro' | 'contrato' | 'prontoVenda' | 'perdido';
+type TriEstado =
+  | 'cnpjApto'
+  | 'mei'
+  | 'altCnae'
+  | 'vsm'
+  | 'treinamento'
+  | 'parceiro'
+  | 'contrato'
+  | 'prontoVenda'
+  | 'perdido'
+  | 'jaVendeu';
 
 const TRILHO: ReadonlyArray<{ campo: TriEstado; rotulo: string; dica?: string }> = [
   { campo: 'cnpjApto', rotulo: 'CNPJ apto', dica: 'Leva a Em credenciamento' },
@@ -100,6 +110,14 @@ export function CamposStarlink({
 
       <Secao titulo="Trilho">
         <div className="divide-y divide-slate-100">{DEPOIS_DA_VIVENSIS.map(tri)}</div>
+      </Secao>
+
+      <Secao titulo="Vendas">
+        {tri({ campo: 'jaVendeu', rotulo: 'Já fez venda', dica: 'Marque quando o parceiro fechar a primeira venda. Não muda a etapa.' })}
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <CampoLeitura rotulo="Vendas concluídas (VSM)">{c.vendasVsm ?? '—'}</CampoLeitura>
+          <CampoLeitura rotulo="Instalações executadas (VSM)">{c.instalacoesVsm ?? '—'}</CampoLeitura>
+        </div>
       </Secao>
 
       <Secao titulo="Desvios">

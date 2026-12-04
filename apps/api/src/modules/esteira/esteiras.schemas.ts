@@ -116,6 +116,9 @@ const camposStarlinkSchema = z
     perdido: triEstado,
     vivensisStatus: z.nativeEnum(VivensisStatus).nullable().optional(),
     motivoPerda: z.nativeEnum(MotivoPerdaStarlink).nullable().optional(),
+    jaVendeu: triEstado,
+    vendasVsm: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    instalacoesVsm: z.number().int().min(0).max(1_000_000).nullable().optional(),
   })
   .strict();
 

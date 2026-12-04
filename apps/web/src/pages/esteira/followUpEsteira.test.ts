@@ -8,7 +8,35 @@ import {
   pendenciaStarlink,
   rotuloPrazo,
   validarReagendamento,
+  vendasStarlink,
 } from './followUpEsteira';
+
+describe('vendasStarlink', () => {
+  it('sem nada informado nao mostra etiqueta de venda', () => {
+    expect(vendasStarlink({ jaVendeu: null, vendasVsm: null, instalacoesVsm: null })).toEqual([]);
+  });
+  it('nao vendeu: Sem venda, em cinza', () => {
+    expect(vendasStarlink({ jaVendeu: false, vendasVsm: 0, instalacoesVsm: 0 })).toEqual([{ tom: 'cinza', texto: 'Sem venda' }]);
+  });
+  it('vendeu: ja fez venda e a quantidade, singular e plural', () => {
+    expect(vendasStarlink({ jaVendeu: true, vendasVsm: 1, instalacoesVsm: 14 })).toEqual([
+      { tom: 'verde', texto: '✓ Já fez venda' },
+      { tom: 'verde', texto: '1 venda' },
+      { tom: 'roxo', texto: '14 instalações' },
+    ]);
+    expect(vendasStarlink({ jaVendeu: true, vendasVsm: 3, instalacoesVsm: 1 })).toEqual([
+      { tom: 'verde', texto: '✓ Já fez venda' },
+      { tom: 'verde', texto: '3 vendas' },
+      { tom: 'roxo', texto: '1 instalação' },
+    ]);
+  });
+  it('instalacoes sem venda marcada continuam aparecendo', () => {
+    expect(vendasStarlink({ jaVendeu: false, vendasVsm: 0, instalacoesVsm: 2 })).toEqual([
+      { tom: 'cinza', texto: 'Sem venda' },
+      { tom: 'roxo', texto: '2 instalações' },
+    ]);
+  });
+});
 
 describe('pendenciaStarlink', () => {
   it('fora do VSM nao tem etiqueta de pendencia', () => {

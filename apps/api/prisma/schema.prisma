@@ -3024,6 +3024,12 @@ model CredenciamentoStarlink {
   perdido           Boolean?
   vivensisStatus    VivensisStatus?         @map("vivensis_status")
   motivoPerda       MotivoPerdaStarlink?    @map("motivo_perda")
+  /// Ja fez venda (perfil comercial, marcado pelo consultor). Fora do trilho.
+  jaVendeu          Boolean?                @map("ja_vendeu")
+  /// Vendas concluidas no VSM (planilha Vivensis).
+  vendasVsm         Int?                    @map("vendas_vsm")
+  /// Instalacoes executadas no VSM (planilha Vivensis).
+  instalacoesVsm    Int?                    @map("instalacoes_vsm")
 
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
 

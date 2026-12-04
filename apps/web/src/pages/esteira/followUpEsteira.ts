@@ -54,6 +54,25 @@ export function pendenciaStarlink(v: { vsm?: unknown; treinamento?: unknown; con
   return { tom: 'vermelho', texto: 'Falta treinar e assinar contrato' };
 }
 
+/**
+ * Etiquetas de venda, como no site de prospeccao: "ja fez venda" vem do consultor;
+ * vendas e instalacoes vem do VSM e so aparecem quando > 0. Nada informado, nada mostrado.
+ */
+export function vendasStarlink(v: {
+  jaVendeu?: unknown;
+  vendasVsm?: unknown;
+  instalacoesVsm?: unknown;
+}): Array<{ tom: 'verde' | 'cinza' | 'roxo'; texto: string }> {
+  const lista: Array<{ tom: 'verde' | 'cinza' | 'roxo'; texto: string }> = [];
+  if (v.jaVendeu === true) lista.push({ tom: 'verde', texto: '✓ Já fez venda' });
+  if (v.jaVendeu === false) lista.push({ tom: 'cinza', texto: 'Sem venda' });
+  const vendas = Number(v.vendasVsm) || 0;
+  const instalacoes = Number(v.instalacoesVsm) || 0;
+  if (vendas > 0) lista.push({ tom: 'verde', texto: `${vendas} ${vendas === 1 ? 'venda' : 'vendas'}` });
+  if (instalacoes > 0) lista.push({ tom: 'roxo', texto: `${instalacoes} ${instalacoes === 1 ? 'instalação' : 'instalações'}` });
+  return lista;
+}
+
 /** `YYYY-MM-DD` como `DD/MM/AAAA` (sem passar por Date: nao desloca o dia por fuso). */
 export const dataBr = (iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '—');
 

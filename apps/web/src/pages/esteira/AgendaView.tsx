@@ -12,6 +12,7 @@ import {
   estadoDaAgenda,
   pendenciaStarlink,
   rotuloPrazo,
+  vendasStarlink,
   type GrupoFollowUp,
   type TomFollowUp,
 } from './followUpEsteira';
@@ -54,6 +55,7 @@ function etiquetasDe(l: VinculoLinha, rotuloDe: RotuloDe): Array<{ tom: Tom; tex
   if (v.prontoVenda === true) lista.push({ tom: 'verde', texto: 'Pronto para vender' });
   const pendencia = l.operacao === 'STARLINK' ? pendenciaStarlink(v) : null;
   if (pendencia) lista.push(pendencia);
+  if (l.operacao === 'STARLINK') lista.push(...vendasStarlink(v));
   const dep = { TIM: 'Aguarda a TIM', PARCEIRO: 'Aguarda o parceiro', BRADEL: 'Aguarda a Bradel' }[String(v.dep)];
   if (dep) lista.push({ tom: 'cinza', texto: dep });
   if (v.vendaLiberada === true) lista.push({ tom: 'verde', texto: 'Venda liberada' });

@@ -279,6 +279,9 @@ const especificasStarlink: Definicao[] = [
     tipo: 'enum',
     opcoes: Object.fromEntries(Object.entries(MOTIVOS_PERDA).map(([valor, m]) => [valor, m.rotulo])),
   },
+  tri('jaVendeu', 'Já fez venda'),
+  { chave: 'vendasVsm', rotulo: 'Vendas (VSM)', tipo: 'numero' },
+  { chave: 'instalacoesVsm', rotulo: 'Instalações (VSM)', tipo: 'numero' },
 ].map((c) => deCampo('starlink', c as ColunaDeCampo));
 
 const DEFINICOES: Record<Operacao, Definicao[]> = {

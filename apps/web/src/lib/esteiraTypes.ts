@@ -213,6 +213,11 @@ export type CamposStarlink = {
   perdido: boolean | null;
   vivensisStatus: VivensisStatus | null;
   motivoPerda: MotivoPerdaStarlink | null;
+  /** Já fez venda (consultor). Fora do trilho. */
+  jaVendeu: boolean | null;
+  /** Vendas concluídas e instalações executadas no VSM. */
+  vendasVsm: number | null;
+  instalacoesVsm: number | null;
 };
 
 export type VendedorPdv = {
