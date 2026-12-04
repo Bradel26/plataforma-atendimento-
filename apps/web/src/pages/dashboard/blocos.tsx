@@ -236,7 +236,9 @@ export function ColunasAgrupadas({
   const maximo = Math.max(0, ...pontos.flatMap((p) => p.valores));
   if (pontos.length === 0 || maximo === 0) return <p className="text-sm text-slate-500">{vazio}</p>;
   return (
-    <div className="flex flex-col gap-2.5">
+    // `relative`: a tabela `sr-only` e absoluta; sem um pai posicionado ela se
+    // ancora na pagina, fora do <main> que rola, e estica a janela inteira.
+    <div className="relative flex flex-col gap-2.5">
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-hidden="true">
         {series.map((s) => (
           <li key={s.rotulo} className="flex items-center gap-1.5 text-[12.5px] text-slate-700">
