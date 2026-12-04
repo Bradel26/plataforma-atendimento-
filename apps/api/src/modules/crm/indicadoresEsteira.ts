@@ -6,8 +6,10 @@
  * - o papel de um card vem da CHAVE da etapa, nunca do nome (o ADMIN renomeia);
  * - etapas de operações diferentes nunca se agrupam pelo nome.
  */
-import type { Operacao } from '@prisma/client';
+import type { FaixaPotencialStarlink, Operacao, OrigemLeadStarlink } from '@prisma/client';
 import { chaveConhecida, papelDaChave } from '../esteira/catalogo';
+import { diaCivil } from '../esteira/followup';
+import { FAIXAS_POTENCIAL, ORIGENS_LEAD } from '../esteira/starlink';
 import { DIA_MS, media, papelDoEstagio, type PapelDoEstagio } from './esteira';
 
 type EstagioComChave = { nome: string; chave: string | null };
@@ -85,6 +87,123 @@ export function concluidosNoPeriodo(
     });
   }
   return concluidos;
+}
+
+/**
+ * Quando cada card concluiu o credenciamento: a PRIMEIRA entrada em CREDENCIADO
+ * ou ATIVO (mesma regra de `concluidosNoPeriodo`). Passagens em ordem cronológica.
+ */
+export function datasDeConclusao(passagens: PassagemDeCredenciamento[]): Date[] {
+  const vistos = new Set<string>();
+  const datas: Date[] = [];
+  for (const p of passagens) {
+    if (vistos.has(p.credenciamentoId)) continue;
+    if (!CONCLUI_CREDENCIAMENTO.includes(papelDoEstagio(p.paraEstagio.nome, p.paraEstagio.chave))) continue;
+    vistos.add(p.credenciamentoId);
+    datas.push(p.criadoEm);
+  }
+  return datas;
+}
+
+export type PontoMensal = { mes: string; leads: number; credenciamentos: number };
+
+const MESES_DA_SERIE = 12;
+
+/** `YYYY-MM` do mês anterior. */
+function mesAnterior(mes: string): string {
+  const [a, m] = mes.split('-').map(Number) as [number, number];
+  return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/**
+ * Evolução mensal (site de prospecção, aba Dashboard): parceiros que entraram
+ * (leads) e credenciamentos concluídos por mês, no fuso de São Paulo. Janela dos
+ * últimos 12 meses até o atual, sem buracos; os meses vazios do começo saem
+ * (uma base nova não abre com dez colunas zeradas).
+ */
+export function serieMensal(criacoes: Date[], conclusoes: Date[], agora: Date): PontoMensal[] {
+  const meses: string[] = [diaCivil(agora).slice(0, 7)];
+  while (meses.length < MESES_DA_SERIE) meses.unshift(mesAnterior(meses[0]!));
+  const pontos = new Map(meses.map((mes) => [mes, { mes, leads: 0, credenciamentos: 0 }]));
+  for (const d of criacoes) {
+    const p = pontos.get(diaCivil(d).slice(0, 7));
+    if (p) p.leads += 1;
+  }
+  for (const d of conclusoes) {
+    const p = pontos.get(diaCivil(d).slice(0, 7));
+    if (p) p.credenciamentos += 1;
+  }
+  const serie = [...pontos.values()];
+  const primeiro = serie.findIndex((p) => p.leads > 0 || p.credenciamentos > 0);
+  return primeiro === -1 ? serie.slice(-1) : serie.slice(primeiro);
+}
+
+export type CardStarlinkResumo = {
+  emFluxo: boolean;
+  uf: string | null;
+  starlink: {
+    vsm: boolean | null;
+    treinamento: boolean | null;
+    contrato: boolean | null;
+    origemLead: OrigemLeadStarlink | null;
+    faixaPotencial: FaixaPotencialStarlink | null;
+  } | null;
+};
+
+/**
+ * Blocos da Starlink no Dashboard, no vocabulário do site de prospecção.
+ *
+ * - Pendências: entre os parceiros cadastrados no VSM que ainda estão na esteira
+ *   (a "capilaridade" dela), quem falta treinar, falta assinar contrato ou está
+ *   sem pendência. Falta treinar e contrato ao mesmo tempo conta nos dois.
+ * - Potencial e origem: a base inteira, como o total do card.
+ */
+export function resumoStarlink(cards: CardStarlinkResumo[]) {
+  const pendencias = { base: 0, faltaTreinar: 0, faltaContrato: 0, semPendencia: 0 };
+  const porFaixa = new Map<FaixaPotencialStarlink, number>();
+  const porOrigem = new Map<OrigemLeadStarlink, number>();
+  const formulario = new Map<string, number>();
+  let semPotencial = 0;
+  let semOrigem = 0;
+
+  for (const c of cards) {
+    const s = c.starlink;
+    if (s?.vsm === true && c.emFluxo) {
+      pendencias.base += 1;
+      const treinou = s.treinamento === true;
+      const assinou = s.contrato === true;
+      if (!treinou) pendencias.faltaTreinar += 1;
+      if (!assinou) pendencias.faltaContrato += 1;
+      if (treinou && assinou) pendencias.semPendencia += 1;
+    }
+    if (s?.faixaPotencial) porFaixa.set(s.faixaPotencial, (porFaixa.get(s.faixaPotencial) ?? 0) + 1);
+    else semPotencial += 1;
+    if (s?.origemLead) {
+      porOrigem.set(s.origemLead, (porOrigem.get(s.origemLead) ?? 0) + 1);
+      if (s.origemLead === 'FORMULARIO') {
+        const uf = c.uf ?? 'Sem UF';
+        formulario.set(uf, (formulario.get(uf) ?? 0) + 1);
+      }
+    } else semOrigem += 1;
+  }
+
+  const totalFormulario = [...formulario.values()].reduce((n, v) => n + v, 0);
+  return {
+    pendencias,
+    porPotencial: (Object.keys(FAIXAS_POTENCIAL) as FaixaPotencialStarlink[]).map((chave) => ({
+      chave,
+      rotulo: FAIXAS_POTENCIAL[chave],
+      total: porFaixa.get(chave) ?? 0,
+    })),
+    semPotencial,
+    porOrigem: [...porOrigem.entries()]
+      .map(([chave, total]) => ({ chave, rotulo: ORIGENS_LEAD[chave], total }))
+      .sort((a, b) => b.total - a.total || a.rotulo.localeCompare(b.rotulo, 'pt-BR')),
+    semOrigem,
+    formularioPorUf: [...formulario.entries()]
+      .map(([uf, total]) => ({ uf, total, percentual: Math.round((1000 * total) / totalFormulario) / 10 }))
+      .sort((a, b) => b.total - a.total || a.uf.localeCompare(b.uf)),
+  };
 }
 
 export type RegistroDeTempo = {

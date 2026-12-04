@@ -55,3 +55,11 @@ export function partesDoPainel(o: {
     saidas,
   };
 }
+
+const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/** `2026-12` -> `dez/26` (eixo da evolução mensal). */
+export function rotuloDoMes(mes: string): string {
+  const [ano = '', m = '1'] = mes.split('-');
+  return `${MESES_CURTOS[(Number(m) || 1) - 1]}/${ano.slice(2)}`;
+}

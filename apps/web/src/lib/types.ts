@@ -575,6 +575,22 @@ export type PainelOperacao = {
   porEstagio: Array<{ id: string; nome: string; chave: ChaveEtapa | null; tipo: TipoEtapa; total: number }>;
   porUf: Array<{ rotulo: string; total: number }>;
   porRegiao: Array<{ rotulo: string; total: number }>;
+  /** Últimos 12 meses (no máximo): parceiros que entraram e credenciamentos concluídos. */
+  evolucaoMensal: PontoMensal[];
+  /** Só na Starlink: blocos no vocabulário do site de prospecção. */
+  starlink: ResumoStarlink | null;
+};
+
+export type PontoMensal = { mes: string; leads: number; credenciamentos: number };
+
+export type ResumoStarlink = {
+  /** Entre os cadastrados no VSM que ainda estão na esteira. */
+  pendencias: { base: number; faltaTreinar: number; faltaContrato: number; semPendencia: number };
+  porPotencial: Array<{ chave: string; rotulo: string; total: number }>;
+  semPotencial: number;
+  porOrigem: Array<{ chave: string; rotulo: string; total: number }>;
+  semOrigem: number;
+  formularioPorUf: Array<{ uf: string; total: number; percentual: number }>;
 };
 
 export type TempoEtapa = {

@@ -11,9 +11,12 @@ import {
   arred1,
   concluidosNoPeriodo,
   contarPorPapel,
+  datasDeConclusao,
   emFluxo,
   papelDoCard,
+  resumoStarlink,
   saidaReativavel,
+  serieMensal,
 } from './indicadoresEsteira';
 
 export { agruparTempoPorEtapa } from './indicadoresEsteira';
@@ -42,10 +45,11 @@ export type Periodo = { desde: Date; ate: Date };
  * pendente nem como ativo.
  */
 export async function painelOperacoes(periodo: Periodo) {
-  const [funis, registros] = await Promise.all([
+  const base = await filtrosBase();
+  const [funis, registros, passagens] = await Promise.all([
     funisPermitidos(),
     prisma.credenciamento.findMany({
-      where: { AND: await filtrosBase() },
+      where: { AND: base },
       select: {
         operacao: true,
         estagioId: true,
@@ -53,9 +57,23 @@ export async function painelOperacoes(periodo: Periodo) {
         criadoEm: true,
         estagio: { select: { nome: true, chave: true } },
         contato: { select: { uf: true } },
+        starlink: { select: { vsm: true, treinamento: true, contrato: true, origemLead: true, faixaPotencial: true } },
       },
     }),
+    // Toda a história (não só a janela da série): a conclusão vale pela PRIMEIRA entrada.
+    prisma.credenciamentoHistorico.findMany({
+      where: { credenciamento: { AND: base } },
+      select: {
+        credenciamentoId: true,
+        operacao: true,
+        criadoEm: true,
+        paraEstagio: { select: { nome: true, chave: true } },
+        credenciamento: { select: { criadoEm: true, responsavelId: true } },
+      },
+      orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }],
+    }),
   ]);
+  const agora = new Date();
 
   return funis.map((funil) => {
     const operacao = funil.operacao!;
@@ -94,6 +112,15 @@ export async function painelOperacoes(periodo: Periodo) {
       })),
       porUf: ordenar(porUf),
       porRegiao: ordenar(porRegiao),
+      evolucaoMensal: serieMensal(
+        daOperacao.map((r) => r.criadoEm),
+        datasDeConclusao(passagens.filter((p) => p.operacao === operacao)),
+        agora,
+      ),
+      starlink:
+        operacao === 'STARLINK'
+          ? resumoStarlink(daOperacao.map((r) => ({ emFluxo: emFluxo(r), uf: r.contato.uf, starlink: r.starlink })))
+          : null,
     };
   });
 }

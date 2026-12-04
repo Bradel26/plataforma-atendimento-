@@ -105,7 +105,8 @@ export function Barras({
   cor = SERIES[0],
   formatar = String,
 }: {
-  itens: Array<{ rotulo: string; valor: number }>;
+  /** `detalhe`: texto curto depois do número (ex.: participação no total). */
+  itens: Array<{ rotulo: string; valor: number; detalhe?: string }>;
   larguraRotulo?: number;
   vazio: string;
   unidade?: string;
@@ -135,6 +136,7 @@ export function Barras({
           <span className="min-w-6 text-right text-[13px] font-semibold tabular-nums text-slate-800">
             {formatar(item.valor)}
             {unidade ? ` ${unidade}` : ''}
+            {item.detalhe && <span className="font-normal text-slate-500"> · {item.detalhe}</span>}
           </span>
         </li>
       ))}
@@ -211,6 +213,88 @@ export function BarraComAlvo({
           style={{ left: pos(projecao), borderColor: cor }}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Colunas agrupadas por período (ex.: mês), uma por série, sobre a mesma escala.
+ * Valor escrito em cima de cada coluna e legenda sempre visível (a cor nunca é a
+ * única forma de ler); para leitor de tela, a mesma informação vai numa tabela.
+ */
+export function ColunasAgrupadas({
+  pontos,
+  series,
+  legenda,
+  vazio,
+}: {
+  pontos: Array<{ rotulo: string; valores: number[] }>;
+  series: Array<{ rotulo: string; cor: string }>;
+  legenda: string;
+  vazio: string;
+}) {
+  const maximo = Math.max(0, ...pontos.flatMap((p) => p.valores));
+  if (pontos.length === 0 || maximo === 0) return <p className="text-sm text-slate-500">{vazio}</p>;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-hidden="true">
+        {series.map((s) => (
+          <li key={s.rotulo} className="flex items-center gap-1.5 text-[12.5px] text-slate-700">
+            <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: s.cor }} />
+            {s.rotulo}
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-end gap-1.5 border-b border-slate-200" aria-hidden="true">
+        {pontos.map((p) => (
+          <div key={p.rotulo} className="flex min-w-0 flex-1 items-end justify-center gap-0.5">
+            {p.valores.map((v, i) => (
+              <div
+                key={series[i]?.rotulo ?? i}
+                className="flex w-full max-w-[18px] flex-col items-center justify-end"
+                style={{ height: 132 }}
+              >
+                <span className="mb-0.5 text-[10.5px] font-semibold tabular-nums text-slate-700">{v > 0 ? v : ''}</span>
+                <span
+                  className="block w-full rounded-t"
+                  title={`${series[i]?.rotulo}: ${v} em ${p.rotulo}`}
+                  style={{ height: v > 0 ? `${Math.max((v / maximo) * 110, 2)}px` : 0, backgroundColor: series[i]?.cor }}
+                />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-1.5" aria-hidden="true">
+        {pontos.map((p) => (
+          <span key={p.rotulo} className="min-w-0 flex-1 truncate text-center text-[11px] text-slate-500">
+            {p.rotulo}
+          </span>
+        ))}
+      </div>
+      <table className="sr-only">
+        <caption>{legenda}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Mês</th>
+            {series.map((s) => (
+              <th key={s.rotulo} scope="col">
+                {s.rotulo}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {pontos.map((p) => (
+            <tr key={p.rotulo}>
+              <th scope="row">{p.rotulo}</th>
+              {p.valores.map((v, i) => (
+                <td key={series[i]?.rotulo ?? i}>{v}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

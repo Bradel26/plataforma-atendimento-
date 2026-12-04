@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { opcoesDeOperacao, partesDoPainel, rotuloConsolidado, rotuloDaEtapa, rotuloDaOperacao } from './indicadoresOperacao';
+import { opcoesDeOperacao, partesDoPainel, rotuloConsolidado, rotuloDaEtapa, rotuloDaOperacao, rotuloDoMes } from './indicadoresOperacao';
 
 describe('rotuloConsolidado', () => {
   it('as duas operações viram "TIM + Starlink", na ordem fixa', () => {
@@ -78,5 +78,12 @@ describe('partesDoPainel', () => {
 
   it('nunca devolve negativo', () => {
     expect(partesDoPainel({ total: 1, ativos: 1, pendentes: 1, porEstagio: [] }).emAndamento).toBe(0);
+  });
+});
+
+describe('rotuloDoMes', () => {
+  it('mês curto em português com o ano de dois dígitos', () => {
+    expect(rotuloDoMes('2026-12')).toBe('dez/26');
+    expect(rotuloDoMes('2027-01')).toBe('jan/27');
   });
 });

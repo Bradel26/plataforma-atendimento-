@@ -3,8 +3,11 @@ import {
   agruparTempoPorEtapa,
   concluidosNoPeriodo,
   contarPorPapel,
+  datasDeConclusao,
   emFluxo,
+  resumoStarlink,
   saidaReativavel,
+  serieMensal,
 } from './indicadoresEsteira';
 
 const DIA = 86_400;
@@ -137,5 +140,134 @@ describe('saidaReativavel', () => {
     expect(saidaReativavel('SL_DESCARTADO')).toBe(false);
     expect(saidaReativavel('TIM_NEGOCIACAO')).toBe(false);
     expect(saidaReativavel(null)).toBe(false);
+  });
+});
+
+describe('datasDeConclusao', () => {
+  const p = (id: string, quando: string, chave: string) => ({
+    credenciamentoId: id,
+    criadoEm: new Date(quando),
+    paraEstagio: { nome: chave, chave },
+    credenciamento: { criadoEm: new Date('2026-01-01T12:00:00Z'), responsavelId: null },
+  });
+
+  it('vale só a PRIMEIRA entrada do card em credenciado ou ativo', () => {
+    const r = datasDeConclusao([
+      p('a', '2026-03-10T12:00:00Z', 'TIM_NEGOCIACAO'),
+      p('a', '2026-04-10T12:00:00Z', 'TIM_CRED_OK'),
+      p('a', '2026-05-10T12:00:00Z', 'TIM_POS_CRED'),
+      p('b', '2026-05-02T12:00:00Z', 'SL_PRONTO_VENDA'),
+    ]);
+    expect(r.map((d) => d.toISOString())).toEqual(['2026-04-10T12:00:00.000Z', '2026-05-02T12:00:00.000Z']);
+  });
+});
+
+describe('serieMensal', () => {
+  const agora = new Date('2026-12-04T15:00:00Z');
+
+  it('conta leads e credenciamentos por mês, no fuso de São Paulo', () => {
+    const r = serieMensal(
+      // 01/11 02:30 UTC ainda é 31/10 23:30 em São Paulo: conta em outubro.
+      [new Date('2026-11-01T02:30:00Z'), new Date('2026-11-20T12:00:00Z'), new Date('2026-12-01T12:00:00Z')],
+      [new Date('2026-12-02T12:00:00Z')],
+      agora,
+    );
+    expect(r).toEqual([
+      { mes: '2026-10', leads: 1, credenciamentos: 0 },
+      { mes: '2026-11', leads: 1, credenciamentos: 0 },
+      { mes: '2026-12', leads: 1, credenciamentos: 1 },
+    ]);
+  });
+
+  it('preenche os meses vazios no meio e corta os vazios do começo', () => {
+    const r = serieMensal([new Date('2026-08-15T12:00:00Z')], [new Date('2026-11-15T12:00:00Z')], agora);
+    expect(r.map((x) => x.mes)).toEqual(['2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
+    expect(r[1]).toEqual({ mes: '2026-09', leads: 0, credenciamentos: 0 });
+  });
+
+  it('mostra no máximo os últimos 12 meses (ignora o que é mais antigo)', () => {
+    const r = serieMensal([new Date('2024-05-15T12:00:00Z'), new Date('2026-01-15T12:00:00Z')], [], agora);
+    expect(r).toHaveLength(12);
+    expect(r[0]).toEqual({ mes: '2026-01', leads: 1, credenciamentos: 0 });
+    expect(r[11]!.mes).toBe('2026-12');
+  });
+
+  it('sem dado nenhum, devolve só o mês atual zerado', () => {
+    expect(serieMensal([], [], agora)).toEqual([{ mes: '2026-12', leads: 0, credenciamentos: 0 }]);
+  });
+});
+
+describe('resumoStarlink', () => {
+  type Card = Parameters<typeof resumoStarlink>[0][number];
+  type Campos = NonNullable<Card['starlink']>;
+  const card = (c: Partial<Campos> & { emFluxo?: boolean; uf?: string | null } = {}): Card => ({
+    emFluxo: c.emFluxo ?? true,
+    uf: c.uf === undefined ? 'SP' : c.uf,
+    starlink: {
+      vsm: c.vsm ?? null,
+      treinamento: c.treinamento ?? null,
+      contrato: c.contrato ?? null,
+      origemLead: c.origemLead ?? null,
+      faixaPotencial: c.faixaPotencial ?? null,
+    },
+  });
+
+  it('pendências contam só quem está no VSM e ainda na esteira', () => {
+    const r = resumoStarlink([
+      card({ vsm: true }), // falta treinar e contrato
+      card({ vsm: true, treinamento: true }), // falta contrato
+      card({ vsm: true, treinamento: true, contrato: true }), // sem pendência
+      card({ vsm: false }), // fora do VSM: não conta
+      card({ vsm: null }), // não respondido: não conta
+      card({ vsm: true, emFluxo: false }), // saiu da esteira: não conta
+    ]);
+    expect(r.pendencias).toEqual({ base: 3, faltaTreinar: 1, faltaContrato: 2, semPendencia: 1 });
+  });
+
+  it('potencial: todas as faixas na ordem, mais quem está sem classificação', () => {
+    const r = resumoStarlink([
+      card({ faixaPotencial: 'MAIS_20' }),
+      card({ faixaPotencial: 'MAIS_20' }),
+      card({ faixaPotencial: 'MAIS_100' }),
+      card(),
+    ]);
+    expect(r.porPotencial[0]).toEqual({ chave: 'MAIS_10', rotulo: '10+ vendas/mês', total: 0 });
+    expect(r.porPotencial.find((f) => f.chave === 'MAIS_20')!.total).toBe(2);
+    expect(r.porPotencial.at(-1)).toEqual({ chave: 'MAIS_100', rotulo: '100+ vendas/mês', total: 1 });
+    expect(r.semPotencial).toBe(1);
+  });
+
+  it('origem: só as que têm parceiro, da maior para a menor, e o total sem origem', () => {
+    const r = resumoStarlink([
+      card({ origemLead: 'VSM' }),
+      card({ origemLead: 'FORMULARIO' }),
+      card({ origemLead: 'FORMULARIO' }),
+      card(),
+    ]);
+    expect(r.porOrigem).toEqual([
+      { chave: 'FORMULARIO', rotulo: 'Formulário', total: 2 },
+      { chave: 'VSM', rotulo: 'VSM', total: 1 },
+    ]);
+    expect(r.semOrigem).toBe(1);
+  });
+
+  it('formulário por estado: contagem e participação no total captado por formulário', () => {
+    const r = resumoStarlink([
+      card({ origemLead: 'FORMULARIO', uf: 'MA' }),
+      card({ origemLead: 'FORMULARIO', uf: 'MA' }),
+      card({ origemLead: 'FORMULARIO', uf: null }),
+      card({ origemLead: 'VSM', uf: 'PI' }),
+    ]);
+    expect(r.formularioPorUf).toEqual([
+      { uf: 'MA', total: 2, percentual: 66.7 },
+      { uf: 'Sem UF', total: 1, percentual: 33.3 },
+    ]);
+  });
+
+  it('card sem a ficha Starlink só entra como sem classificação e sem origem', () => {
+    const r = resumoStarlink([{ emFluxo: true, uf: 'SP', starlink: null }]);
+    expect(r.pendencias.base).toBe(0);
+    expect(r.semPotencial).toBe(1);
+    expect(r.semOrigem).toBe(1);
   });
 });
