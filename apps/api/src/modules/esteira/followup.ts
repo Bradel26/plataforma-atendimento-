@@ -13,6 +13,16 @@ export type TipoContato = (typeof TIPOS_CONTATO)[number];
 const FUSO = 'America/Sao_Paulo';
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * `YYYY-MM-DD` de um dia que existe no calendario. Sem isto, 2026-02-30 passaria no
+ * formato e o banco gravaria 02/03 em silencio.
+ */
+export function diaValido(iso: string): boolean {
+  if (!DATA.test(iso)) return false;
+  const d = new Date(`${iso}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+}
+
 /** Dia civil (`YYYY-MM-DD`) de um instante, no fuso de Sao Paulo. */
 export function diaCivil(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -85,7 +95,15 @@ export function classificarFollowUp<T extends CartaoFollowUp>(cartoes: T[], hoje
   return g;
 }
 
-export type ContatoEntrada = { tipo: string; data: string; resumo: string; proximaAcao: string; proximaAcaoEm: string };
+/** Gestao: junta as vencidas de varias operacoes, mais atrasada primeiro (empate: nome), ate `limite`. */
+export function maisAtrasadas<T extends { diasAtraso: number | null; nome: string }>(listas: T[][], limite: number): T[] {
+  return listas
+    .flat()
+    .sort((a, b) => (b.diasAtraso ?? 0) - (a.diasAtraso ?? 0) || a.nome.localeCompare(b.nome, 'pt-BR'))
+    .slice(0, limite);
+}
+
+export type ContatoEntrada ={ tipo: string; data: string; resumo: string; proximaAcao: string; proximaAcaoEm: string };
 
 const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
@@ -102,11 +120,11 @@ export function validarContato(
 
   const faltando: string[] = [];
   if (!(TIPOS_CONTATO as readonly string[]).includes(tipo)) faltando.push('Tipo');
-  if (!DATA.test(data)) faltando.push('Data');
+  if (!diaValido(data)) faltando.push('Data');
   else if (data > hoje) faltando.push('Data do contato não pode ser futura');
   if (!resumo) faltando.push('Resumo');
   if (!proximaAcao) faltando.push('Próxima ação');
-  if (!DATA.test(proximaAcaoEm)) faltando.push('Data da próxima ação');
+  if (!diaValido(proximaAcaoEm)) faltando.push('Data da próxima ação');
   if (faltando.length > 0) return { ok: false, faltando };
   return { ok: true, valor: { tipo, data, resumo, proximaAcao, proximaAcaoEm } };
 }

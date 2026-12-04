@@ -2,7 +2,7 @@ import { DepTim, MotivoPerdaStarlink, StatusItemTim, StatusVendedor, TipoCaptaca
 import { z } from 'zod';
 import { cnpjValido } from '../crm/cnpj';
 import { ETAPAS } from './catalogo';
-import { TIPOS_CONTATO } from './followup';
+import { TIPOS_CONTATO, diaValido } from './followup';
 
 const digitos = (v: string) => v.replace(/\D/g, '');
 
@@ -109,7 +109,7 @@ const camposStarlinkSchema = z
   .strict();
 
 /** Dia civil `YYYY-MM-DD` (follow-up). */
-const diaIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida');
+const diaIso = z.string().refine(diaValido, 'Data inválida');
 
 const edicaoComum = {
   responsavelId: z.string().uuid().nullable().optional(),
@@ -140,6 +140,13 @@ export const contatoSchema = z.object({
   resumo: z.string().trim().min(1, 'Escreva o resumo').max(5000),
   proximaAcao: z.string().trim().min(1, 'Informe a próxima ação').max(500),
   proximaAcaoEm: diaIso,
+});
+
+/** Gestão: vencidas há mais tempo. Operação aceita como na URL (tim/starlink) ou o código. */
+export const vencidasQuerySchema = z.object({
+  operacao: z
+    .preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : undefined), z.enum(['TIM', 'STARLINK']).optional()),
+  limite: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 export const notaSchema = z.object({

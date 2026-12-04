@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TIPOS_CONTATO, classificarFollowUp, dataDoDia, diaCivil, diaDaData, diasEntre, maiorData, validarContato, type CartaoFollowUp } from './followup';
+import { TIPOS_CONTATO, classificarFollowUp, dataDoDia, diaCivil, diaDaData, diaValido, diasEntre, maiorData, maisAtrasadas, validarContato, type CartaoFollowUp } from './followup';
 
 const HOJE = '2026-12-03';
 
@@ -137,6 +137,48 @@ describe('maiorData', () => {
   });
   it('sem data anterior, vale a nova', () => {
     expect(maiorData(null, '2026-12-01')).toBe('2026-12-01');
+  });
+});
+
+describe('maisAtrasadas', () => {
+  const item = (id: string, diasAtraso: number, nome = id) => ({ id, nome, diasAtraso });
+  it('junta as operacoes, mais atrasada primeiro, ate o limite', () => {
+    const tim = [item('t1', 2), item('t2', 9)];
+    const starlink = [item('s1', 5)];
+    expect(maisAtrasadas([tim, starlink], 2).map((i) => i.id)).toEqual(['t2', 's1']);
+  });
+  it('empate no atraso: ordem alfabetica do nome, para a lista nao pular entre recargas', () => {
+    expect(maisAtrasadas([[item('b', 3, 'Beta'), item('a', 3, 'Alfa')]], 10).map((i) => i.id)).toEqual(['a', 'b']);
+  });
+  it('sem vencidas, lista vazia', () => {
+    expect(maisAtrasadas([[], []], 5)).toEqual([]);
+  });
+});
+
+describe('diaValido', () => {
+  it('aceita dias que existem no calendario, inclusive 29/02 em ano bissexto', () => {
+    expect(diaValido('2026-12-04')).toBe(true);
+    expect(diaValido('2028-02-29')).toBe(true);
+  });
+  it('recusa dias que nao existem (o banco gravaria outro dia)', () => {
+    expect(diaValido('2026-02-30')).toBe(false);
+    expect(diaValido('2027-02-29')).toBe(false);
+    expect(diaValido('2026-13-01')).toBe(false);
+    expect(diaValido('2026-04-31')).toBe(false);
+    expect(diaValido('2026-00-10')).toBe(false);
+  });
+  it('recusa formato errado', () => {
+    expect(diaValido('04/12/2026')).toBe(false);
+    expect(diaValido('2026-12-4')).toBe(false);
+    expect(diaValido('')).toBe(false);
+  });
+});
+
+describe('validarContato com dia inexistente', () => {
+  const completo = { tipo: 'WhatsApp', data: '2026-12-03', resumo: 'r', proximaAcao: 'a', proximaAcaoEm: '2026-12-08' };
+  it('recusa data do contato e da proxima acao que nao existem', () => {
+    expect(validarContato({ ...completo, data: '2026-02-30' }, HOJE)).toEqual({ ok: false, faltando: ['Data'] });
+    expect(validarContato({ ...completo, proximaAcaoEm: '2026-02-30' }, HOJE)).toEqual({ ok: false, faltando: ['Data da próxima ação'] });
   });
 });
 

@@ -1059,15 +1059,21 @@ export async function registrarContato(operacao: Operacao, id: string, input: Co
   if (!valido.ok) throw new AppError(400, 'CONTATO_INVALIDO', `Corrija: ${valido.faltando.join(', ')}`, { campos: valido.faltando });
   const c = valido.valor;
   const usuario = usuarioAtual();
-  const gravacao: Gravacao = {
-    ...gravacaoDoPrimeiroContato(v, usuario.id, agora, 'contato'),
-    vinculo: {
-      proximaAcao: c.proximaAcao,
-      proximaAcaoEm: dataDoDia(c.proximaAcaoEm),
-      ultimoContatoEm: dataDoDia(maiorData(diaDaData(v.ultimoContatoEm), c.data)),
-    },
-  };
   await prisma.$transaction(async (tx) => {
+    // Dois contatos ao mesmo tempo: sem a trava, os dois leriam o mesmo "ultimo
+    // contato" e o mais antigo poderia sobrescrever o mais novo. Com ela, o segundo
+    // espera o primeiro terminar e calcula sobre o valor ja gravado.
+    await tx.$queryRaw`SELECT id FROM credenciamentos WHERE id = ${v.id} FOR UPDATE`;
+    const atual = await tx.credenciamento.findUniqueOrThrow({ where: { id: v.id }, select: { ultimoContatoEm: true, proximaAcao: true, proximaAcaoEm: true } });
+    const fresco: VinculoDb = { ...v, ...atual };
+    const gravacao: Gravacao = {
+      ...gravacaoDoPrimeiroContato(v, usuario.id, agora, 'contato'),
+      vinculo: {
+        proximaAcao: c.proximaAcao,
+        proximaAcaoEm: dataDoDia(c.proximaAcaoEm),
+        ultimoContatoEm: dataDoDia(maiorData(diaDaData(atual.ultimoContatoEm), c.data)),
+      },
+    };
     await tx.credenciamentoContato.create({
       data: {
         credenciamentoId: v.id,
@@ -1079,7 +1085,7 @@ export async function registrarContato(operacao: Operacao, id: string, input: Co
         autorId: usuario.id,
       },
     });
-    await gravar(tx, v, gravacao, agora);
+    await gravar(tx, fresco, gravacao, agora);
   });
   return concluir(id, agora, false);
 }

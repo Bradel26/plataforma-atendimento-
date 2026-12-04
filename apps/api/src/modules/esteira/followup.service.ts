@@ -6,13 +6,13 @@
  *
  * As escritas (registrar/excluir contato, reagendar) ficam em `vinculos.service.ts`.
  */
-import type { Operacao } from '@prisma/client';
+import type { Operacao, Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
 import type { VinculoLinha } from './colunas';
 import { whereDaConsulta } from './consultas.service';
 import type { FiltrosEsteira } from './filtros';
-import { classificarFollowUp, diaCivil, type GruposFollowUp, type ItemFollowUp } from './followup';
+import { classificarFollowUp, dataDoDia, diaCivil, maisAtrasadas, type GruposFollowUp, type ItemFollowUp } from './followup';
 import { inclusao, montarLinha } from './vinculos.service';
 
 export type LinhaFollowUp = VinculoLinha & { encerrado: boolean };
@@ -44,8 +44,14 @@ const contagemDe = (g: GruposFollowUp<unknown>): ContagemFollowUp => ({
 });
 
 /** Encerrado = etapa do tipo SAIDA (desistencia, descredenciado, nurture, descartado). */
-export async function linhasDoEscopo(operacao: Operacao, filtros: FiltrosEsteira, agora: Date): Promise<LinhaFollowUp[]> {
-  const vinculos = await prisma.credenciamento.findMany({ where: await whereDaConsulta(operacao, filtros, agora), include: inclusao });
+export async function linhasDoEscopo(
+  operacao: Operacao,
+  filtros: FiltrosEsteira,
+  agora: Date,
+  extra?: Prisma.CredenciamentoWhereInput,
+): Promise<LinhaFollowUp[]> {
+  const escopo = await whereDaConsulta(operacao, filtros, agora);
+  const vinculos = await prisma.credenciamento.findMany({ where: extra ? { AND: [escopo, extra] } : escopo, include: inclusao });
   return vinculos.map((v) => {
     const linha = montarLinha(v, agora);
     return { ...linha, encerrado: linha.etapa.tipo === 'SAIDA' };
@@ -80,6 +86,56 @@ export async function followUp(operacao: Operacao, filtros: FiltrosEsteira): Pro
   };
 }
 
+/** Acao vencida, como a Gestao lista (sem o resto da linha do card). */
+export type VencidaDaEquipe = {
+  id: string;
+  operacao: Operacao;
+  nome: string;
+  contatoId: string | null;
+  responsavel: { id: string; nome: string } | null;
+  etapa: string;
+  proximaAcao: string | null;
+  proximaAcaoEm: string | null;
+  diasAtraso: number | null;
+};
+
+/**
+ * Gestao: as acoes vencidas ha mais tempo, nas operacoes que o usuario enxerga (ou so
+ * na pedida). Carrega so quem tem proxima acao antes de hoje e classifica pela regra
+ * da Agenda, entao a lista bate com o grupo Vencidas.
+ */
+export async function vencidasDaEquipe(operacao: Operacao | null, limite: number): Promise<VencidaDaEquipe[]> {
+  const acesso = await acessoDoUsuarioAtual();
+  const agora = new Date();
+  const hoje = diaCivil(agora);
+  const listas: VencidaDaEquipe[][] = [];
+  for (const op of ['TIM', 'STARLINK'] as const) {
+    if (operacao && op !== operacao) continue;
+    if (resolverAcesso(acesso, op, 'LEITURA') !== 'OK') continue;
+    const linhas = await linhasDoEscopo(op, {}, agora, { proximaAcaoEm: { lt: dataDoDia(hoje) } });
+    listas.push(
+      classificarFollowUp(linhas, hoje).vencidas.map((l) => ({
+        id: l.id,
+        operacao: op,
+        nome: l.parceiro.nome,
+        contatoId: l.parceiro.contatoId ?? null,
+        responsavel: l.responsavel ? { id: l.responsavel.id, nome: l.responsavel.nome } : null,
+        etapa: l.etapa.nome,
+        proximaAcao: l.proximaAcao,
+        proximaAcaoEm: l.proximaAcaoEm,
+        diasAtraso: l.diasAtraso,
+      })),
+    );
+  }
+  return maisAtrasadas(listas, limite);
+}
+
+/**
+ * So pode ser vencida ou "para hoje" quem tem proxima acao ate hoje: o selo carrega
+ * so esses (e nao a carteira inteira) e classifica pela mesma regra da Agenda.
+ */
+export const whereDoSelo = (hoje: string): Prisma.CredenciamentoWhereInput => ({ proximaAcaoEm: { lte: dataDoDia(hoje) } });
+
 /** Selo do menu: vencidas + para hoje, somando as operacoes em que o usuario tem ao menos LEITURA. */
 export async function resumoDoFollowUp(): Promise<{ vencidas: number; hoje: number }> {
   const acesso = await acessoDoUsuarioAtual();
@@ -89,7 +145,7 @@ export async function resumoDoFollowUp(): Promise<{ vencidas: number; hoje: numb
   let paraHoje = 0;
   for (const operacao of ['TIM', 'STARLINK'] as const) {
     if (resolverAcesso(acesso, operacao, 'LEITURA') !== 'OK') continue;
-    const g = classificarFollowUp(await linhasDoEscopo(operacao, {}, agora), hoje);
+    const g = classificarFollowUp(await linhasDoEscopo(operacao, {}, agora, whereDoSelo(hoje)), hoje);
     vencidas += g.vencidas.length;
     paraHoje += g.paraHoje.length;
   }

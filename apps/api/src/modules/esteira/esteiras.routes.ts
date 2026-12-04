@@ -24,6 +24,7 @@ import {
   listaQuerySchema,
   moverVinculoSchema,
   notaSchema,
+  vencidasQuerySchema,
   vendedorSchema,
   type ConfigEtapaInput,
   type ContatoInput,
@@ -37,7 +38,7 @@ import {
   type VendedorInput,
 } from './esteiras.schemas';
 import { parseFiltros } from './filtros';
-import { followUp, resumoDoFollowUp } from './followup.service';
+import { followUp, resumoDoFollowUp, vencidasDaEquipe } from './followup.service';
 import { funilDaOperacao, periodoDosFiltros } from './funil';
 import { LIMITE_IMPORTACAO_BYTES, exportar, importar } from './planilhas.service';
 import {
@@ -106,6 +107,18 @@ esteirasRoutes.get(
   '/follow-up/resumo',
   asyncHandler(async (_req, res) => {
     res.json(await resumoDoFollowUp());
+  }),
+);
+
+/**
+ * Gestão: as ações vencidas há mais tempo (carteira e operações do usuário).
+ * `operacao` opcional (TIM/STARLINK/tim/starlink); sem ela, soma as permitidas.
+ */
+esteirasRoutes.get(
+  '/follow-up/vencidas',
+  asyncHandler(async (req, res) => {
+    const q = vencidasQuerySchema.parse(req.query);
+    res.json({ itens: await vencidasDaEquipe(q.operacao ?? null, q.limite) });
   }),
 );
 

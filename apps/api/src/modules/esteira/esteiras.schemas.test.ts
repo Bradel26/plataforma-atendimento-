@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIMITE_IDS_EXPORTACAO, contatoSchema, editarVinculoSchemas, exportarQuerySchema } from './esteiras.schemas';
+import { LIMITE_IDS_EXPORTACAO, contatoSchema, editarVinculoSchemas, exportarQuerySchema, vencidasQuerySchema } from './esteiras.schemas';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -26,6 +26,19 @@ describe('exportarQuerySchema — ids da seleção', () => {
   });
 });
 
+describe('vencidasQuerySchema', () => {
+  it('aceita a operacao como na URL ou o codigo, e limita a lista', () => {
+    expect(vencidasQuerySchema.parse({ operacao: 'starlink' })).toEqual({ operacao: 'STARLINK', limite: 20 });
+    expect(vencidasQuerySchema.parse({ operacao: 'TIM', limite: '5' })).toEqual({ operacao: 'TIM', limite: 5 });
+    expect(vencidasQuerySchema.parse({})).toEqual({ limite: 20 });
+  });
+  it('recusa operacao desconhecida e limite fora da faixa', () => {
+    expect(vencidasQuerySchema.safeParse({ operacao: 'vivo' }).success).toBe(false);
+    expect(vencidasQuerySchema.safeParse({ limite: '0' }).success).toBe(false);
+    expect(vencidasQuerySchema.safeParse({ limite: '500' }).success).toBe(false);
+  });
+});
+
 describe('contatoSchema', () => {
   const completo = { tipo: 'WhatsApp', data: '2026-12-03', resumo: 'Falou com o dono', proximaAcao: 'Enviar proposta', proximaAcaoEm: '2026-12-08' };
 
@@ -38,6 +51,10 @@ describe('contatoSchema', () => {
     expect(contatoSchema.safeParse({ ...completo, resumo: '   ' }).success).toBe(false);
     expect(contatoSchema.safeParse({ ...completo, data: '03/12/2026' }).success).toBe(false);
     expect(contatoSchema.safeParse({ ...completo, proximaAcaoEm: '' }).success).toBe(false);
+    // Dia que nao existe: 400 na validacao, nao 500 nem 02/03 gravado.
+    expect(contatoSchema.safeParse({ ...completo, data: '2026-02-30' }).success).toBe(false);
+    expect(contatoSchema.safeParse({ ...completo, proximaAcaoEm: '2026-02-30' }).success).toBe(false);
+    expect(editarVinculoSchemas.TIM.safeParse({ proximaAcao: 'Ligar', proximaAcaoEm: '2026-02-30' }).success).toBe(false);
   });
 });
 
