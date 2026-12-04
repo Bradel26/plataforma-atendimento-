@@ -61,6 +61,21 @@ export function CamposStarlink({
             desabilitado={!pode('tipoCaptacao')}
             aoSalvar={(v) => salvarCampos({ tipoCaptacao: v as Campos['tipoCaptacao'] })}
           />
+          <CampoSelecao
+            rotulo="Origem do lead"
+            valor={c.origemLead}
+            opcoes={opcoes('origemLead')}
+            desabilitado={!pode('origemLead')}
+            aoSalvar={(v) => salvarCampos({ origemLead: v as Campos['origemLead'] })}
+          />
+          <CampoSelecao
+            rotulo="Potencial (vendas/mês)"
+            valor={c.faixaPotencial}
+            opcoes={opcoes('faixaPotencial')}
+            desabilitado={!pode('faixaPotencial')}
+            dica="Capacidade estimada de vendas por mês."
+            aoSalvar={(v) => salvarCampos({ faixaPotencial: v as Campos['faixaPotencial'] })}
+          />
           <CampoData
             rotulo="Primeiro contato"
             valor={c.primeiroContatoEm}

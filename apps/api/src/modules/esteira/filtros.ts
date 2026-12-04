@@ -5,11 +5,22 @@
  * arquivados entram sempre; a carteira (`politicaCredenciamentos`) e as
  * operações permitidas são assíncronas e o serviço compõe com AND.
  */
-import { Channel, DepTim, OrigemTim, TipoCaptacao, VivensisStatus, type Operacao, type Prisma } from '@prisma/client';
+import {
+  Channel,
+  DepTim,
+  FaixaPotencialStarlink,
+  OrigemLeadStarlink,
+  OrigemTim,
+  TipoCaptacao,
+  VivensisStatus,
+  type Operacao,
+  type Prisma,
+} from '@prisma/client';
 import { z } from 'zod';
 import { wherePassouPorEtapa } from './alcance';
 import { ETAPAS, type ChaveEtapa } from './catalogo';
 import { SITUACAO_DA_SAIDA, type Situacao } from './movimento';
+import { FAIXAS_POTENCIAL, ORIGENS_LEAD } from './starlink';
 
 export type FiltrosEsteira = {
   busca?: string;
@@ -28,7 +39,13 @@ export type FiltrosEsteira = {
   paradoHaMaisDe?: number;
   origem?: string[];
   tim?: { dep?: DepTim[]; trafegoPago?: boolean; vendaLiberada?: boolean };
-  starlink?: { tipoCaptacao?: TipoCaptacao[]; vivensis?: VivensisStatus[]; vsm?: 'SIM' | 'NAO' | 'VAZIO' };
+  starlink?: {
+    tipoCaptacao?: TipoCaptacao[];
+    vivensis?: VivensisStatus[];
+    vsm?: 'SIM' | 'NAO' | 'VAZIO';
+    origemLead?: OrigemLeadStarlink[];
+    faixaPotencial?: FaixaPotencialStarlink[];
+  };
   /** Vínculos de uma empresa (ficha da empresa): da conta ou de um contato dela. */
   contaId?: string;
   /** Vínculos de um contato (ficha do contato): do próprio contato ou da conta dele. */
@@ -124,6 +141,8 @@ function condicoesStarlink(f: NonNullable<FiltrosEsteira['starlink']>): Where[] 
   const c: Where[] = [];
   if (f.tipoCaptacao?.length) c.push({ starlink: { is: { tipoCaptacao: { in: f.tipoCaptacao } } } });
   if (f.vivensis?.length) c.push({ starlink: { is: { vivensisStatus: { in: f.vivensis } } } });
+  if (f.origemLead?.length) c.push({ starlink: { is: { origemLead: { in: f.origemLead } } } });
+  if (f.faixaPotencial?.length) c.push({ starlink: { is: { faixaPotencial: { in: f.faixaPotencial } } } });
   if (f.vsm === 'SIM') c.push({ starlink: { is: { vsm: true } } });
   if (f.vsm === 'NAO') c.push({ starlink: { is: { vsm: false } } });
   // Não respondido é nulo (ou sem a linha 1:1), nunca NÃO.
@@ -226,6 +245,8 @@ const filtrosSchema = z.object({
   tipoCaptacao: lista(z.nativeEnum(TipoCaptacao)),
   vivensis: lista(z.nativeEnum(VivensisStatus)),
   vsm: z.enum(['SIM', 'NAO', 'VAZIO']).optional(),
+  origemLead: lista(z.nativeEnum(OrigemLeadStarlink)),
+  faixaPotencial: lista(z.nativeEnum(FaixaPotencialStarlink)),
   contaId: z.string().uuid().optional(),
   contatoId: z.string().uuid().optional(),
 });
@@ -241,11 +262,12 @@ const definidos = <T extends object>(o: T): T =>
  */
 export function parseFiltros(query: Record<string, unknown>): FiltrosEsteira {
   const preenchidos = Object.fromEntries(Object.entries(query).filter(([, v]) => v !== '' && v != null));
-  const { dep, trafegoPago, vendaLiberada, tipoCaptacao, vivensis, vsm, busca, ate, ...comuns } = filtrosSchema.parse(preenchidos);
+  const { dep, trafegoPago, vendaLiberada, tipoCaptacao, vivensis, vsm, origemLead, faixaPotencial, busca, ate, ...comuns } =
+    filtrosSchema.parse(preenchidos);
   // `ate` só com data inclui o dia inteiro: vai até o início do dia seguinte, exclusivo.
   const ateSoData = typeof preenchidos.ate === 'string' && SO_DATA.test(preenchidos.ate.trim());
   const tim = definidos({ dep, trafegoPago, vendaLiberada });
-  const starlink = definidos({ tipoCaptacao, vivensis, vsm });
+  const starlink = definidos({ tipoCaptacao, vivensis, vsm, origemLead, faixaPotencial });
   return definidos({
     ...comuns,
     busca: busca || undefined,
@@ -310,6 +332,20 @@ export const FILTROS_ESPECIFICOS: Record<Operacao, FiltroEspecifico[]> = {
         { valor: 'NAO', rotulo: 'Não' },
         { valor: 'VAZIO', rotulo: 'Não respondido' },
       ],
+    },
+    {
+      chave: 'origemLead',
+      rotulo: 'Origem do lead',
+      tipo: 'enum',
+      multiplo: true,
+      opcoes: Object.entries(ORIGENS_LEAD).map(([valor, rotulo]) => ({ valor, rotulo })),
+    },
+    {
+      chave: 'faixaPotencial',
+      rotulo: 'Potencial',
+      tipo: 'enum',
+      multiplo: true,
+      opcoes: Object.entries(FAIXAS_POTENCIAL).map(([valor, rotulo]) => ({ valor, rotulo })),
     },
   ],
 };

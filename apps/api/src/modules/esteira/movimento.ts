@@ -18,6 +18,7 @@ import {
   aplicarTravas,
   avaliarMudancaStarlink,
   derivarEtapaStarlink,
+  FAIXAS_POTENCIAL,
   patchParaColuna,
   pendenciasDeDadosStarlink,
   sugereDescarte,
@@ -262,6 +263,7 @@ export function etiquetasDoVinculo(operacao: Operacao, campos: CamposTim | Campo
   }
   const c = campos as CamposStarlink;
   if (c.tipoCaptacao) etiquetas.push(CAPTACAO[c.tipoCaptacao]);
+  if (c.faixaPotencial) etiquetas.push(`Potencial ${FAIXAS_POTENCIAL[c.faixaPotencial]}`);
   if (c.vsm === true) etiquetas.push('VSM');
   if (c.vivensisStatus) etiquetas.push(VIVENSIS[c.vivensisStatus]);
   return etiquetas;

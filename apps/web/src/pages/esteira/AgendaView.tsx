@@ -6,7 +6,7 @@ import type { ItemFollowUp, RespostaFollowUp, VinculoLinha, VinculoResumo } from
 import { telefoneLegivel } from '../../lib/telefone';
 import { DetalheVinculo } from './DetalheVinculo';
 import { parametroDaOperacao, queryDosFiltros, type PropsDaVisao } from './estadoEsteira';
-import { GRUPOS_FOLLOWUP, dataBr, rotuloPrazo, type GrupoFollowUp, type TomFollowUp } from './followUpEsteira';
+import { GRUPOS_FOLLOWUP, dataBr, estadoDaAgenda, rotuloPrazo, type GrupoFollowUp, type TomFollowUp } from './followUpEsteira';
 
 const resumoDaLinha = (l: VinculoLinha): VinculoResumo => ({ ...l, destinos: {} });
 
@@ -29,12 +29,19 @@ function Pilula({ tom, children, titulo }: { tom: Tom; children: React.ReactNode
   );
 }
 
+/** Rotulo de um valor de coluna enum (vem da estrutura da API; sem rotulo, nulo). */
+type RotuloDe = (coluna: string, valor: unknown) => string | null;
+
 /** Etiquetas de situacao do parceiro, em linguagem do dia a dia (so o que vem preenchido). */
-function etiquetasDe(l: VinculoLinha): Array<{ tom: Tom; texto: string }> {
+function etiquetasDe(l: VinculoLinha, rotuloDe: RotuloDe): Array<{ tom: Tom; texto: string }> {
   const v = l.valores;
   const lista: Array<{ tom: Tom; texto: string }> = [{ tom: 'azul', texto: l.etapa.nome }];
   if (v.tipoCaptacao === 'LEAD_INBOUND') lista.push({ tom: 'roxo', texto: 'Formulário' });
   if (v.tipoCaptacao === 'PROSPECCAO_ATIVA') lista.push({ tom: 'verde', texto: 'Prospecção ativa' });
+  const origem = rotuloDe('origemLead', v.origemLead);
+  if (origem) lista.push({ tom: 'roxo', texto: origem });
+  const potencial = rotuloDe('faixaPotencial', v.faixaPotencial);
+  if (potencial) lista.push({ tom: 'ambar', texto: `Potencial ${potencial}` });
   if (v.vsm === true) lista.push({ tom: 'azul', texto: 'VSM' });
   if (v.prontoVenda === true) lista.push({ tom: 'verde', texto: 'Pronto para vender' });
   if (v.treinamento === false) lista.push({ tom: 'ambar', texto: 'Falta treinar' });
@@ -42,10 +49,21 @@ function etiquetasDe(l: VinculoLinha): Array<{ tom: Tom; texto: string }> {
   if (dep) lista.push({ tom: 'cinza', texto: dep });
   if (v.vendaLiberada === true) lista.push({ tom: 'verde', texto: 'Venda liberada' });
   if (v.treinamento === 'PENDENTE') lista.push({ tom: 'ambar', texto: 'Treinamento pendente' });
-  return lista;
+  // "Formulário" pode vir da captação e da origem: uma etiqueta so.
+  return lista.filter((e, i) => lista.findIndex((x) => x.texto === e.texto) === i);
 }
 
-function CartaoAgenda({ l, grupo, aoAbrir }: { l: ItemFollowUp; grupo: GrupoFollowUp; aoAbrir: (l: ItemFollowUp) => void }) {
+function CartaoAgenda({
+  l,
+  grupo,
+  aoAbrir,
+  rotuloDe,
+}: {
+  l: ItemFollowUp;
+  grupo: GrupoFollowUp;
+  aoAbrir: (l: ItemFollowUp) => void;
+  rotuloDe: RotuloDe;
+}) {
   const local = [l.parceiro.cidade, l.parceiro.uf].filter(Boolean).join(' · ');
   const digitos = (l.parceiro.telefone ?? '').replace(/\D/g, '');
   const telefone = digitos ? telefoneLegivel(digitos.length <= 11 ? `55${digitos}` : digitos) : null;
@@ -61,7 +79,7 @@ function CartaoAgenda({ l, grupo, aoAbrir }: { l: ItemFollowUp; grupo: GrupoFoll
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[14.5px] font-bold text-slate-900">{l.parceiro.nome}</span>
-            {etiquetasDe(l).map((e) => (
+            {etiquetasDe(l, rotuloDe).map((e) => (
               <Pilula key={e.texto} tom={e.tom}>{e.texto}</Pilula>
             ))}
           </span>
@@ -92,7 +110,17 @@ function CartaoAgenda({ l, grupo, aoAbrir }: { l: ItemFollowUp; grupo: GrupoFoll
   );
 }
 
-function Grupo({ grupo, itens, aoAbrir }: { grupo: GrupoFollowUp; itens: ItemFollowUp[]; aoAbrir: (l: ItemFollowUp) => void }) {
+function Grupo({
+  grupo,
+  itens,
+  aoAbrir,
+  rotuloDe,
+}: {
+  grupo: GrupoFollowUp;
+  itens: ItemFollowUp[];
+  aoAbrir: (l: ItemFollowUp) => void;
+  rotuloDe: RotuloDe;
+}) {
   const idTitulo = useId();
   if (!itens.length) return null;
   return (
@@ -104,7 +132,7 @@ function Grupo({ grupo, itens, aoAbrir }: { grupo: GrupoFollowUp; itens: ItemFol
       </h2>
       <ul className="flex flex-col gap-2.5">
         {itens.map((l) => (
-          <CartaoAgenda key={l.id} l={l} grupo={grupo} aoAbrir={aoAbrir} />
+          <CartaoAgenda key={l.id} l={l} grupo={grupo} aoAbrir={aoAbrir} rotuloDe={rotuloDe} />
         ))}
       </ul>
     </section>
@@ -144,7 +172,18 @@ export function AgendaView({ operacao, estrutura, filtros }: PropsDaVisao) {
   const fechar = useCallback(() => setAberto(null), []);
   const abrir = useCallback((l: ItemFollowUp) => setAberto(resumoDaLinha(l)), []);
 
-  const nenhumNosGrupos = dados ? GRUPOS_FOLLOWUP.every((g) => dados[g.chave].length === 0) : false;
+  const rotuloDe = useCallback<RotuloDe>(
+    (coluna, valor) =>
+      typeof valor === 'string' ? (estrutura.colunas.find((c) => c.chave === coluna)?.opcoes?.find((o) => o.valor === valor)?.rotulo ?? null) : null,
+    [estrutura.colunas],
+  );
+  const estado = dados
+    ? estadoDaAgenda(
+        dados,
+        GRUPOS_FOLLOWUP.reduce((s, g) => s + dados[g.chave].length, 0),
+        query !== '',
+      )
+    : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -162,18 +201,29 @@ export function AgendaView({ operacao, estrutura, filtros }: PropsDaVisao) {
           <SkeletonBloco className="h-20" />
           <SkeletonBloco className="h-20" />
         </div>
-      ) : dados && dados.baseTotal === 0 ? (
+      ) : dados && estado?.tipo === 'vazia' ? (
         <EmptyState titulo="Nenhum parceiro por aqui" descricao="Cadastre um novo parceiro para acompanhá-lo nesta agenda." />
-      ) : dados ? (
+      ) : dados && estado ? (
         <>
           <p className="text-[13px] text-slate-600">
             <b>{dados.baseTotal}</b> na carteira · <b>{dados.total}</b> em acompanhamento · <b>{dados.encerrados}</b> encerrados{' '}
             <span className="opacity-70">(desistência, descredenciado, nurture, descartado)</span>
+            {estado.tipo === 'grupos' && estado.mostrando !== null && (
+              <>
+                {' '}
+                · <b>mostrando {estado.mostrando}</b> com os filtros
+              </>
+            )}
           </p>
-          {nenhumNosGrupos ? (
+          {estado.tipo === 'todosEncerrados' ? (
+            <EmptyState
+              titulo="Todos os parceiros desta carteira estão encerrados"
+              descricao="Encerrados (desistência, descredenciado, nurture, descartado) saem da agenda. Para vê-los, use a Lista com o filtro de situação."
+            />
+          ) : estado.tipo === 'semResultadoNosFiltros' ? (
             <EmptyState titulo="Nenhum parceiro com os filtros aplicados" descricao="Ajuste ou limpe os filtros para ver a agenda." />
           ) : (
-            GRUPOS_FOLLOWUP.map((g) => <Grupo key={g.chave} grupo={g} itens={dados[g.chave]} aoAbrir={abrir} />)
+            GRUPOS_FOLLOWUP.map((g) => <Grupo key={g.chave} grupo={g} itens={dados[g.chave]} aoAbrir={abrir} rotuloDe={rotuloDe} />)
           )}
         </>
       ) : null}

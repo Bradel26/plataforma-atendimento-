@@ -104,3 +104,25 @@ export function validarReagendamento(
   const faltando = [...(texto ? [] : ['Próxima ação']), ...(em ? [] : ['Data da próxima ação'])];
   return faltando.length ? { ok: false, faltando } : { ok: true, corpo: { proximaAcao: texto, proximaAcaoEm: em } };
 }
+
+export type EstadoDaAgenda =
+  | { tipo: 'vazia' }
+  | { tipo: 'todosEncerrados' }
+  | { tipo: 'semResultadoNosFiltros' }
+  /** `mostrando`: quantos os filtros deixam na tela, quando sao menos que os em acompanhamento. */
+  | { tipo: 'grupos'; mostrando: number | null };
+
+/**
+ * O que a Agenda mostra. A linha de conciliacao conta a carteira inteira (sem filtros),
+ * entao com filtro ativo dizemos quantos estao sendo mostrados.
+ */
+export function estadoDaAgenda(
+  r: { baseTotal: number; total: number; encerrados: number },
+  nosGrupos: number,
+  comFiltros: boolean,
+): EstadoDaAgenda {
+  if (r.baseTotal === 0) return { tipo: 'vazia' };
+  if (r.total === 0) return { tipo: 'todosEncerrados' };
+  if (nosGrupos === 0) return { tipo: 'semResultadoNosFiltros' };
+  return { tipo: 'grupos', mostrando: comFiltros && nosGrupos < r.total ? nosGrupos : null };
+}

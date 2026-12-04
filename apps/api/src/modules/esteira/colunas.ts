@@ -9,6 +9,7 @@
  */
 import type { Operacao, Prisma } from '@prisma/client';
 import { MOTIVOS_PERDA } from './catalogo';
+import { FAIXAS_POTENCIAL, ORIGENS_LEAD } from './starlink';
 import { prontoTim, type CamposTim } from './tim';
 import type { VinculoDetalhe, VinculoResumo } from './vinculos.service';
 
@@ -252,6 +253,8 @@ const especificasStarlink: Definicao[] = [
     opcoes: { LEAD_INBOUND: 'Lead inbound', PROSPECCAO_ATIVA: 'Prospecção ativa' },
     padrao: true,
   },
+  { chave: 'origemLead', rotulo: 'Origem do lead', tipo: 'enum', opcoes: ORIGENS_LEAD },
+  { chave: 'faixaPotencial', rotulo: 'Potencial', tipo: 'enum', opcoes: FAIXAS_POTENCIAL },
   { chave: 'primeiroContatoEm', rotulo: 'Primeiro contato', tipo: 'data' },
   tri('cnpjApto', 'CNPJ apto'),
   tri('mei', 'MEI'),

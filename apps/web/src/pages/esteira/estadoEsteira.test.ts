@@ -4,6 +4,7 @@ import {
   LIMITE_FAVORITOS,
   apagarFavorito,
   estadoDaUrl,
+  normalizarFiltros,
   normalizarPreferencia,
   operacaoDoParametro,
   operacaoInicial,
@@ -97,6 +98,14 @@ describe('estado da esteira na URL', () => {
     };
     expect(estadoDaUrl(urlDoEstado('funil', filtros))).toEqual({ visao: 'funil', filtros });
     expect(estadoDaUrl(urlDoEstado('kanban', { ufs: ['GO'] }))).toEqual({ visao: 'kanban', filtros: { ufs: ['GO'] } });
+  });
+
+  it('origem do lead e potencial da Starlink vão e voltam pela URL; valor desconhecido some', () => {
+    const filtros: FiltrosEsteira = { starlink: { origemLead: ['INDICACAO', 'VSM'], faixaPotencial: ['MAIS_50'] } };
+    expect(estadoDaUrl(urlDoEstado('agenda', filtros))).toEqual({ visao: 'agenda', filtros });
+    expect(queryDosFiltros(filtros).toString()).toBe('origemLead=INDICACAO%2CVSM&faixaPotencial=MAIS_50');
+    expect(normalizarFiltros({ origemLead: 'NADA', faixaPotencial: '30' })).toEqual({});
+    expect(quantosFiltros(filtros)).toBe(2);
   });
 
   it('sem parâmetros: nem visão nem filtros (vale a preferência)', () => {

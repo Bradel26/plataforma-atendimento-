@@ -1,4 +1,13 @@
-import { DepTim, MotivoPerdaStarlink, StatusItemTim, StatusVendedor, TipoCaptacao, VivensisStatus } from '@prisma/client';
+import {
+  DepTim,
+  FaixaPotencialStarlink,
+  MotivoPerdaStarlink,
+  OrigemLeadStarlink,
+  StatusItemTim,
+  StatusVendedor,
+  TipoCaptacao,
+  VivensisStatus,
+} from '@prisma/client';
 import { z } from 'zod';
 import { cnpjValido } from '../crm/cnpj';
 import { ETAPAS } from './catalogo';
@@ -93,6 +102,8 @@ const camposTimSchema = z
 const camposStarlinkSchema = z
   .object({
     tipoCaptacao: z.nativeEnum(TipoCaptacao).nullable().optional(),
+    origemLead: z.nativeEnum(OrigemLeadStarlink).nullable().optional(),
+    faixaPotencial: z.nativeEnum(FaixaPotencialStarlink).nullable().optional(),
     primeiroContatoEm: dataOpcional,
     cnpjApto: triEstado,
     mei: triEstado,

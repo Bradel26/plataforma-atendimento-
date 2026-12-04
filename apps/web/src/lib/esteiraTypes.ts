@@ -47,6 +47,20 @@ export type StatusItemTim = 'PENDENTE' | 'CONCLUIDO';
 export type StatusParceria = 'ATIVO' | 'DESISTENTE' | 'DESCREDENCIADO';
 export type TipoCaptacao = 'LEAD_INBOUND' | 'PROSPECCAO_ATIVA';
 export type VivensisStatus = 'PENDENTE' | 'APROVADO' | 'REPROVADO';
+/** Origem do lead na Starlink (vocabulário do site de prospecção). */
+export type OrigemLeadStarlink = 'INDICACAO' | 'EVENTO' | 'INBOUND_SITE' | 'PROSPECCAO_ATIVA' | 'FORMULARIO' | 'VSM';
+/** Faixa de potencial: capacidade estimada de vendas por mês. */
+export type FaixaPotencialStarlink =
+  | 'MAIS_10'
+  | 'MAIS_20'
+  | 'MAIS_30'
+  | 'MAIS_40'
+  | 'MAIS_50'
+  | 'MAIS_60'
+  | 'MAIS_70'
+  | 'MAIS_80'
+  | 'MAIS_90'
+  | 'MAIS_100';
 export type MotivoPerdaStarlink =
   | 'NAO_RESPONDEU'
   | 'SEM_CONTATO'
@@ -185,6 +199,8 @@ export type CamposTim = {
 /** Tri-estados: `null` = não respondido, nunca NÃO. */
 export type CamposStarlink = {
   tipoCaptacao: TipoCaptacao | null;
+  origemLead: OrigemLeadStarlink | null;
+  faixaPotencial: FaixaPotencialStarlink | null;
   primeiroContatoEm: string | null;
   cnpjApto: boolean | null;
   mei: boolean | null;
@@ -378,5 +394,11 @@ export type FiltrosEsteira = {
   paradoHaMaisDe?: number;
   origem?: string[];
   tim?: { dep?: DepTim[]; trafegoPago?: boolean; vendaLiberada?: boolean };
-  starlink?: { tipoCaptacao?: TipoCaptacao[]; vivensis?: VivensisStatus[]; vsm?: 'SIM' | 'NAO' | 'VAZIO' };
+  starlink?: {
+    tipoCaptacao?: TipoCaptacao[];
+    vivensis?: VivensisStatus[];
+    vsm?: 'SIM' | 'NAO' | 'VAZIO';
+    origemLead?: OrigemLeadStarlink[];
+    faixaPotencial?: FaixaPotencialStarlink[];
+  };
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicadorFollowUp } from '../../lib/types';
-import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, consolidarFollowUp, rotuloPrazo, validarReagendamento } from './followUpEsteira';
+import { GRUPOS_FOLLOWUP, TIPOS_CONTATO_WEB, consolidarFollowUp, estadoDaAgenda, rotuloPrazo, validarReagendamento } from './followUpEsteira';
 
 const dias = (p: Partial<{ diasAtraso: number | null; diasPara: number | null; diasSemContato: number | null }>) => ({
   diasAtraso: null,
@@ -142,5 +142,25 @@ describe('validarReagendamento', () => {
   it('lista o que falta, com os rotulos do formulario', () => {
     expect(validarReagendamento('   ', '')).toEqual({ ok: false, faltando: ['Próxima ação', 'Data da próxima ação'] });
     expect(validarReagendamento('Ligar', '')).toEqual({ ok: false, faltando: ['Data da próxima ação'] });
+  });
+});
+
+describe('estadoDaAgenda', () => {
+  const base = { baseTotal: 10, total: 8, encerrados: 2 };
+  it('carteira vazia', () => {
+    expect(estadoDaAgenda({ baseTotal: 0, total: 0, encerrados: 0 }, 0, false)).toEqual({ tipo: 'vazia' });
+  });
+  it('todos encerrados: diz isso, em vez de "nenhum parceiro por aqui"', () => {
+    expect(estadoDaAgenda({ baseTotal: 3, total: 0, encerrados: 3 }, 0, false)).toEqual({ tipo: 'todosEncerrados' });
+  });
+  it('filtros que nao acham ninguem', () => {
+    expect(estadoDaAgenda(base, 0, true)).toEqual({ tipo: 'semResultadoNosFiltros' });
+  });
+  it('com filtros, avisa quantos estao sendo mostrados', () => {
+    expect(estadoDaAgenda(base, 3, true)).toEqual({ tipo: 'grupos', mostrando: 3 });
+  });
+  it('sem filtros (ou filtros que mostram todos), sem aviso', () => {
+    expect(estadoDaAgenda(base, 8, false)).toEqual({ tipo: 'grupos', mostrando: null });
+    expect(estadoDaAgenda(base, 8, true)).toEqual({ tipo: 'grupos', mostrando: null });
   });
 });

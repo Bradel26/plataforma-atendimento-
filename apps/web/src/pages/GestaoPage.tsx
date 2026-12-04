@@ -8,6 +8,7 @@ import { ESTADO, SERIES } from '../lib/viz';
 import type { GestaoOperacao, OperacaoEsteira, Semaforo } from '../lib/types';
 import { BarraEmpilhada, Barras, Indicador, Painel, Selo } from './dashboard/blocos';
 import { ConsumoDeIaCard } from './gestao/ConsumoDeIa';
+import { FollowUpGestao } from './gestao/FollowUpGestao';
 import { ComercialTab } from './crm/ComercialTab';
 import { opcoesDeOperacao, rotuloDaEtapa, rotuloDaOperacao } from './esteira/indicadoresOperacao';
 
@@ -261,6 +262,8 @@ export function GestaoPage() {
               <Barras itens={tempoEtapa} larguraRotulo={190} unidade="d" cor={SERIES[0]} formatar={(v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} vazio="Nenhum parceiro mudou de etapa no período" />
             </Painel>
           </div>
+
+          <FollowUpGestao operacao={operacoes.find((o) => o.id === funilId)?.operacao ?? null} desde={desde} ate={ate} />
 
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-labelledby="gestao-parados">

@@ -1064,7 +1064,9 @@ export async function registrarContato(operacao: Operacao, id: string, input: Co
     // contato" e o mais antigo poderia sobrescrever o mais novo. Com ela, o segundo
     // espera o primeiro terminar e calcula sobre o valor ja gravado.
     await tx.$queryRaw`SELECT id FROM credenciamentos WHERE id = ${v.id} FOR UPDATE`;
-    const atual = await tx.credenciamento.findUniqueOrThrow({ where: { id: v.id }, select: { ultimoContatoEm: true, proximaAcao: true, proximaAcaoEm: true } });
+    // findFirst (e nao findUnique): a extensao de isolamento desviaria o findUnique para
+    // fora da transacao, e a leitura nao esperaria a trava (ver prisma.transacao.test.ts).
+    const atual = await tx.credenciamento.findFirstOrThrow({ where: { id: v.id }, select: { ultimoContatoEm: true, proximaAcao: true, proximaAcaoEm: true } });
     const fresco: VinculoDb = { ...v, ...atual };
     const gravacao: Gravacao = {
       ...gravacaoDoPrimeiroContato(v, usuario.id, agora, 'contato'),

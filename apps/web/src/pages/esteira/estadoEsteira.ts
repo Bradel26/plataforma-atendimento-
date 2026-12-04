@@ -11,8 +11,10 @@ import type {
   ChaveEtapa,
   DepTim,
   EstruturaEsteira,
+  FaixaPotencialStarlink,
   FiltrosEsteira,
   Operacao,
+  OrigemLeadStarlink,
   Situacao,
   TipoCaptacao,
   VivensisStatus,
@@ -70,6 +72,10 @@ const DEPS: readonly DepTim[] = ['TIM', 'PARCEIRO', 'BRADEL'];
 const CAPTACOES: readonly TipoCaptacao[] = ['LEAD_INBOUND', 'PROSPECCAO_ATIVA'];
 const VIVENSIS: readonly VivensisStatus[] = ['PENDENTE', 'APROVADO', 'REPROVADO'];
 const VSM = ['SIM', 'NAO', 'VAZIO'] as const;
+const ORIGENS_LEAD: readonly OrigemLeadStarlink[] = ['INDICACAO', 'EVENTO', 'INBOUND_SITE', 'PROSPECCAO_ATIVA', 'FORMULARIO', 'VSM'];
+const FAIXAS: readonly FaixaPotencialStarlink[] = [
+  'MAIS_10', 'MAIS_20', 'MAIS_30', 'MAIS_40', 'MAIS_50', 'MAIS_60', 'MAIS_70', 'MAIS_80', 'MAIS_90', 'MAIS_100',
+];
 const PERIODOS = ['criadoEm', 'estagioDesde'] as const;
 const CHAVES_ETAPA = new Set<string>([
   'TIM_NEGOCIACAO', 'TIM_DOCUMENTACAO', 'TIM_CRED_ANDAMENTO', 'TIM_CRED_OK', 'TIM_POS_CRED',
@@ -136,6 +142,8 @@ export function normalizarFiltros(valor: unknown, etapasValidas?: Set<string>): 
     tipoCaptacao: listaDe(starlink.tipoCaptacao, de(CAPTACOES)),
     vivensis: listaDe(starlink.vivensis, de(VIVENSIS)),
     vsm: de(VSM)(String(starlink.vsm ?? '')) ? (starlink.vsm as (typeof VSM)[number]) : undefined,
+    origemLead: listaDe(starlink.origemLead, de(ORIGENS_LEAD)),
+    faixaPotencial: listaDe(starlink.faixaPotencial, de(FAIXAS)),
   });
   return definidos({
     busca: busca || undefined,
@@ -199,6 +207,8 @@ export function queryDosFiltros(f: FiltrosEsteira): URLSearchParams {
   por('tipoCaptacao', n.starlink?.tipoCaptacao);
   por('vivensis', n.starlink?.vivensis);
   por('vsm', n.starlink?.vsm);
+  por('origemLead', n.starlink?.origemLead);
+  por('faixaPotencial', n.starlink?.faixaPotencial);
   return q;
 }
 

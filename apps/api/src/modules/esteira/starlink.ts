@@ -5,15 +5,41 @@
  * Tri-estado: NULL = não respondido, true = SIM, false = NÃO. NULL nunca é NÃO,
  * por isso toda comparação é `=== true`, `=== false` ou `== null`.
  */
-import type { CredenciamentoStarlink, MotivoPerdaStarlink, VivensisStatus } from '@prisma/client';
+import type { CredenciamentoStarlink, FaixaPotencialStarlink, MotivoPerdaStarlink, OrigemLeadStarlink, VivensisStatus } from '@prisma/client';
 import { MOTIVOS_PERDA, etapa, type ChaveStarlink } from './catalogo';
 import type { Avaliacao } from './tipos';
 
 /** Campos exclusivos da Starlink (espelho de CredenciamentoStarlink, sem o id do vínculo). */
 export type CamposStarlink = Omit<CredenciamentoStarlink, 'credenciamentoId'>;
 
+/** Origem do lead (vocabulario do site de prospeccao). */
+export const ORIGENS_LEAD: Record<OrigemLeadStarlink, string> = {
+  INDICACAO: 'Indicação',
+  EVENTO: 'Evento',
+  INBOUND_SITE: 'Inbound (site)',
+  PROSPECCAO_ATIVA: 'Prospecção ativa',
+  FORMULARIO: 'Formulário',
+  VSM: 'VSM',
+};
+
+/** Faixa de potencial: capacidade estimada de vendas por mes. */
+export const FAIXAS_POTENCIAL: Record<FaixaPotencialStarlink, string> = {
+  MAIS_10: '10+ vendas/mês',
+  MAIS_20: '20+ vendas/mês',
+  MAIS_30: '30+ vendas/mês',
+  MAIS_40: '40+ vendas/mês',
+  MAIS_50: '50+ vendas/mês',
+  MAIS_60: '60+ vendas/mês',
+  MAIS_70: '70+ vendas/mês',
+  MAIS_80: '80+ vendas/mês',
+  MAIS_90: '90+ vendas/mês',
+  MAIS_100: '100+ vendas/mês',
+};
+
 export const CAMPOS_STARLINK_VAZIO: CamposStarlink = {
   tipoCaptacao: null,
+  origemLead: null,
+  faixaPotencial: null,
   primeiroContatoEm: null,
   cnpjApto: null,
   mei: null,

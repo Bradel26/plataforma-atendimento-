@@ -107,6 +107,16 @@ describe('whereDosFiltros', () => {
     expect(whereDosFiltros('STARLINK', { origem: ['PLANILHA'] }, agora).AND).toContainEqual({ id: { in: [] } });
   });
 
+  it('Starlink: origem do lead e faixa de potencial (como no follow-up do site de prospecção)', () => {
+    const w = whereDosFiltros('STARLINK', { starlink: { origemLead: ['INDICACAO', 'EVENTO'], faixaPotencial: ['MAIS_50'] } }, agora);
+    expect(w.AND).toContainEqual({ starlink: { is: { origemLead: { in: ['INDICACAO', 'EVENTO'] } } } });
+    expect(w.AND).toContainEqual({ starlink: { is: { faixaPotencial: { in: ['MAIS_50'] } } } });
+  });
+
+  it('filtro da Starlink não vaza para a TIM', () => {
+    expect(whereDosFiltros('TIM', { starlink: { faixaPotencial: ['MAIS_50'] } }, agora)).toEqual({ operacao: 'TIM', arquivadoEm: null });
+  });
+
   it('empresa (ficha): vínculo da conta ou de um contato dela', () => {
     const id = '7b0f9a52-3f7e-4a43-9a51-6c1f4f0d2c11';
     expect(whereDosFiltros('TIM', { contaId: id }, agora).AND).toContainEqual({
@@ -152,6 +162,13 @@ describe('parseFiltros', () => {
       tim: { dep: ['TIM', 'BRADEL'], vendaLiberada: true, trafegoPago: false },
       starlink: { vsm: 'VAZIO', vivensis: ['APROVADO'] },
     });
+  });
+
+  it('origem do lead e potencial da Starlink vêm achatados e saem em `starlink`', () => {
+    expect(parseFiltros({ origemLead: 'INDICACAO,VSM', faixaPotencial: 'MAIS_30' })).toEqual({
+      starlink: { origemLead: ['INDICACAO', 'VSM'], faixaPotencial: ['MAIS_30'] },
+    });
+    expect(() => parseFiltros({ faixaPotencial: '30' })).toThrow();
   });
 
   it('data sem hora: desde no início do dia e ate até o fim do dia (fuso -03:00)', () => {

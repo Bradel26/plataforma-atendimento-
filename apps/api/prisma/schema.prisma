@@ -551,18 +551,18 @@ model Conversation {
   /// Protocolo legivel do atendimento: AAMMDD-NNNNN (ver conversations/protocolo.ts).
   protocolo          String?
 
-  contato          Contact        @relation(fields: [contatoId], references: [id], onDelete: Cascade)
-  fila             Queue?         @relation(fields: [filaId], references: [id], onDelete: SetNull)
-  agente           User?          @relation("ConversaAgente", fields: [agenteId], references: [id], onDelete: SetNull)
-  atendenteInicial User?          @relation("ConversaAtendenteInicial", fields: [atendenteInicialId], references: [id], onDelete: SetNull)
-  canalConfig      ChannelConfig? @relation(fields: [canalConfigId], references: [id], onDelete: SetNull)
+  contato          Contact          @relation(fields: [contatoId], references: [id], onDelete: Cascade)
+  fila             Queue?           @relation(fields: [filaId], references: [id], onDelete: SetNull)
+  agente           User?            @relation("ConversaAgente", fields: [agenteId], references: [id], onDelete: SetNull)
+  atendenteInicial User?            @relation("ConversaAtendenteInicial", fields: [atendenteInicialId], references: [id], onDelete: SetNull)
+  canalConfig      ChannelConfig?   @relation(fields: [canalConfigId], references: [id], onDelete: SetNull)
   mensagens        Message[]
   protocolos       Ticket[]
   pesquisa         Survey?
   chamadas         Call[]
   execucaoFluxo    ExecucaoFluxo?
   resumos          ResumoConversa[]
-  organizacao      Organizacao    @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  organizacao      Organizacao      @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
 
   @@unique([organizacaoId, protocolo])
   @@index([organizacaoId, status, ultimaMensagemEm])
@@ -1924,9 +1924,9 @@ model Credenciamento {
   estagioAntesDaSaidaId String?       @map("estagio_antes_da_saida_id")
   ultimaInteracaoEm     DateTime      @default(now()) @map("ultima_interacao_em")
   /// Follow-up: proximo passo combinado, quando fazer e data do ultimo contato (dia civil, sem hora).
-  proximaAcao     String?   @map("proxima_acao")
-  proximaAcaoEm   DateTime? @map("proxima_acao_em") @db.Date
-  ultimoContatoEm DateTime? @map("ultimo_contato_em") @db.Date
+  proximaAcao           String?       @map("proxima_acao")
+  proximaAcaoEm         DateTime?     @map("proxima_acao_em") @db.Date
+  ultimoContatoEm       DateTime?     @map("ultimo_contato_em") @db.Date
 
   historico           CredenciamentoHistorico[]
   tim                 CredenciamentoTim?
@@ -2165,7 +2165,7 @@ model ChannelConfig {
   gravarChamadasWhatsapp      Boolean @default(false) @map("gravar_chamadas_whatsapp")
   transcreverChamadasWhatsapp Boolean @default(false) @map("transcrever_chamadas_whatsapp")
   /// Libera o botao manual "Enviar pesquisa" nas conversas desta linha. Nunca envia sozinha (protege a linha de banimento).
-  pesquisaHabilitada Boolean @default(false) @map("pesquisa_habilitada")
+  pesquisaHabilitada          Boolean @default(false) @map("pesquisa_habilitada")
 
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
@@ -2920,6 +2920,31 @@ enum VivensisStatus {
   REPROVADO
 }
 
+/// Origem do lead na Starlink, no vocabulario do site de prospeccao (para a importacao
+/// nao perder nada): Formulario e VSM sao fonte de aquisicao; as demais, canal de entrada.
+enum OrigemLeadStarlink {
+  INDICACAO
+  EVENTO
+  INBOUND_SITE
+  PROSPECCAO_ATIVA
+  FORMULARIO
+  VSM
+}
+
+/// Faixa de potencial: capacidade ESTIMADA de vendas por mes ("10+" a "100+").
+enum FaixaPotencialStarlink {
+  MAIS_10
+  MAIS_20
+  MAIS_30
+  MAIS_40
+  MAIS_50
+  MAIS_60
+  MAIS_70
+  MAIS_80
+  MAIS_90
+  MAIS_100
+}
+
 enum MotivoPerdaStarlink {
   NAO_RESPONDEU
   SEM_CONTATO
@@ -2983,20 +3008,22 @@ model PdvVendedor {
 /// Campos exclusivos da Starlink, 1:1 com o vinculo. Boolean? e tri-estado:
 /// NULL = nao respondido e nunca deve ser tratado como NAO.
 model CredenciamentoStarlink {
-  credenciamentoId  String               @id @map("credenciamento_id")
-  tipoCaptacao      TipoCaptacao?        @map("tipo_captacao")
-  primeiroContatoEm DateTime?            @map("primeiro_contato_em")
-  cnpjApto          Boolean?             @map("cnpj_apto")
+  credenciamentoId  String                  @id @map("credenciamento_id")
+  tipoCaptacao      TipoCaptacao?           @map("tipo_captacao")
+  origemLead        OrigemLeadStarlink?     @map("origem_lead")
+  faixaPotencial    FaixaPotencialStarlink? @map("faixa_potencial")
+  primeiroContatoEm DateTime?               @map("primeiro_contato_em")
+  cnpjApto          Boolean?                @map("cnpj_apto")
   mei               Boolean?
-  altCnae           Boolean?             @map("alt_cnae")
+  altCnae           Boolean?                @map("alt_cnae")
   vsm               Boolean?
   treinamento       Boolean?
   parceiro          Boolean?
   contrato          Boolean?
-  prontoVenda       Boolean?             @map("pronto_venda")
+  prontoVenda       Boolean?                @map("pronto_venda")
   perdido           Boolean?
-  vivensisStatus    VivensisStatus?      @map("vivensis_status")
-  motivoPerda       MotivoPerdaStarlink? @map("motivo_perda")
+  vivensisStatus    VivensisStatus?         @map("vivensis_status")
+  motivoPerda       MotivoPerdaStarlink?    @map("motivo_perda")
 
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
 

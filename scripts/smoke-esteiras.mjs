@@ -509,6 +509,66 @@ try {
     'excluir contato (200) tira uma linha do histórico',
     resumo(exclusaoFu),
   );
+
+  // --- Follow-up: datas inexistentes, contatos simultâneos, selo, Gestão, filtros Starlink ---
+  const diaInexistenteFu = await req('POST', caminhoContatosFu, { ...t, corpo: novoContatoFu({ data: '2026-02-30' }) });
+  checar(diaInexistenteFu.status === 400, 'contato em 30/02 (dia que não existe) é recusado (400)', resumo(diaInexistenteFu));
+  const reagInexistenteFu = await req('PATCH', `/esteiras/tim/vinculos/${vTim.id}`, { ...t, corpo: { proximaAcao: `${MARCA} x`, proximaAcaoEm: '2026-02-30' } });
+  checar(reagInexistenteFu.status === 400, 'reagendar para 30/02 é recusado (400)', resumo(reagInexistenteFu));
+
+  // Dois contatos ao mesmo tempo no card da Starlink (sem contato ainda): vale o mais novo.
+  const caminhoContatosSlFu = `/esteiras/starlink/vinculos/${vSl.id}/contatos`;
+  const simultaneosFu = await Promise.all([
+    req('POST', caminhoContatosSlFu, { ...t, corpo: novoContatoFu({ data: diaBrFu(-1) }) }),
+    req('POST', caminhoContatosSlFu, { ...t, corpo: novoContatoFu({ data: diaBrFu(-5) }) }),
+  ]);
+  const slDepoisFu = await req('GET', `/esteiras/starlink/vinculos/${vSl.id}`, t);
+  checar(
+    simultaneosFu.every((r) => r.status === 201) && slDepoisFu.dados.vinculo?.ultimoContatoEm === diaBrFu(-1) && slDepoisFu.dados.vinculo?.contatos?.length === 2,
+    'dois contatos ao mesmo tempo: os dois gravam e vale o mais novo',
+    `${simultaneosFu.map((r) => r.status).join(',')} ultimo ${slDepoisFu.dados.vinculo?.ultimoContatoEm}`,
+  );
+
+  // Ação vencida: o selo do menu bate com a Agenda e a Gestão lista o card.
+  const vencerFu = await req('PATCH', `/esteiras/tim/vinculos/${vTim.id}`, { ...t, corpo: { proximaAcao: `${MARCA} cobrar retorno`, proximaAcaoEm: diaBrFu(-2) } });
+  checar(vencerFu.status === 200, 'reagendar para anteontem (vira vencida)', resumo(vencerFu));
+  const [seloFu, agTimFu, agSlFu] = await Promise.all([
+    req('GET', '/esteiras/follow-up/resumo', t),
+    req('GET', '/esteiras/tim/follow-up', t),
+    req('GET', '/esteiras/starlink/follow-up', t),
+  ]);
+  const somaFu = (k) => (agTimFu.dados.contagem?.[k] ?? 0) + (agSlFu.dados.contagem?.[k] ?? 0);
+  checar(
+    seloFu.status === 200 && seloFu.dados.vencidas === somaFu('vencidas') && seloFu.dados.hoje === somaFu('paraHoje') && seloFu.dados.vencidas >= 1,
+    'selo do menu = vencidas + hoje das Agendas',
+    `${JSON.stringify(seloFu.dados)} x ${somaFu('vencidas')}/${somaFu('paraHoje')}`,
+  );
+  const gestaoFu = await req('GET', '/esteiras/follow-up/vencidas?operacao=tim&limite=100', t);
+  const naGestaoFu = (gestaoFu.dados.itens ?? []).find((i) => i.id === vTim.id);
+  checar(gestaoFu.status === 200 && naGestaoFu?.diasAtraso === 2 && naGestaoFu?.operacao === 'TIM', 'Gestão lista a ação vencida com o atraso', `${resumo(gestaoFu)} ${JSON.stringify(naGestaoFu)}`);
+  const gestaoSoTimFu = await req('GET', '/esteiras/follow-up/vencidas?operacao=starlink', tk);
+  checar(gestaoSoTimFu.status === 200 && gestaoSoTimFu.dados.itens?.length === 0, 'só-TIM: vencidas da Starlink vêm vazias', resumo(gestaoSoTimFu));
+  const gestaoRuimFu = await req('GET', '/esteiras/follow-up/vencidas?operacao=vivo', t);
+  checar(gestaoRuimFu.status === 400, 'Gestão: operação desconhecida (400)', resumo(gestaoRuimFu));
+
+  // Starlink: origem do lead e potencial gravam e filtram a Agenda.
+  const potencialFu = await req('PATCH', `/esteiras/starlink/vinculos/${vSl.id}`, { ...t, corpo: { campos: { origemLead: 'EVENTO', faixaPotencial: 'MAIS_50' } } });
+  checar(
+    potencialFu.status === 200 && potencialFu.dados.vinculo?.campos?.origemLead === 'EVENTO' && potencialFu.dados.vinculo?.campos?.faixaPotencial === 'MAIS_50',
+    'Starlink grava origem do lead e potencial',
+    resumo(potencialFu),
+  );
+  const todosFu = (r) => ['vencidas', 'paraHoje', 'proximas', 'futuras', 'parados'].flatMap((g) => idsDeFu(r, g));
+  const buscaFu = encodeURIComponent(MARCA);
+  const [comFiltroFu, outroFiltroFu] = await Promise.all([
+    req('GET', `/esteiras/starlink/follow-up?busca=${buscaFu}&faixaPotencial=MAIS_50&origemLead=EVENTO`, t),
+    req('GET', `/esteiras/starlink/follow-up?busca=${buscaFu}&faixaPotencial=MAIS_10`, t),
+  ]);
+  checar(
+    comFiltroFu.status === 200 && todosFu(comFiltroFu).includes(vSl.id) && outroFiltroFu.status === 200 && !todosFu(outroFiltroFu).includes(vSl.id),
+    'Agenda Starlink filtra por potencial e origem do lead',
+    `${resumo(comFiltroFu)} / ${resumo(outroFiltroFu)}`,
+  );
 } catch (erro) {
   falhas += 1;
   console.error('FALHOU roteiro interrompido:', erro instanceof Error ? erro.message : erro);

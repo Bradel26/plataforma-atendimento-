@@ -1713,3 +1713,16 @@ export type IndicadorFollowUp = {
   diasMedioSemContatoParados: number | null;
   responsaveis: LinhaResponsavelFollowUp[];
 };
+
+/** Ação vencida da equipe (`GET /esteiras/follow-up/vencidas`; espelha `VencidaDaEquipe` da API). */
+export type VencidaDaEquipe = {
+  id: string;
+  operacao: 'TIM' | 'STARLINK';
+  nome: string;
+  contatoId: string | null;
+  responsavel: { id: string; nome: string } | null;
+  etapa: string;
+  proximaAcao: string | null;
+  proximaAcaoEm: string | null;
+  diasAtraso: number | null;
+};

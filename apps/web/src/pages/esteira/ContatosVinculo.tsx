@@ -4,6 +4,7 @@ import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
 import type { RespostaVinculo, VinculoDetalhe } from '../../lib/esteiraTypes';
+import { avisarFollowUpMudou } from '../../lib/useFollowUpPendentes';
 import { TIPOS_CONTATO_WEB, dataBr, validarReagendamento } from './followUpEsteira';
 import { useNomes } from './useNomes';
 
@@ -70,6 +71,7 @@ export function ContatosVinculo({
       setAcao('');
       setAcaoEm('');
       aoAtualizar(r.vinculo);
+      avisarFollowUpMudou();
       mostrar('sucesso', 'Contato registrado');
     } catch (e) {
       mostrar('erro', e instanceof ApiError ? e.message : 'Falha ao registrar o contato');
@@ -93,6 +95,7 @@ export function ContatosVinculo({
     try {
       const r = await api.patch<RespostaVinculo>(`${base}/vinculos/${detalhe.id}`, v.corpo);
       aoAtualizar(r.vinculo);
+      avisarFollowUpMudou();
       setReagendando(false);
       mostrar('sucesso', 'Próxima ação reagendada');
     } catch (e) {
@@ -107,6 +110,7 @@ export function ContatosVinculo({
     try {
       const r = await api.patch<RespostaVinculo>(`${base}/vinculos/${detalhe.id}`, { proximaAcao: null, proximaAcaoEm: null });
       aoAtualizar(r.vinculo);
+      avisarFollowUpMudou();
       mostrar('sucesso', 'Próxima ação removida');
     } catch (e) {
       mostrar('erro', e instanceof ApiError ? e.message : 'Falha ao remover a próxima ação');
@@ -124,6 +128,7 @@ export function ContatosVinculo({
         try {
           const r = await api.del<RespostaVinculo>(`${base}/vinculos/${detalhe.id}/contatos/${contatoId}`);
           aoAtualizar(r.vinculo);
+      avisarFollowUpMudou();
         } catch (e) {
           mostrar('erro', e instanceof ApiError ? e.message : 'Falha ao excluir o contato');
         }
