@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TIPOS_CONTATO, classificarFollowUp, dataDoDia, diaCivil, diaDaData, diaValido, diasEntre, maiorData, maisAtrasadas, validarContato, type CartaoFollowUp } from './followup';
+import { TIPOS_CONTATO, VALORES_DA_AGENDA, classificarFollowUp, soValoresDaAgenda, dataDoDia, diaCivil, diaDaData, diaValido, diasEntre, maiorData, maisAtrasadas, validarContato, type CartaoFollowUp } from './followup';
 
 const HOJE = '2026-12-03';
 
@@ -189,5 +189,28 @@ describe('dataDoDia e diaDaData (coluna @db.Date)', () => {
   });
   it('nulo continua nulo', () => {
     expect(diaDaData(null)).toBeNull();
+  });
+});
+
+describe('soValoresDaAgenda', () => {
+  it('mantem so as colunas que o cartao da Agenda mostra, sem mexer no resto da linha', () => {
+    const linha = {
+      id: 'v1',
+      proximaAcao: 'Ligar',
+      valores: { vsm: true, treinamento: false, jaVendeu: true, dep: 'TIM', parceiro: 'Loja X', observacoes: 'texto longo', cnpj: '123' },
+    };
+    const enxuta = soValoresDaAgenda(linha);
+    expect(enxuta).toEqual({ id: 'v1', proximaAcao: 'Ligar', valores: { vsm: true, treinamento: false, jaVendeu: true, dep: 'TIM' } });
+    expect(linha.valores).toHaveProperty('observacoes');
+  });
+
+  it('nao inventa coluna que a linha nao tem', () => {
+    expect(soValoresDaAgenda({ valores: { vsm: null } }).valores).toEqual({ vsm: null });
+  });
+
+  it('cobre as colunas das etiquetas da Agenda (TIM e Starlink)', () => {
+    expect([...VALORES_DA_AGENDA].sort()).toEqual(
+      ['contrato', 'dep', 'faixaPotencial', 'instalacoesVsm', 'jaVendeu', 'origemLead', 'prontoVenda', 'tipoCaptacao', 'treinamento', 'vendaLiberada', 'vendasVsm', 'vsm'].sort(),
+    );
   });
 });

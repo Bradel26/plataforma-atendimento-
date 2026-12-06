@@ -10,6 +10,33 @@
 export const TIPOS_CONTATO = ['Ligação', 'WhatsApp', 'E-mail', 'Visita', 'Reunião', 'Outro'] as const;
 export type TipoContato = (typeof TIPOS_CONTATO)[number];
 
+/**
+ * Colunas de `valores` que o cartao da Agenda usa (etiquetas de TIM e Starlink, em
+ * `AgendaView.etiquetasDe`). A Agenda traz a carteira inteira; mandar as ~40 colunas
+ * da Lista em cada linha so pesava a resposta. Etiqueta nova na Agenda = coluna aqui.
+ */
+export const VALORES_DA_AGENDA = [
+  'tipoCaptacao',
+  'origemLead',
+  'faixaPotencial',
+  'vsm',
+  'prontoVenda',
+  'treinamento',
+  'contrato',
+  'jaVendeu',
+  'vendasVsm',
+  'instalacoesVsm',
+  'dep',
+  'vendaLiberada',
+] as const;
+
+/** A linha com so as colunas da Agenda em `valores` (o resto da linha fica igual). */
+export function soValoresDaAgenda<T extends { valores: Record<string, unknown> }>(linha: T): T {
+  const valores: Record<string, unknown> = {};
+  for (const chave of VALORES_DA_AGENDA) if (chave in linha.valores) valores[chave] = linha.valores[chave];
+  return { ...linha, valores };
+}
+
 const FUSO = 'America/Sao_Paulo';
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 

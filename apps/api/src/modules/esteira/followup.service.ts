@@ -7,12 +7,14 @@
  * As escritas (registrar/excluir contato, reagendar) ficam em `vinculos.service.ts`.
  */
 import type { Operacao, Prisma } from '@prisma/client';
+import { criarCacheComValidade } from '../../lib/cacheComValidade';
 import { prisma } from '../../lib/prisma';
+import { organizacaoAtual, usuarioAtual } from '../../lib/tenant';
 import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
 import type { VinculoLinha } from './colunas';
 import { whereDaConsulta } from './consultas.service';
 import type { FiltrosEsteira } from './filtros';
-import { classificarFollowUp, dataDoDia, diaCivil, maisAtrasadas, type GruposFollowUp, type ItemFollowUp } from './followup';
+import { classificarFollowUp, dataDoDia, diaCivil, maisAtrasadas, soValoresDaAgenda, type GruposFollowUp, type ItemFollowUp } from './followup';
 import { inclusao, montarLinha } from './vinculos.service';
 
 export type LinhaFollowUp = VinculoLinha & { encerrado: boolean };
@@ -61,6 +63,17 @@ export async function linhasDoEscopo(
 const semFiltros = (f: FiltrosEsteira) => Object.values(f).every((v) => v === undefined || (Array.isArray(v) && v.length === 0));
 
 /**
+ * As linhas do escopo que passam nos filtros da tela. Os filtros so estreitam o escopo
+ * (`whereDaConsulta` = escopo E filtros), entao basta pedir os ids ao banco e separar
+ * as linhas ja carregadas, em vez de montar a carteira inteira duas vezes.
+ */
+async function soAsDosFiltros(escopo: LinhaFollowUp[], operacao: Operacao, filtros: FiltrosEsteira, agora: Date): Promise<LinhaFollowUp[]> {
+  const ids = await prisma.credenciamento.findMany({ where: await whereDaConsulta(operacao, filtros, agora), select: { id: true } });
+  const passam = new Set(ids.map((v) => v.id));
+  return escopo.filter((l) => passam.has(l.id));
+}
+
+/**
  * Agenda do follow-up de uma operacao. As listas obedecem aos filtros da tela;
  * `baseTotal`, `encerrados` e `contagem` ignoram os filtros (so o escopo), para o
  * dashboard bater com a Agenda sem filtros.
@@ -68,8 +81,8 @@ const semFiltros = (f: FiltrosEsteira) => Object.values(f).every((v) => v === un
 export async function followUp(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaFollowUp> {
   const agora = new Date();
   const hoje = diaCivil(agora);
-  const escopo = await linhasDoEscopo(operacao, {}, agora);
-  const filtradas = semFiltros(filtros) ? escopo : await linhasDoEscopo(operacao, filtros, agora);
+  const escopo = (await linhasDoEscopo(operacao, {}, agora)).map(soValoresDaAgenda);
+  const filtradas = semFiltros(filtros) ? escopo : await soAsDosFiltros(escopo, operacao, filtros, agora);
   const doEscopo = classificarFollowUp(escopo, hoje);
   const g = classificarFollowUp(filtradas, hoje);
   return {
@@ -136,8 +149,25 @@ export async function vencidasDaEquipe(operacao: Operacao | null, limite: number
  */
 export const whereDoSelo = (hoje: string): Prisma.CredenciamentoWhereInput => ({ proximaAcaoEm: { lte: dataDoDia(hoje) } });
 
+/**
+ * O selo e pedido em toda navegacao, por todo mundo. Guarda por 1 minuto por usuario
+ * (e dia); qualquer gravacao na esteira limpa (`invalidarSeloDoFollowUp`), entao quem
+ * registra um contato ve o selo certo na hora.
+ */
+const VALIDADE_DO_SELO_MS = 60_000;
+const seloEmCache = criarCacheComValidade<{ vencidas: number; hoje: number }>(VALIDADE_DO_SELO_MS);
+
+export function invalidarSeloDoFollowUp(): void {
+  seloEmCache.limpar();
+}
+
 /** Selo do menu: vencidas + para hoje, somando as operacoes em que o usuario tem ao menos LEITURA. */
-export async function resumoDoFollowUp(): Promise<{ vencidas: number; hoje: number }> {
+export function resumoDoFollowUp(): Promise<{ vencidas: number; hoje: number }> {
+  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${diaCivil(new Date())}`;
+  return seloEmCache.obter(chave, calcularSelo);
+}
+
+async function calcularSelo(): Promise<{ vencidas: number; hoje: number }> {
   const acesso = await acessoDoUsuarioAtual();
   const agora = new Date();
   const hoje = diaCivil(agora);
