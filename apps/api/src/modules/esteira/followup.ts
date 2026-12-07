@@ -50,9 +50,13 @@ export function diaValido(iso: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
 }
 
+// Um so: criar o formatador custa ~50x mais que usar, e diaCivil roda para cada
+// card e cada passagem nos indicadores (segundos de CPU na VPS).
+const FORMATO_DO_DIA = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' });
+
 /** Dia civil (`YYYY-MM-DD`) de um instante, no fuso de Sao Paulo. */
 export function diaCivil(d: Date): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  return FORMATO_DO_DIA.format(d);
 }
 
 const utc = (iso: string) => {
