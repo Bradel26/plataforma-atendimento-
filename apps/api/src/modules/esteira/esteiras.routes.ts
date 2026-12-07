@@ -38,7 +38,8 @@ import {
   type VendedorInput,
 } from './esteiras.schemas';
 import { parseFiltros } from './filtros';
-import { followUp, invalidarSeloDoFollowUp, resumoDoFollowUp, vencidasDaEquipe } from './followup.service';
+import { followUp, resumoDoFollowUp, vencidasDaEquipe } from './followup.service';
+import { limparCachesNasGravacoes } from './cachesDaEsteira';
 import { funilDaOperacao, periodoDosFiltros } from './funil';
 import { LIMITE_IMPORTACAO_BYTES, exportar, importar } from './planilhas.service';
 import {
@@ -76,19 +77,8 @@ const somenteTim: RequestHandler = (req, _res, next) =>
 esteirasRoutes.use(requireAuth);
 esteirasRoutes.use(requireModulo('esteira'));
 
-/**
- * Toda gravacao na esteira (contato, proxima acao, campos, mover, criar, importar) pode
- * mudar o selo do menu: limpa o cache dele ao comecar e de novo ao terminar com
- * sucesso, para a busca que o front faz logo depois nao pegar o valor antigo.
- */
-esteirasRoutes.use((req, res, next) => {
-  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
-  invalidarSeloDoFollowUp();
-  res.on('finish', () => {
-    if (res.statusCode < 400) invalidarSeloDoFollowUp();
-  });
-  next();
-});
+/** Toda gravacao na esteira (contato, proxima acao, campos, mover, criar, importar) muda o selo e o Dashboard. */
+esteirasRoutes.use(limparCachesNasGravacoes);
 
 /** Filtros da tela, na mesma query string da paginação (`ZodError` → 400). */
 const filtrosDa = (req: Request) => parseFiltros(req.query as Record<string, unknown>);

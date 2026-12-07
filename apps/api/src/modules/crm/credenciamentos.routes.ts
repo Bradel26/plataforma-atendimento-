@@ -12,6 +12,7 @@ import {
 } from './credenciamentos.service';
 import { acompanhamentos, desempenhoOperacional, gestaoOperacao, painelOperacoes } from './credenciamentos.indicadores';
 import { followUpDoPainel } from '../esteira/followup.indicadores';
+import { limparCachesNasGravacoes } from '../esteira/cachesDaEsteira';
 import { z } from 'zod';
 
 /**
@@ -25,6 +26,8 @@ export const credenciamentosRoutes = Router();
 credenciamentosRoutes.use(requireAuth);
 /** Processo operacional de credenciamento: o acesso segue a permissao do modulo `esteira`. */
 credenciamentosRoutes.use(requireModulo('esteira'));
+// Atribuicao em lote troca responsaveis: o selo e o Dashboard em cache ficariam velhos.
+credenciamentosRoutes.use(limparCachesNasGravacoes);
 
 /** Periodo padrao: ultimos 30 dias. */
 function periodoDe(q: { desde?: Date; ate?: Date }) {

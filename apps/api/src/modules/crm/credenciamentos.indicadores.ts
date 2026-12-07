@@ -2,7 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { resumirPrecisamDeContato } from './precisamDeContato';
 import { prisma } from '../../lib/prisma';
 import { filtroDe, politicaConversas, politicaCredenciamentos, politicaProtocolos } from '../../lib/politicas';
-import { organizacaoAtual } from '../../lib/tenant';
+import { organizacaoAtual, usuarioAtual } from '../../lib/tenant';
+import { cacheDaEsteira } from '../esteira/cachesDaEsteira';
 import { filtroOperacoesPermitidas } from '../esteira/acesso';
 import { funisPermitidos } from './credenciamentos.service';
 import { DIA_MS, REGIAO_DA_UF, diasDesde, media, semaforo } from './esteira';
@@ -45,6 +46,19 @@ export type Periodo = { desde: Date; ate: Date };
  * pendente nem como ativo.
  */
 export async function painelOperacoes(periodo: Periodo) {
+  const { funis, registros, passagens } = await dadosDoPainelEmCache();
+  const agora = new Date();
+  return montarPainel(periodo, agora, funis, registros, passagens);
+}
+
+/**
+ * O que o painel le do banco nao depende do periodo (o periodo so filtra na memoria):
+ * guarda 1 minuto por usuario; gravacoes na esteira limpam (`cachesDaEsteira.ts`).
+ */
+const dadosDoPainel = cacheDaEsteira<Awaited<ReturnType<typeof lerDadosDoPainel>>>();
+const dadosDoPainelEmCache = () => dadosDoPainel.obter(`${organizacaoAtual()}:${usuarioAtual().id}`, lerDadosDoPainel);
+
+async function lerDadosDoPainel() {
   const base = await filtrosBase();
   const [funis, registros, passagens] = await Promise.all([
     funisPermitidos(),
@@ -73,8 +87,18 @@ export async function painelOperacoes(periodo: Periodo) {
       orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }],
     }),
   ]);
-  const agora = new Date();
+  return { funis, registros, passagens };
+}
 
+type DadosDoPainel = Awaited<ReturnType<typeof lerDadosDoPainel>>;
+
+function montarPainel(
+  periodo: Periodo,
+  agora: Date,
+  funis: DadosDoPainel['funis'],
+  registros: DadosDoPainel['registros'],
+  passagens: DadosDoPainel['passagens'],
+) {
   return funis.map((funil) => {
     const operacao = funil.operacao!;
     const daOperacao = registros.filter((r) => r.operacao === operacao);

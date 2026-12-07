@@ -7,7 +7,7 @@
  * As escritas (registrar/excluir contato, reagendar) ficam em `vinculos.service.ts`.
  */
 import type { Operacao, Prisma } from '@prisma/client';
-import { criarCacheComValidade } from '../../lib/cacheComValidade';
+import { cacheDaEsteira } from './cachesDaEsteira';
 import { prisma } from '../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../lib/tenant';
 import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
@@ -222,14 +222,20 @@ export const whereDoSelo = (hoje: string): Prisma.CredenciamentoWhereInput => ({
 
 /**
  * O selo e pedido em toda navegacao, por todo mundo. Guarda por 1 minuto por usuario
- * (e dia); qualquer gravacao na esteira limpa (`invalidarSeloDoFollowUp`), entao quem
+ * (e dia); qualquer gravacao na esteira limpa (`cachesDaEsteira.ts`), entao quem
  * registra um contato ve o selo certo na hora.
  */
-const VALIDADE_DO_SELO_MS = 60_000;
-const seloEmCache = criarCacheComValidade<{ vencidas: number; hoje: number }>(VALIDADE_DO_SELO_MS);
+const seloEmCache = cacheDaEsteira<{ vencidas: number; hoje: number }>();
 
-export function invalidarSeloDoFollowUp(): void {
-  seloEmCache.limpar();
+/**
+ * Os cards do escopo para o Dashboard e a Gestao (mesmo calculo, sem o periodo): 1 minuto
+ * por usuario e dia. O periodo so entra nos contatos, que seguem sempre frescos.
+ */
+const cartoesEmCache = cacheDaEsteira<CartaoDoEscopo[]>();
+
+export function cartoesDoEscopoEmCache(operacao: Operacao, agora: Date): Promise<CartaoDoEscopo[]> {
+  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${operacao}:${diaCivil(agora)}`;
+  return cartoesEmCache.obter(chave, () => cartoesDoEscopo(operacao, agora));
 }
 
 /** Selo do menu: vencidas + para hoje, somando as operacoes em que o usuario tem ao menos LEITURA. */
