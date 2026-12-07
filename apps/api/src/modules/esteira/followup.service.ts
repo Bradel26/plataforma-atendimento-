@@ -14,7 +14,18 @@ import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
 import type { VinculoLinha } from './colunas';
 import { whereDaConsulta } from './consultas.service';
 import type { FiltrosEsteira } from './filtros';
-import { classificarFollowUp, dataDoDia, diaCivil, maisAtrasadas, soValoresDaAgenda, type GruposFollowUp, type ItemFollowUp } from './followup';
+import { chaveDoVinculo, encerradoDoVinculo, selecaoDaEtapa } from './etapaDoVinculo';
+import {
+  classificarFollowUp,
+  dataDoDia,
+  diaCivil,
+  diaDaData,
+  maisAtrasadas,
+  soValoresDaAgenda,
+  type CartaoFollowUp,
+  type GruposFollowUp,
+  type ItemFollowUp,
+} from './followup';
 import { inclusao, montarLinha } from './vinculos.service';
 
 export type LinhaFollowUp = VinculoLinha & { encerrado: boolean };
@@ -58,6 +69,34 @@ export async function linhasDoEscopo(
     const linha = montarLinha(v, agora);
     return { ...linha, encerrado: linha.etapa.tipo === 'SAIDA' };
   });
+}
+
+/** O que os contadores (selo, Dashboard) usam de cada card: datas, encerrado e responsavel. */
+export type CartaoDoEscopo = CartaoFollowUp & { id: string; responsavel: { id: string; nome: string } | null };
+
+const selecaoDoCartao = {
+  id: true,
+  proximaAcaoEm: true,
+  ultimoContatoEm: true,
+  responsavel: { select: { id: true, nome: true } },
+  ...selecaoDaEtapa,
+} satisfies Prisma.CredenciamentoSelect;
+
+/**
+ * Mesmo escopo e mesma classificacao de `linhasDoEscopo`, sem montar o card: so as
+ * colunas que os contadores leem. Montar ~1.000 cards completos (funil, colunas,
+ * etiquetas) custava segundos de CPU a cada abertura do Dashboard.
+ */
+export async function cartoesDoEscopo(operacao: Operacao, agora: Date, extra?: Prisma.CredenciamentoWhereInput): Promise<CartaoDoEscopo[]> {
+  const escopo = await whereDaConsulta(operacao, {}, agora);
+  const vinculos = await prisma.credenciamento.findMany({ where: extra ? { AND: [escopo, extra] } : escopo, select: selecaoDoCartao });
+  return vinculos.map((v) => ({
+    id: v.id,
+    proximaAcaoEm: diaDaData(v.proximaAcaoEm),
+    ultimoContatoEm: diaDaData(v.ultimoContatoEm),
+    encerrado: encerradoDoVinculo(v),
+    responsavel: v.responsavel,
+  }));
 }
 
 const semFiltros = (f: FiltrosEsteira) => Object.values(f).every((v) => v === undefined || (Array.isArray(v) && v.length === 0));
@@ -125,15 +164,47 @@ export async function vencidasDaEquipe(operacao: Operacao | null, limite: number
   for (const op of ['TIM', 'STARLINK'] as const) {
     if (operacao && op !== operacao) continue;
     if (resolverAcesso(acesso, op, 'LEITURA') !== 'OK') continue;
-    const linhas = await linhasDoEscopo(op, {}, agora, { proximaAcaoEm: { lt: dataDoDia(hoje) } });
+    const escopo = await whereDaConsulta(op, {}, agora);
+    const vinculos = await prisma.credenciamento.findMany({
+      where: { AND: [escopo, { proximaAcaoEm: { lt: dataDoDia(hoje) } }] },
+      select: {
+        ...selecaoDoCartao,
+        funilId: true,
+        contatoId: true,
+        proximaAcao: true,
+        estagio: { select: { chave: true, tipoEtapa: true, nome: true } },
+        contato: { select: { nome: true } },
+        conta: { select: { nome: true } },
+      },
+    });
+    // Nome da etapa como no card: o do estagio do funil com a chave atual (na Starlink, derivada dos campos).
+    const estagios = await prisma.funnelStage.findMany({
+      where: { funilId: { in: [...new Set(vinculos.map((v) => v.funilId))] }, chave: { not: null } },
+      select: { funilId: true, chave: true, nome: true },
+    });
+    const nomeDaEtapa = new Map(estagios.map((e) => [`${e.funilId}:${e.chave}`, e.nome]));
+    const cartoes = vinculos.map((v) => {
+      const chave = chaveDoVinculo(v);
+      return {
+        id: v.id,
+        nome: v.conta?.nome ?? v.contato.nome,
+        contatoId: v.contatoId,
+        responsavel: v.responsavel,
+        etapa: (chave && nomeDaEtapa.get(`${v.funilId}:${chave}`)) || v.estagio.nome,
+        proximaAcao: v.proximaAcao,
+        proximaAcaoEm: diaDaData(v.proximaAcaoEm),
+        ultimoContatoEm: diaDaData(v.ultimoContatoEm),
+        encerrado: encerradoDoVinculo(v),
+      };
+    });
     listas.push(
-      classificarFollowUp(linhas, hoje).vencidas.map((l) => ({
+      classificarFollowUp(cartoes, hoje).vencidas.map((l) => ({
         id: l.id,
         operacao: op,
-        nome: l.parceiro.nome,
-        contatoId: l.parceiro.contatoId ?? null,
-        responsavel: l.responsavel ? { id: l.responsavel.id, nome: l.responsavel.nome } : null,
-        etapa: l.etapa.nome,
+        nome: l.nome,
+        contatoId: l.contatoId ?? null,
+        responsavel: l.responsavel,
+        etapa: l.etapa,
         proximaAcao: l.proximaAcao,
         proximaAcaoEm: l.proximaAcaoEm,
         diasAtraso: l.diasAtraso,
@@ -175,7 +246,7 @@ async function calcularSelo(): Promise<{ vencidas: number; hoje: number }> {
   let paraHoje = 0;
   for (const operacao of ['TIM', 'STARLINK'] as const) {
     if (resolverAcesso(acesso, operacao, 'LEITURA') !== 'OK') continue;
-    const g = classificarFollowUp(await linhasDoEscopo(operacao, {}, agora, whereDoSelo(hoje)), hoje);
+    const g = classificarFollowUp(await cartoesDoEscopo(operacao, agora, whereDoSelo(hoje)), hoje);
     vencidas += g.vencidas.length;
     paraHoje += g.paraHoje.length;
   }

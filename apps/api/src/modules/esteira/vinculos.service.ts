@@ -31,6 +31,7 @@ import { estagioIniciaCiclo } from '../crm/cicloParceiro';
 import { dataDoDia, diaCivil, diaDaData, maiorData, validarContato } from './followup';
 import { iniciarCiclos } from '../crm/cicloParceiro.service';
 import { diasDesde } from '../crm/esteira';
+import { camposStarlinkDe, chaveDoVinculo } from './etapaDoVinculo';
 import { acessoDoUsuarioAtual } from './acesso';
 import { valoresDaLinha, type VinculoLinha } from './colunas';
 import {
@@ -175,21 +176,11 @@ const camposTim = (v: VinculoDb): CamposTim => {
   const { credenciamentoId: _id, ...campos } = v.tim;
   return campos;
 };
-const camposStarlink = (v: VinculoDb): CamposStarlink => {
-  if (!v.starlink) return CAMPOS_STARLINK_VAZIO;
-  const { credenciamentoId: _id, ...campos } = v.starlink;
-  return campos;
-};
+const camposStarlink = (v: VinculoDb): CamposStarlink => camposStarlinkDe(v.starlink);
 const camposDoVinculo = (v: VinculoDb): CamposTim | CamposStarlink => (v.operacao === 'TIM' ? camposTim(v) : camposStarlink(v));
 
-/**
- * Chave da etapa atual. Starlink: derivada dos campos (o `estagioId` é cache).
- * TIM: a do estágio gravado; nula se o estágio não tem chave (funil não sincronizado).
- */
-function chaveAtual(v: VinculoDb): ChaveEtapa | null {
-  if (v.operacao === 'STARLINK') return derivarEtapaStarlink(camposStarlink(v));
-  return chaveConhecida(v.estagio.chave) ? (v.estagio.chave as ChaveEtapa) : null;
-}
+/** Chave da etapa atual: a mesma regra dos indicadores (`etapaDoVinculo.ts`). */
+const chaveAtual = (v: VinculoDb): ChaveEtapa | null => chaveDoVinculo(v);
 
 const estagioDaChave = (v: VinculoDb, chave: ChaveEtapa) => v.funil.estagios.find((e) => e.chave === chave) ?? null;
 

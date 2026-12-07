@@ -10,21 +10,27 @@ const TOKEN = () => process.env.WEBJS_LOCAL_TOKEN?.trim() || process.env.WPP_CON
 // Web e pode demorar mais do que os endpoints locais de status/QR. Evita
 // abortar um envio ainda em processamento apos apenas 20 segundos.
 const TEMPO_LIMITE = 60_000;
+// Foto de perfil e enfeite: com a linha travada, esperar 60 s por ela prendia
+// a lista de conversas e o Chrome do conector. Sem foto em 8 s, fica sem.
+const TEMPO_LIMITE_DA_FOTO = 8_000;
 
-async function request(caminho: string, init: RequestInit = {}) {
+async function request(caminho: string, init: RequestInit = {}, tempoLimite = TEMPO_LIMITE) {
   const token = TOKEN();
   if (!token) throw new AppError(503, 'WEBJS_LOCAL_SEM_TOKEN', 'Configure WEBJS_LOCAL_TOKEN para o conector local.');
   let resposta: Response;
+  const controle = new AbortController();
+  const relogio = setTimeout(() => controle.abort(new Error(`sem resposta em ${tempoLimite / 1000} s`)), tempoLimite);
   try {
     resposta = await fetch(`${BASE()}${caminho}`, {
       ...init,
       headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) },
-      signal: AbortSignal.timeout(TEMPO_LIMITE),
+      signal: controle.signal,
     });
   } catch (erro) {
+    clearTimeout(relogio);
     throw new AppError(502, 'WEBJS_LOCAL_INDISPONIVEL', `O conector local não respondeu: ${erro instanceof Error ? erro.message : 'falha de rede'}`);
   }
-  const dados = await resposta.json().catch(() => ({})) as Record<string, unknown>;
+  const dados = await resposta.json().catch(() => ({})).finally(() => clearTimeout(relogio)) as Record<string, unknown>;
   if (!resposta.ok) throw new AppError(502, 'WEBJS_LOCAL_RECUSOU', String(dados.error ?? dados.erro ?? `Resposta ${resposta.status} do conector local`));
   return dados;
 }
@@ -77,7 +83,7 @@ export class WebJsLocalProvider implements WhatsAppProvider {
     if (!destino || (!destino.toLowerCase().endsWith('@lid') && !/^\+?[\d\s().-]{10,20}$/.test(destino))) return null;
     try {
       const consulta = new URLSearchParams({ numero: destino, session: sessao(config) });
-      const d = await request(`/avatar?${consulta}`);
+      const d = await request(`/avatar?${consulta}`, {}, TEMPO_LIMITE_DA_FOTO);
       return typeof d.url === 'string' ? baixarFotoDePerfil(d.url) : null;
     } catch {
       return null;

@@ -97,7 +97,8 @@ export async function buscarFotoDaConversa(id: string): Promise<FotoPerfil | nul
 
   const entrada = { expiraEm: agora + 15_000, busca: Promise.resolve(null) as Promise<FotoPerfil | null> };
   entrada.busca = provider.fetchAvatar(config, destino).catch(() => null).then((foto) => {
-    entrada.expiraEm = Date.now() + (foto ? 6 * 60 * 60_000 : 30_000);
+    // Sem foto (ou conector sem resposta): 10 min antes de tentar de novo.
+    entrada.expiraEm = Date.now() + (foto ? 6 * 60 * 60_000 : 10 * 60_000);
     return foto;
   });
   cacheFotosPerfil.set(chave, entrada);

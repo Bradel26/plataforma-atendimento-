@@ -13,7 +13,7 @@ import { arred1 } from '../crm/indicadoresEsteira';
 import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
 import { whereDaConsulta } from './consultas.service';
 import { classificarFollowUp, dataDoDia, diaCivil, type CartaoFollowUp } from './followup';
-import { linhasDoEscopo } from './followup.service';
+import { cartoesDoEscopo } from './followup.service';
 
 export type CartaoDoIndicador = CartaoFollowUp & { responsavelId: string | null; responsavelNome: string | null };
 export type ContatoDoIndicador = { tipo: string; autorId: string | null; autorNome: string | null };
@@ -128,7 +128,7 @@ export async function followUpDoPainel(periodo: { desde: Date; ate: Date }): Pro
   for (const operacao of ['TIM', 'STARLINK'] as const) {
     if (resolverAcesso(acesso, operacao, 'LEITURA') !== 'OK') continue;
     const [linhas, contatos] = await Promise.all([
-      linhasDoEscopo(operacao, {}, agora),
+      cartoesDoEscopo(operacao, agora),
       (async () =>
         prisma.credenciamentoContato.findMany({
           where: filtroDosContatosDoPainel({ de, ate }, await whereDaConsulta(operacao, {}, agora), organizacaoAtual()),
