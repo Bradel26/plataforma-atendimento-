@@ -42,6 +42,8 @@ jobs:
 
   imagem:
     needs: verificar
+    # So branch de release publica: o Coolify implanta o SHA exato do commit dela.
+    if: startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,9 +68,7 @@ jobs:
           push: true
           # Tag = SHA completo do commit: e o SOURCE_COMMIT que o Coolify passa
           # ao Dockerfile.producao, entao cada deploy pega exatamente o seu commit.
-          tags: |
-            ${{ env.IMAGEM }}:${{ github.sha }}
-            ${{ env.IMAGEM }}:producao
+          tags: ${{ env.IMAGEM }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
