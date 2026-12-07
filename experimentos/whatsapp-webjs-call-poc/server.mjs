@@ -1067,8 +1067,12 @@ app.get('/api/platform/avatar', async (req, res) => {
     if (typeof url !== 'string' || !url) return res.sendStatus(404);
     res.setHeader('Cache-Control', 'private, max-age=3600');
     return res.json({ url });
-  } catch {
-    return res.sendStatus(404);
+  } catch (error) {
+    // 404 fica so para "sem foto"; erro do WhatsApp Web e outra coisa e precisa
+    // aparecer no log (antes virava 404 calado e nao dava para saber a causa).
+    const final = informado.replace(/\D/g, '').slice(-4);
+    console.warn(`[avatar] sessao=${sessao.nome} contato=...${final}: ${error?.message || error}`);
+    return res.status(502).json({ error: 'Falha ao buscar a foto no WhatsApp Web.' });
   }
 });
 app.get('/api/platform/qr', async (req, res) => {
