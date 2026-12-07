@@ -19,7 +19,7 @@ import { obterConfig, obterConfigPorId } from '../channels/channels.service';
 import { decidirDestino, filaPadraoDoCanal } from '../channels/inbound.service';
 import { impedimentoDeEnvio, modoEfetivo, numeroNormalizado } from '../channels/whatsapp.modo';
 import { getWhatsAppProvider } from '../channels/whatsapp-provider.factory';
-import type { FotoPerfil } from '../channels/avatar';
+import { buscarFotoComValidade, type FotoPerfil } from '../channels/avatar';
 import { promoverPrevia } from '../channels/chat-previews.service';
 import { entregarParaIa } from '../bots/ia.service';
 import { TIPO_CONVITE_PESQUISA, criarPesquisa, entregarPesquisa } from '../surveys/surveys.service';
@@ -96,10 +96,8 @@ export async function buscarFotoDaConversa(id: string): Promise<FotoPerfil | nul
   if (existente) cacheFotosPerfil.delete(chave);
 
   const entrada = { expiraEm: agora + 15_000, busca: Promise.resolve(null) as Promise<FotoPerfil | null> };
-  entrada.busca = provider.fetchAvatar(config, destino).catch(() => null).then((foto) => {
-    // Sem foto (ou conector sem resposta): 10 min antes de tentar de novo.
-    entrada.expiraEm = Date.now() + (foto ? 6 * 60 * 60_000 : 10 * 60_000);
-    return foto;
+  entrada.busca = buscarFotoComValidade(provider.fetchAvatar(config, destino), (expiraEm) => {
+    entrada.expiraEm = expiraEm;
   });
   cacheFotosPerfil.set(chave, entrada);
   if (cacheFotosPerfil.size > 1000) {

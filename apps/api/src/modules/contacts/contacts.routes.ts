@@ -23,7 +23,7 @@ import { MAXIMO_POR_REGISTRO, TAMANHO_MAXIMO, normalizarTags } from '../../lib/t
 import { ufDoTelefone } from '../../lib/ddd';
 import { obterConfig, obterConfigPorId } from '../channels/channels.service';
 import { getWhatsAppProvider } from '../channels/whatsapp-provider.factory';
-import type { FotoPerfil } from '../channels/avatar';
+import { buscarFotoComValidade, type FotoPerfil } from '../channels/avatar';
 import { SEGMENTOS_PARCEIRO, identificarSegmentoParceiro } from '../crm/segmentoParceiro';
 import { numeroNormalizado } from '../channels/whatsapp.modo';
 
@@ -317,10 +317,9 @@ contactsRoutes.get(
     let entrada = cacheFotosContato.get(chave);
     if (!entrada || entrada.expiraEm <= agora) {
       entrada = { expiraEm: agora + 15_000, busca: Promise.resolve(null) };
-      entrada.busca = provider.fetchAvatar(config, destino).catch(() => null).then((foto) => {
-        // Sem foto (ou conector sem resposta): 10 min antes de tentar de novo.
-        entrada!.expiraEm = Date.now() + (foto ? 6 * 60 * 60_000 : 10 * 60_000);
-        return foto;
+      const nova = entrada;
+      nova.busca = buscarFotoComValidade(provider.fetchAvatar(config, destino), (expiraEm) => {
+        nova.expiraEm = expiraEm;
       });
       cacheFotosContato.set(chave, entrada);
       if (cacheFotosContato.size > 1000) {

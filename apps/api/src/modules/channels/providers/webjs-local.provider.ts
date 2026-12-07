@@ -31,7 +31,7 @@ async function request(caminho: string, init: RequestInit = {}, tempoLimite = TE
     throw new AppError(502, 'WEBJS_LOCAL_INDISPONIVEL', `O conector local não respondeu: ${erro instanceof Error ? erro.message : 'falha de rede'}`);
   }
   const dados = await resposta.json().catch(() => ({})).finally(() => clearTimeout(relogio)) as Record<string, unknown>;
-  if (!resposta.ok) throw new AppError(502, 'WEBJS_LOCAL_RECUSOU', String(dados.error ?? dados.erro ?? `Resposta ${resposta.status} do conector local`));
+  if (!resposta.ok) throw new AppError(502, 'WEBJS_LOCAL_RECUSOU', String(dados.error ?? dados.erro ?? `Resposta ${resposta.status} do conector local`), { statusDoConector: resposta.status });
   return dados;
 }
 
@@ -85,8 +85,12 @@ export class WebJsLocalProvider implements WhatsAppProvider {
       const consulta = new URLSearchParams({ numero: destino, session: sessao(config) });
       const d = await request(`/avatar?${consulta}`, {}, TEMPO_LIMITE_DA_FOTO);
       return typeof d.url === 'string' ? baixarFotoDePerfil(d.url) : null;
-    } catch {
-      return null;
+    } catch (erro) {
+      // 404 = o WhatsApp respondeu que o contato nao tem foto (ou nao tem WhatsApp).
+      // Qualquer outro caso (sem resposta a tempo, linha desconectada, erro no
+      // conector) e falha passageira: sobe para quem chamou tentar de novo logo.
+      if (erro instanceof AppError && (erro.details as { statusDoConector?: number } | undefined)?.statusDoConector === 404) return null;
+      throw erro;
     }
   }
 
