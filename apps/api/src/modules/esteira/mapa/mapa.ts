@@ -1,0 +1,81 @@
+/**
+ * Mapa da esteira Starlink: agrupa os parceiros por `UF|microrregião` (PA, TO,
+ * MA e GO — a geometria vem do site de prospecção) e posiciona uma bolinha por
+ * parceiro em volta do centroide da microrregião, no SVG da visão geral.
+ * Função pura: a consulta e a carteira ficam em `mapa.service.ts`.
+ */
+import geo from './geo-indice.json';
+
+export type PontoMapa = { id: string; nome: string; uf: string | null; cidade: string | null; etapa: string };
+
+export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
+export type MarcadorMapa = {
+  id: string;
+  nome: string;
+  uf: string;
+  cidade: string;
+  microrregiao: string;
+  etapa: string;
+  x: number;
+  y: number;
+};
+export type RespostaMapa = {
+  regioes: Record<string, RegiaoMapa>;
+  marcadores: MarcadorMapa[];
+  /** Parceiros sem cidade/UF ou com cidade que não está nos 4 estados do mapa. */
+  semLocalizacao: number;
+  max: number;
+};
+
+const MUNICIPIOS = geo.municipios as Record<string, { municipio: string; regiao: string }>;
+const CENTROIDES = geo.centroides as Record<string, [number, number]>;
+const ANGULO_DOURADO = 2.399963;
+
+export function normalizarMunicipio(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/** Espiral em volta do centroide: o k-ésimo parceiro da microrregião (igual ao site original). */
+function espalhar(k: number): [number, number] {
+  if (k === 0) return [0, 0];
+  const r = 7 * Math.sqrt(k);
+  return [r * Math.cos(k * ANGULO_DOURADO), r * Math.sin(k * ANGULO_DOURADO)];
+}
+const r1 = (x: number) => Math.round(x * 10) / 10;
+
+export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
+  const regioes: Record<string, RegiaoMapa> = {};
+  const marcadores: MarcadorMapa[] = [];
+  let semLocalizacao = 0;
+  for (const p of pontos) {
+    const uf = p.uf?.trim().toUpperCase();
+    const achado = uf && p.cidade ? MUNICIPIOS[`${uf}|${normalizarMunicipio(p.cidade)}`] : undefined;
+    const centro = achado && CENTROIDES[`${uf}|${achado.regiao}`];
+    if (!uf || !achado || !centro) {
+      semLocalizacao += 1;
+      continue;
+    }
+    const chave = `${uf}|${achado.regiao}`;
+    const r = (regioes[chave] ??= { uf, microrregiao: achado.regiao, total: 0, prontos: 0 });
+    const [dx, dy] = espalhar(r.total);
+    r.total += 1;
+    if (p.etapa === 'SL_PRONTO_VENDA') r.prontos += 1;
+    marcadores.push({
+      id: p.id,
+      nome: p.nome,
+      uf,
+      cidade: achado.municipio,
+      microrregiao: achado.regiao,
+      etapa: p.etapa,
+      x: r1(centro[0] + dx),
+      y: r1(centro[1] + dy),
+    });
+  }
+  const max = Object.values(regioes).reduce((m, r) => Math.max(m, r.total), 0);
+  return { regioes, marcadores, semLocalizacao, max };
+}

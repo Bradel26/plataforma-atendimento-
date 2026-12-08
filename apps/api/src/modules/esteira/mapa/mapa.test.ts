@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { agregarMapa, normalizarMunicipio, type PontoMapa } from './mapa';
+
+const ponto = (p: Partial<PontoMapa>): PontoMapa => ({ id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', etapa: 'SL_AGUARDANDO', ...p });
+
+describe('normalizarMunicipio', () => {
+  it('tira acento, caixa e espaços sobrando', () => {
+    expect(normalizarMunicipio(' Marabá ')).toBe('maraba');
+    expect(normalizarMunicipio('SÃO  FÉLIX do Xingu')).toBe('sao felix do xingu');
+  });
+});
+
+describe('agregarMapa', () => {
+  it('soma por UF|microrregião, conta os prontos e espalha as bolinhas', () => {
+    const r = agregarMapa([
+      ponto({ id: 'a', etapa: 'SL_PRONTO_VENDA' }),
+      ponto({ id: 'b', uf: 'pa', cidade: 'MARABA', etapa: 'SL_AGUARDANDO' }),
+    ]);
+    expect(r.regioes['PA|Marabá']).toEqual({ uf: 'PA', microrregiao: 'Marabá', total: 2, prontos: 1 });
+    expect(r.max).toBe(2);
+    expect(r.semLocalizacao).toBe(0);
+    expect(r.marcadores).toHaveLength(2);
+    const [m1, m2] = r.marcadores;
+    expect([m1!.x, m1!.y]).not.toEqual([m2!.x, m2!.y]);
+    expect(m1).toMatchObject({ id: 'a', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_PRONTO_VENDA' });
+  });
+
+  it('usa a UF do parceiro para achar o município', () => {
+    const r = agregarMapa([ponto({ uf: 'GO', cidade: 'Palmeiras de Goiás' }), ponto({ uf: 'TO', cidade: 'Palmeiras de Goiás' })]);
+    expect(Object.keys(r.regioes)).toHaveLength(1);
+    expect(Object.keys(r.regioes)[0]!.startsWith('GO|')).toBe(true);
+    expect(r.semLocalizacao).toBe(1);
+  });
+
+  it('sem cidade, fora dos 4 estados ou cidade desconhecida conta como sem localização', () => {
+    const r = agregarMapa([ponto({ cidade: null }), ponto({ uf: 'SP', cidade: 'Campinas' }), ponto({ cidade: 'Atlantida' }), ponto({ uf: null })]);
+    expect(r.semLocalizacao).toBe(4);
+    expect(r.marcadores).toEqual([]);
+  });
+
+  it('vazio', () => {
+    expect(agregarMapa([])).toEqual({ regioes: {}, marcadores: [], semLocalizacao: 0, max: 0 });
+  });
+});
