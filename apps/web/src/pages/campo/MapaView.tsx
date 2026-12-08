@@ -688,10 +688,10 @@ function Desenho({
                 key={m.id}
                 cx={m.x}
                 cy={m.y}
-                r={3.6 * px}
+                r={2.9 * px}
                 fill={corDaEtapa(m.etapa)}
                 stroke={escuro ? '#0e141c' : '#fff'}
-                strokeWidth={1}
+                strokeWidth={0.8}
                 vectorEffect="non-scaling-stroke"
                 className="cursor-pointer hover:[stroke:#0a2540] hover:[stroke-width:2.4]"
                 onMouseMove={(e) =>
