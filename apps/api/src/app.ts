@@ -42,6 +42,7 @@ import { consumoIaRoutes } from './modules/ia/consumo.routes';
 import { funnelsRoutes, opportunitiesRoutes } from './modules/crm/opportunities.routes';
 import { credenciamentosRoutes } from './modules/crm/credenciamentos.routes';
 import { esteirasRoutes } from './modules/esteira/esteiras.routes';
+import { campoRoutes } from './modules/campo/campo.routes';
 import { preferenciasRoutes } from './modules/esteira/preferencias.routes';
 import { cicloParceiroRoutes } from './modules/crm/cicloParceiro.routes';
 import { produtosInstaladosRoutes } from './modules/crm/produtos-instalados.routes';
@@ -178,6 +179,8 @@ export function createApp() {
   app.use('/api/oportunidades', opportunitiesRoutes);
   app.use('/api/credenciamentos', credenciamentosRoutes);
   app.use('/api/esteiras', esteirasRoutes);
+  // Campo Starlink: mapa (rota e prospecção depois), modulo proprio.
+  app.use('/api/campo', campoRoutes);
   app.use('/api/preferencias', preferenciasRoutes);
   // Ciclo de vida do parceiro apos o credenciamento.
   app.use('/api/ciclo-parceiro', cicloParceiroRoutes);

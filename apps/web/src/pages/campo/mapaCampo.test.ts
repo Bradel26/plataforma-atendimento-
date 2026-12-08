@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centroideDoPath, cidadesDaMicrorregiao, corDaEtapa, nivelDeCalor } from './mapaEsteira';
+import { centroideDoPath, cidadesDaMicrorregiao, corDaEtapa, etapasDosGrupos, nivelDeCalor } from './mapaCampo';
 
 describe('nivelDeCalor', () => {
   it('zero é sem cor; escala até 6', () => {
@@ -30,5 +30,15 @@ describe('cidadesDaMicrorregiao', () => {
 describe('centroideDoPath', () => {
   it('centro de um quadrado', () => {
     expect(centroideDoPath('M0 0L10 0L10 10L0 10Z')).toEqual([5, 5]);
+  });
+});
+
+describe('etapasDosGrupos', () => {
+  it('junta as etapas dos grupos marcados; nenhum grupo = nenhuma etapa (sem filtro)', () => {
+    expect(etapasDosGrupos(['pronto', 'pendencia'])).toEqual(['SL_PRONTO_VENDA', 'SL_MEI', 'SL_ALT_CNAE']);
+    expect(etapasDosGrupos([])).toEqual([]);
+  });
+  it('pendência e aguardando têm cores diferentes', () => {
+    expect(corDaEtapa('SL_MEI')).not.toBe(corDaEtapa('SL_AGUARDANDO'));
   });
 });

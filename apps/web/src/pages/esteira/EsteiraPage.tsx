@@ -22,7 +22,6 @@ import {
   parametroDaOperacao,
   queryDosFiltros,
   urlDoEstado,
-  visoesDaOperacao,
   type FavoritoEsteira,
   type PropsDaVisao,
   type Visao,
@@ -31,7 +30,6 @@ import { diaDeHoje } from './funilEsteira';
 import { FunilView } from './FunilView';
 import { ImportarPlanilha } from './ImportarPlanilha';
 import { KanbanView } from './KanbanView';
-import { MapaView } from './MapaView';
 import { chavesParaExportar } from './listaEsteira';
 import { ListaView } from './ListaView';
 import { NovoParceiro } from './NovoParceiro';
@@ -42,15 +40,8 @@ const OPCOES_VISAO: ReadonlyArray<{ valor: Visao; rotulo: string }> = [
   { valor: 'kanban', rotulo: 'Kanban' },
   { valor: 'funil', rotulo: 'Funil' },
   { valor: 'lista', rotulo: 'Lista' },
-  { valor: 'mapa', rotulo: 'Mapa' },
 ];
-const VISOES: Record<Visao, (p: PropsDaVisao) => JSX.Element> = {
-  agenda: AgendaView,
-  kanban: KanbanView,
-  funil: FunilView,
-  lista: ListaView,
-  mapa: MapaView,
-};
+const VISOES: Record<Visao, (p: PropsDaVisao) => JSX.Element> = { agenda: AgendaView, kanban: KanbanView, funil: FunilView, lista: ListaView };
 
 /**
  * Esteira de parceiros por operação (spec 6): `/esteira/:operacao` com a visão
@@ -143,10 +134,7 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
 
   // Precedência: URL > preferência > padrão (cada parte por si).
   const daUrl = useMemo(() => estadoDaUrl(search), [search]);
-  const visoes = visoesDaOperacao(operacao);
-  const pedida: Visao = daUrl.visao ?? pref?.visao ?? 'agenda';
-  // Visão que não existe na operação (Mapa na TIM, por preferência ou link antigo) cai na Agenda.
-  const visao: Visao = visoes.includes(pedida) ? pedida : 'agenda';
+  const visao: Visao = daUrl.visao ?? pref?.visao ?? 'agenda';
   const filtros: FiltrosEsteira = useMemo(() => daUrl.filtros ?? pref?.filtros ?? {}, [daUrl.filtros, pref?.filtros]);
 
   // Sem nada na URL: reflete a preferência nela, para o endereço poder ser compartilhado.
@@ -234,7 +222,7 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[12.5px] font-semibold text-slate-500">Ver como:</span>
-            <Segmentado rotulo="Visualização" opcoes={OPCOES_VISAO.filter((o) => visoes.includes(o.valor))} valor={visao} aoMudar={mudarVisao} />
+            <Segmentado rotulo="Visualização" opcoes={OPCOES_VISAO} valor={visao} aoMudar={mudarVisao} />
           </div>
           {estrutura && (
             <div className="flex flex-wrap items-center gap-2">

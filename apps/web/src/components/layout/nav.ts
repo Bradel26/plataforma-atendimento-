@@ -3,6 +3,7 @@ import type { Perfil } from '../../lib/types';
 import {
   IconAtendimento,
   IconAuditoria,
+  IconCampo,
   IconCampanhas,
   IconChamadoTi,
   IconConfiguracoes,
@@ -103,6 +104,9 @@ export const NAV: NavItem[] = [
     // `/esteira/:operacao` e registrada em App.tsx (ROTAS_DA_PAGINA): nao e
     // subrota porque comeca pela rota do proprio modulo.
   },
+  // Campo Starlink: mapa (e depois rota e prospeccao) do trabalho de campo.
+  // Modulo proprio, separado da Esteira; so aparece para quem acessa a Starlink.
+  { rota: '/campo', label: 'Campo Starlink', icone: IconCampo, animacao: 'deslizar', fase: 5 },
   { rota: '/monitoramento', label: 'Monitoramento', icone: IconMonitoramento, animacao: 'pulsar', fase: 3 },
   { rota: '/auditoria', label: 'Auditoria', icone: IconAuditoria, animacao: 'pulo', fase: 3 },
   { rota: '/gestao', label: 'Área da Gestão', icone: IconGestao, animacao: 'pulsar', fase: 3 },

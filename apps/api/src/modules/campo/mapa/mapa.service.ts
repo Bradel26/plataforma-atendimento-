@@ -7,9 +7,9 @@
 import type { Operacao } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
-import { cacheDaEsteira } from '../cachesDaEsteira';
-import { whereDaConsulta } from '../consultas.service';
-import type { FiltrosEsteira } from '../filtros';
+import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
+import { whereDaConsulta } from '../../esteira/consultas.service';
+import type { FiltrosEsteira } from '../../esteira/filtros';
 import { agregarMapa, type RespostaMapa } from './mapa';
 
 const mapaEmCache = cacheDaEsteira<RespostaMapa>();

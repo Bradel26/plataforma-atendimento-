@@ -20,6 +20,7 @@ import { WEBCHAT_ATIVO } from './lib/recursos';
 import { ConfiguracoesPage } from './pages/configuracoes/ConfiguracoesPage';
 import { CrmPage } from './pages/crm/CrmPage';
 import { EsteiraPage } from './pages/esteira/EsteiraPage';
+import { CampoPage } from './pages/campo/CampoPage';
 import { EditorFluxoPage } from './pages/fluxos/EditorFluxoPage';
 
 /**
@@ -33,6 +34,7 @@ const PAGINAS: Record<string, ComponentType> = {
   '/auditoria': AuditoriaPage,
   '/chamado-ti': ChamadoTiPage,
   '/esteira': EsteiraPage,
+  '/campo': CampoPage,
   '/monitoramento': MonitoramentoPage,
   '/gestao': GestaoPage,
   '/campanhas': CampanhasPage,

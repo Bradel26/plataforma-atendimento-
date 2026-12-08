@@ -43,7 +43,6 @@ import { limparCachesNasGravacoes } from './cachesDaEsteira';
 import { funilDaOperacao, periodoDosFiltros } from './funil';
 import { LIMITE_IMPORTACAO_BYTES, exportar, importar } from './planilhas.service';
 import { produtividadeStarlink } from './produtividade.service';
-import { mapaDaOperacao } from './mapa/mapa.service';
 import {
   adicionarNota,
   criarVinculo,
@@ -138,16 +137,6 @@ esteirasRoutes.get(
   exigirOperacao('LEITURA'),
   asyncHandler(async (_req, res) => {
     res.json({ itens: await produtividadeStarlink() });
-  }),
-);
-
-/** Mapa (PA/TO/MA/GO por microrregião). Só existe na Starlink: na TIM, 404. */
-esteirasRoutes.get(
-  '/:operacao/mapa',
-  (req, _res, next) => next(operacaoDaUrl(param(req, 'operacao')) === 'STARLINK' ? undefined : notFound('Recurso não encontrado')),
-  exigirOperacao('LEITURA'),
-  asyncHandler(async (req, res) => {
-    res.json(await mapaDaOperacao(res.locals.operacao, filtrosDa(req)));
   }),
 );
 

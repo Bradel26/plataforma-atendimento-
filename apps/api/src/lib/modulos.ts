@@ -24,6 +24,7 @@ export const MODULOS_EDITAVEIS = [
   'crm',
   'dashboards',
   'chamado-ti',
+  'campo',
 ] as const;
 
 /** Perfis que o painel deixa o ADMIN configurar — ADMIN de fora, sempre tem tudo. */

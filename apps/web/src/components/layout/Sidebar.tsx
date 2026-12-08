@@ -31,7 +31,7 @@ function preferenciaSalva(): string | null {
  *   de la, porque o botao que abre mora fora deste componente).
  */
 export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () => void }) {
-  const { temModulo, temEsteira } = useAuth();
+  const { temModulo, temEsteira, operacoes } = useAuth();
   const { branding } = useBranding();
   const { pathname } = useLocation();
   // Sem preferencia salva, o menu acompanha a largura da janela: abaixo de
@@ -57,7 +57,7 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
   const pendenciasDeFollowUp = useFollowUpPendentes(temEsteira);
 
   const itens = NAV.filter((item) => temModulo(item.rota.slice(1))).filter(
-    (item) => item.rota !== '/esteira' || temEsteira,
+    (item) => (item.rota !== '/esteira' || temEsteira) && (item.rota !== '/campo' || Boolean(operacoes.STARLINK)),
   );
   /**
    * O item ativo vem do proprio menu, nao do `isActive` do NavLink.

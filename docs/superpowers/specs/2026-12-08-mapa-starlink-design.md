@@ -36,3 +36,15 @@ o primeiro dos três (não depende da sincronização das planilhas).
   Cores das bolinhas pela etapa (cores de dados de `lib/viz`), legenda.
 - Testes: agregação (função pura) e normalização de município; typecheck; conferência
   no navegador local.
+
+## Mudança (08/12, depois do plano): módulo próprio "Campo Starlink"
+O usuário decidiu tirar o Mapa da Esteira: Mapa, Rota e Prospecção ficam num módulo
+separado, **Campo Starlink** (`/campo`, chave de permissão `campo`, abas Mapa / Rota /
+Prospecção — as duas últimas "em construção"). Consequências:
+- API: `GET /api/campo/mapa` (requireAuth + requireModulo('campo') + acesso à Starlink),
+  mesma consulta (filtros + carteira). Código em `apps/api/src/modules/campo/`.
+- Menu: só aparece para quem tem o módulo E acesso à Starlink; não-ADMIN precisa ser
+  liberado em Configurações › Permissões.
+- Clique na microrregião lista os parceiros dela embaixo do mapa (como no site dela),
+  em vez de pular para a Lista da Esteira. Filtros: estado e grupos de etapa (legenda).
+- Abrir o cartão do parceiro usa a gaveta da Esteira: só para quem também tem o módulo Esteira.

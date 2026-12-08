@@ -63,6 +63,13 @@ export const IconEsteira = (p: IconProps) => (
   </Svg>
 );
 
+export const IconCampo = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 4.5 3.5 6.5v13l5.5-2 6 2 5.5-2v-13l-5.5 2-6-2Z" />
+    <path d="M9 4.5v13M15 6.5v13" />
+  </Svg>
+);
+
 export const IconMonitoramento = (p: IconProps) => (
   <Svg {...p}>
     <rect x="2.5" y="4" width="19" height="13" rx="2.5" />
