@@ -9,7 +9,7 @@
  */
 import type { Operacao, Prisma } from '@prisma/client';
 import { MOTIVOS_PERDA } from './catalogo';
-import { FAIXAS_POTENCIAL, ORIGENS_LEAD } from './starlink';
+import { FAIXAS_POTENCIAL, ORIGENS_LEAD, SEGMENTOS, SITUACOES_CADASTRO } from './starlink';
 import { prontoTim, type CamposTim } from './tim';
 import type { VinculoDetalhe, VinculoResumo } from './vinculos.service';
 
@@ -282,6 +282,9 @@ const especificasStarlink: Definicao[] = [
   tri('jaVendeu', 'Já fez venda'),
   { chave: 'vendasVsm', rotulo: 'Vendas (VSM)', tipo: 'numero' },
   { chave: 'instalacoesVsm', rotulo: 'Instalações (VSM)', tipo: 'numero' },
+  { chave: 'segmento', rotulo: 'Segmento', tipo: 'enum', opcoes: SEGMENTOS },
+  { chave: 'situacaoCadastro', rotulo: 'Situação do cadastro', tipo: 'enum', opcoes: SITUACOES_CADASTRO },
+  tri('trabalhaTelecom', 'Internet / Telecom'),
 ].map((c) => deCampo('starlink', c as ColunaDeCampo));
 
 const DEFINICOES: Record<Operacao, Definicao[]> = {

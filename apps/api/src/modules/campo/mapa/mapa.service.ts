@@ -29,7 +29,18 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       conta: { select: { nome: true, cidade: true, uf: true } },
       estagio: { select: { chave: true } },
       responsavel: { select: { nome: true } },
-      starlink: { select: { origemLead: true, faixaPotencial: true, treinamento: true, contrato: true, jaVendeu: true } },
+      starlink: {
+        select: {
+          origemLead: true,
+          faixaPotencial: true,
+          treinamento: true,
+          contrato: true,
+          jaVendeu: true,
+          segmento: true,
+          situacaoCadastro: true,
+          trabalhaTelecom: true,
+        },
+      },
     },
   });
   return agregarMapa(
@@ -45,6 +56,9 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       potencial: v.starlink?.faixaPotencial ?? null,
       pendencia: pendenciaVsm(v.starlink?.treinamento ?? null, v.starlink?.contrato ?? null),
       jaVendeu: v.starlink?.jaVendeu === true,
+      segmento: v.starlink?.segmento ?? null,
+      situacaoCadastro: v.starlink?.situacaoCadastro ?? null,
+      trabalhaTelecom: v.starlink?.trabalhaTelecom === true,
     })),
   );
 }

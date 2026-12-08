@@ -48,6 +48,18 @@ export type StatusParceria = 'ATIVO' | 'DESISTENTE' | 'DESCREDENCIADO';
 export type TipoCaptacao = 'LEAD_INBOUND' | 'PROSPECCAO_ATIVA';
 export type VivensisStatus = 'PENDENTE' | 'APROVADO' | 'REPROVADO';
 /** Origem do lead na Starlink (vocabulário do site de prospecção). */
+export type SegmentoStarlink =
+  | 'TELECOM_ISP'
+  | 'INFORMATICA_ELETRONICOS'
+  | 'MATERIAL_CONSTRUCAO'
+  | 'AGROPECUARIA'
+  | 'ENERGIA_SOLAR'
+  | 'SEGURANCA_ELETRONICA'
+  | 'ASSISTENCIA_TECNICA'
+  | 'SUPERMERCADO_VAREJO'
+  | 'MOVEIS_ELETRO'
+  | 'OUTRO';
+export type SituacaoCadastroStarlink = 'CHAVE_PIX' | 'INAPTO_CNAE' | 'CADASTRO_VSM' | 'PRONTO' | 'NAO_CADASTRADO' | 'OUTRO';
 export type OrigemLeadStarlink = 'INDICACAO' | 'EVENTO' | 'INBOUND_SITE' | 'PROSPECCAO_ATIVA' | 'FORMULARIO' | 'VSM';
 /** Faixa de potencial: capacidade estimada de vendas por mês. */
 export type FaixaPotencialStarlink =
@@ -218,6 +230,12 @@ export type CamposStarlink = {
   /** Vendas concluídas e instalações executadas no VSM. */
   vendasVsm: number | null;
   instalacoesVsm: number | null;
+  /** Perfil da empresa (vocabulário do site de prospecção). Fora do trilho. */
+  segmento: SegmentoStarlink | null;
+  situacaoCadastro: SituacaoCadastroStarlink | null;
+  /** Texto original quando a situação do cadastro é "Outro". */
+  situacaoCadastroObs: string | null;
+  trabalhaTelecom: boolean | null;
 };
 
 export type VendedorPdv = {

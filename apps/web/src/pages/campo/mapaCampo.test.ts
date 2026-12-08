@@ -55,7 +55,8 @@ describe('etapasDosGrupos', () => {
 
 const m = (p: Partial<MarcadorMapa>): MarcadorMapa => ({
   id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_AGUARDANDO', responsavel: null, x: 0, y: 0,
-  origem: null, potencial: null, pendencia: 'SEM_CLASSIFICACAO', jaVendeu: false, ...p,
+  origem: null, potencial: null, pendencia: 'SEM_CLASSIFICACAO', jaVendeu: false,
+  segmento: null, situacaoCadastro: null, trabalhaTelecom: false, ...p,
 });
 const BASE: MarcadorMapa[] = [
   m({ id: '1', nome: 'Antenas Sul', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' }),
@@ -99,6 +100,20 @@ describe('filtros do site de prospecção', () => {
   it('já fez venda: sim só os marcados; não inclui os sem resposta', () => {
     expect(ids({ vendeu: 'sim' })).toEqual(['f']);
     expect(ids({ vendeu: 'nao' })).toEqual(['v', 'n']);
+  });
+});
+
+describe('segmento, situação do cadastro e internet/telecom', () => {
+  const L: MarcadorMapa[] = [
+    m({ id: 's', segmento: 'ENERGIA_SOLAR', situacaoCadastro: 'PRONTO', trabalhaTelecom: true }),
+    m({ id: 'n' }),
+  ];
+  const ids = (f: Parameters<typeof filtrarMarcadores>[1]) => filtrarMarcadores(L, f).map((x) => x.id);
+  it('filtram pelo valor exato; telecom só os marcados', () => {
+    expect(ids({ segmento: 'ENERGIA_SOLAR' })).toEqual(['s']);
+    expect(ids({ situacaoCadastro: 'PRONTO' })).toEqual(['s']);
+    expect(ids({ soTelecom: true })).toEqual(['s']);
+    expect(ids({})).toEqual(['s', 'n']);
   });
 });
 

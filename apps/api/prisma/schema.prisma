@@ -2945,6 +2945,30 @@ enum FaixaPotencialStarlink {
   MAIS_100
 }
 
+/// Segmento da empresa (lista do site de prospeccao).
+enum SegmentoStarlink {
+  TELECOM_ISP
+  INFORMATICA_ELETRONICOS
+  MATERIAL_CONSTRUCAO
+  AGROPECUARIA
+  ENERGIA_SOLAR
+  SEGURANCA_ELETRONICA
+  ASSISTENCIA_TECNICA
+  SUPERMERCADO_VAREJO
+  MOVEIS_ELETRO
+  OUTRO
+}
+
+/// Situacao do cadastro do parceiro no Vivensis (pendencia cadastral do site de prospeccao).
+enum SituacaoCadastroStarlink {
+  CHAVE_PIX
+  INAPTO_CNAE
+  CADASTRO_VSM
+  PRONTO
+  NAO_CADASTRADO
+  OUTRO
+}
+
 enum MotivoPerdaStarlink {
   NAO_RESPONDEU
   SEM_CONTATO
@@ -3008,28 +3032,36 @@ model PdvVendedor {
 /// Campos exclusivos da Starlink, 1:1 com o vinculo. Boolean? e tri-estado:
 /// NULL = nao respondido e nunca deve ser tratado como NAO.
 model CredenciamentoStarlink {
-  credenciamentoId  String                  @id @map("credenciamento_id")
-  tipoCaptacao      TipoCaptacao?           @map("tipo_captacao")
-  origemLead        OrigemLeadStarlink?     @map("origem_lead")
-  faixaPotencial    FaixaPotencialStarlink? @map("faixa_potencial")
-  primeiroContatoEm DateTime?               @map("primeiro_contato_em")
-  cnpjApto          Boolean?                @map("cnpj_apto")
-  mei               Boolean?
-  altCnae           Boolean?                @map("alt_cnae")
-  vsm               Boolean?
-  treinamento       Boolean?
-  parceiro          Boolean?
-  contrato          Boolean?
-  prontoVenda       Boolean?                @map("pronto_venda")
-  perdido           Boolean?
-  vivensisStatus    VivensisStatus?         @map("vivensis_status")
-  motivoPerda       MotivoPerdaStarlink?    @map("motivo_perda")
+  credenciamentoId    String                    @id @map("credenciamento_id")
+  tipoCaptacao        TipoCaptacao?             @map("tipo_captacao")
+  origemLead          OrigemLeadStarlink?       @map("origem_lead")
+  faixaPotencial      FaixaPotencialStarlink?   @map("faixa_potencial")
+  primeiroContatoEm   DateTime?                 @map("primeiro_contato_em")
+  cnpjApto            Boolean?                  @map("cnpj_apto")
+  mei                 Boolean?
+  altCnae             Boolean?                  @map("alt_cnae")
+  vsm                 Boolean?
+  treinamento         Boolean?
+  parceiro            Boolean?
+  contrato            Boolean?
+  prontoVenda         Boolean?                  @map("pronto_venda")
+  perdido             Boolean?
+  vivensisStatus      VivensisStatus?           @map("vivensis_status")
+  motivoPerda         MotivoPerdaStarlink?      @map("motivo_perda")
   /// Ja fez venda (perfil comercial, marcado pelo consultor). Fora do trilho.
-  jaVendeu          Boolean?                @map("ja_vendeu")
+  jaVendeu            Boolean?                  @map("ja_vendeu")
   /// Vendas concluidas no VSM (planilha Vivensis).
-  vendasVsm         Int?                    @map("vendas_vsm")
+  vendasVsm           Int?                      @map("vendas_vsm")
   /// Instalacoes executadas no VSM (planilha Vivensis).
-  instalacoesVsm    Int?                    @map("instalacoes_vsm")
+  instalacoesVsm      Int?                      @map("instalacoes_vsm")
+  /// Segmento da empresa (vocabulario do site de prospeccao). Fora do trilho.
+  segmento            SegmentoStarlink?         @map("segmento")
+  /// Situacao do cadastro no Vivensis (coluna BC do consolidado Oficial no site dela). Fora do trilho.
+  situacaoCadastro    SituacaoCadastroStarlink? @map("situacao_cadastro")
+  /// Texto original quando a situacao do cadastro e "Outro" (para conferencia).
+  situacaoCadastroObs String?                   @map("situacao_cadastro_obs")
+  /// Trabalha com internet/telecom/tecnologia (perfil mais aderente). Fora do trilho.
+  trabalhaTelecom     Boolean?                  @map("trabalha_telecom")
 
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
 

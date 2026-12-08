@@ -13,6 +13,8 @@ import {
   ORIGENS_DO_MAPA,
   PENDENCIAS_DO_MAPA,
   POTENCIAIS_DO_MAPA,
+  SEGMENTOS_DO_MAPA,
+  SITUACOES_CADASTRO_DO_MAPA,
   ROTULO_DA_ETAPA,
   UFS_DO_MAPA,
   agruparPorRegiao,
@@ -202,6 +204,16 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               ))}
             </Select>
           </Campo>
+          <Campo rotulo="Segmento">
+            <Select value={filtro.segmento ?? ''} onChange={(e) => mudar({ segmento: e.target.value || undefined })}>
+              <option value="">Todos</option>
+              {SEGMENTOS_DO_MAPA.map(([v, r]) => (
+                <option key={v} value={v}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
           <Campo rotulo="Origem">
             <Select value={filtro.origem ?? ''} onChange={(e) => mudar({ origem: e.target.value || undefined })}>
               <option value="">Todas</option>
@@ -235,6 +247,16 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               ))}
             </Select>
           </Campo>
+          <Campo rotulo="Situação do cadastro">
+            <Select value={filtro.situacaoCadastro ?? ''} onChange={(e) => mudar({ situacaoCadastro: e.target.value || undefined })}>
+              <option value="">Todas</option>
+              {SITUACOES_CADASTRO_DO_MAPA.map(([v, r]) => (
+                <option key={v} value={v}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
           <Campo rotulo="Já fez venda?">
             <Select value={filtro.vendeu ?? ''} onChange={(e) => mudar({ vendeu: (e.target.value || undefined) as FiltroMapa['vendeu'] })}>
               <option value="">Todos</option>
@@ -250,6 +272,10 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={!!filtro.soPotenciais} onChange={(e) => mudar({ soPotenciais: e.target.checked || undefined })} />
               Só potenciais
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={!!filtro.soTelecom} onChange={(e) => mudar({ soTelecom: e.target.checked || undefined })} />
+              Internet / Telecom
             </label>
           </div>
         </div>

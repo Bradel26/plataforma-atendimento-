@@ -1,6 +1,6 @@
 import type { CamposStarlink as Campos, EstruturaEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
 import { BotaoTriEstado } from './BotaoTriEstado';
-import { CampoData, CampoNumero, CampoSelecao, Secao } from './camposUi';
+import { CampoData, CampoLeitura, CampoNumero, CampoSelecao, Secao } from './camposUi';
 import { campoEditavel } from './gavetaVinculo';
 
 type TriEstado =
@@ -13,7 +13,8 @@ type TriEstado =
   | 'contrato'
   | 'prontoVenda'
   | 'perdido'
-  | 'jaVendeu';
+  | 'jaVendeu'
+  | 'trabalhaTelecom';
 
 const TRILHO: ReadonlyArray<{ campo: TriEstado; rotulo: string; dica?: string }> = [
   { campo: 'cnpjApto', rotulo: 'CNPJ apto', dica: 'Leva a Em credenciamento' },
@@ -94,6 +95,32 @@ export function CamposStarlink({
             aoSalvar={(v) => salvarCampos({ primeiroContatoEm: v })}
           />
         </div>
+      </Secao>
+
+      <Secao titulo="Perfil da empresa">
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <CampoSelecao
+            rotulo="Segmento"
+            valor={c.segmento}
+            opcoes={opcoes('segmento')}
+            desabilitado={!pode('segmento')}
+            aoSalvar={(v) => salvarCampos({ segmento: v as Campos['segmento'] })}
+          />
+          <CampoSelecao
+            rotulo="Situação do cadastro"
+            valor={c.situacaoCadastro}
+            opcoes={opcoes('situacaoCadastro')}
+            desabilitado={!pode('situacaoCadastro')}
+            dica="Pendência cadastral no Vivensis. Não muda a etapa."
+            aoSalvar={(v) => salvarCampos({ situacaoCadastro: v as Campos['situacaoCadastro'] })}
+          />
+          {c.situacaoCadastroObs && <CampoLeitura rotulo="Situação (texto original)">{c.situacaoCadastroObs}</CampoLeitura>}
+        </div>
+        {tri({
+          campo: 'trabalhaTelecom',
+          rotulo: 'Trabalha com internet / telecom',
+          dica: 'Já atua com internet, telecom ou tecnologia: perfil mais aderente para revender Starlink.',
+        })}
       </Secao>
 
       <Secao titulo="Credenciamento">

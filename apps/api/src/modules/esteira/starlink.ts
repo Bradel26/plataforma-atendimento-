@@ -5,7 +5,15 @@
  * Tri-estado: NULL = não respondido, true = SIM, false = NÃO. NULL nunca é NÃO,
  * por isso toda comparação é `=== true`, `=== false` ou `== null`.
  */
-import type { CredenciamentoStarlink, FaixaPotencialStarlink, MotivoPerdaStarlink, OrigemLeadStarlink, VivensisStatus } from '@prisma/client';
+import type {
+  CredenciamentoStarlink,
+  FaixaPotencialStarlink,
+  MotivoPerdaStarlink,
+  OrigemLeadStarlink,
+  SegmentoStarlink,
+  SituacaoCadastroStarlink,
+  VivensisStatus,
+} from '@prisma/client';
 import { MOTIVOS_PERDA, etapa, type ChaveStarlink } from './catalogo';
 import type { Avaliacao } from './tipos';
 
@@ -36,6 +44,30 @@ export const FAIXAS_POTENCIAL: Record<FaixaPotencialStarlink, string> = {
   MAIS_100: '100+ vendas/mês',
 };
 
+/** Segmento da empresa (lista do site de prospeccao). */
+export const SEGMENTOS: Record<SegmentoStarlink, string> = {
+  TELECOM_ISP: 'Telecom / Provedor (ISP)',
+  INFORMATICA_ELETRONICOS: 'Loja de informática / eletrônicos',
+  MATERIAL_CONSTRUCAO: 'Material de construção',
+  AGROPECUARIA: 'Agropecuária / Rural',
+  ENERGIA_SOLAR: 'Energia solar',
+  SEGURANCA_ELETRONICA: 'Segurança eletrônica',
+  ASSISTENCIA_TECNICA: 'Assistência técnica',
+  SUPERMERCADO_VAREJO: 'Supermercado / Varejo',
+  MOVEIS_ELETRO: 'Móveis e eletro',
+  OUTRO: 'Outro',
+};
+
+/** Situacao do cadastro no Vivensis (pendencia cadastral do site de prospeccao). */
+export const SITUACOES_CADASTRO: Record<SituacaoCadastroStarlink, string> = {
+  CHAVE_PIX: 'Chave PIX',
+  INAPTO_CNAE: 'Inapto CNAE',
+  CADASTRO_VSM: 'Cadastro VSM',
+  PRONTO: 'Pronto',
+  NAO_CADASTRADO: 'Não cadastrado ainda',
+  OUTRO: 'Outro',
+};
+
 export const CAMPOS_STARLINK_VAZIO: CamposStarlink = {
   tipoCaptacao: null,
   origemLead: null,
@@ -55,6 +87,10 @@ export const CAMPOS_STARLINK_VAZIO: CamposStarlink = {
   jaVendeu: null,
   vendasVsm: null,
   instalacoesVsm: null,
+  segmento: null,
+  situacaoCadastro: null,
+  situacaoCadastroObs: null,
+  trabalhaTelecom: null,
 };
 
 type CampoTriEstado = 'cnpjApto' | 'mei' | 'altCnae' | 'vsm' | 'treinamento' | 'parceiro' | 'contrato' | 'prontoVenda';

@@ -10,7 +10,15 @@ import geo from './geo-indice.json';
 export type PendenciaVsm = 'SEM_PENDENCIA' | 'FALTA_TREINAR' | 'FALTA_CONTRATO' | 'FALTA_TREINAR_CONTRATO' | 'SEM_CLASSIFICACAO';
 
 /** Campos Starlink que viram filtro na tela (origem do lead, faixa de potencial, pendência, já vendeu). */
-type CamposDeFiltro = { origem: string | null; potencial: string | null; pendencia: PendenciaVsm; jaVendeu: boolean };
+type CamposDeFiltro = {
+  origem: string | null;
+  potencial: string | null;
+  pendencia: PendenciaVsm;
+  jaVendeu: boolean;
+  segmento: string | null;
+  situacaoCadastro: string | null;
+  trabalhaTelecom: boolean;
+};
 
 export type PontoMapa = {
   id: string;
@@ -119,6 +127,9 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       potencial: p.potencial ?? null,
       pendencia: p.pendencia ?? 'SEM_CLASSIFICACAO',
       jaVendeu: p.jaVendeu ?? false,
+      segmento: p.segmento ?? null,
+      situacaoCadastro: p.situacaoCadastro ?? null,
+      trabalhaTelecom: p.trabalhaTelecom ?? false,
       x: r1(cx + dx),
       y: r1(cy + dy),
     });

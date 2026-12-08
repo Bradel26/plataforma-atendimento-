@@ -48,6 +48,15 @@ describe('agregarMapa', () => {
     expect(r.marcadores[1]).toMatchObject({ origem: null, potencial: null, pendencia: 'SEM_CLASSIFICACAO', jaVendeu: false });
   });
 
+  it('leva segmento, situação do cadastro e telecom para a bolinha', () => {
+    const r = agregarMapa([
+      ponto({ id: 'a', segmento: 'ENERGIA_SOLAR', situacaoCadastro: 'INAPTO_CNAE', trabalhaTelecom: true }),
+      ponto({ id: 'b' }),
+    ]);
+    expect(r.marcadores[0]).toMatchObject({ segmento: 'ENERGIA_SOLAR', situacaoCadastro: 'INAPTO_CNAE', trabalhaTelecom: true });
+    expect(r.marcadores[1]).toMatchObject({ segmento: null, situacaoCadastro: null, trabalhaTelecom: false });
+  });
+
   it('vazio', () => {
     expect(agregarMapa([])).toEqual({ regioes: {}, marcadores: [], semLocalizacao: 0, max: 0 });
   });

@@ -3,6 +3,8 @@ import {
   FaixaPotencialStarlink,
   MotivoPerdaStarlink,
   OrigemLeadStarlink,
+  SegmentoStarlink,
+  SituacaoCadastroStarlink,
   StatusItemTim,
   StatusVendedor,
   TipoCaptacao,
@@ -119,6 +121,10 @@ const camposStarlinkSchema = z
     jaVendeu: triEstado,
     vendasVsm: z.number().int().min(0).max(1_000_000).nullable().optional(),
     instalacoesVsm: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    segmento: z.nativeEnum(SegmentoStarlink).nullable().optional(),
+    situacaoCadastro: z.nativeEnum(SituacaoCadastroStarlink).nullable().optional(),
+    situacaoCadastroObs: z.string().trim().max(500).nullable().optional(),
+    trabalhaTelecom: triEstado,
   })
   .strict();
 

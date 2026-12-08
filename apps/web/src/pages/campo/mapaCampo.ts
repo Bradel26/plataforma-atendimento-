@@ -20,6 +20,10 @@ export type MarcadorMapa = {
   potencial: string | null;
   pendencia: PendenciaVsm;
   jaVendeu: boolean;
+  /** Segmento (`SegmentoStarlink`) e situação do cadastro (`SituacaoCadastroStarlink`). */
+  segmento: string | null;
+  situacaoCadastro: string | null;
+  trabalhaTelecom: boolean;
 };
 /** Status Vivensis do site de prospecção (lido de treinamento + contrato na API). */
 export type PendenciaVsm = 'SEM_PENDENCIA' | 'FALTA_TREINAR' | 'FALTA_CONTRATO' | 'FALTA_TREINAR_CONTRATO' | 'SEM_CLASSIFICACAO';
@@ -117,6 +121,26 @@ export const ORIGENS_DO_MAPA: ReadonlyArray<[string, string]> = [
 export const POTENCIAIS_DO_MAPA: ReadonlyArray<[string, string]> = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(
   (n) => [`MAIS_${n}`, `${n}+ vendas/mês`],
 );
+export const SEGMENTOS_DO_MAPA: ReadonlyArray<[string, string]> = [
+  ['TELECOM_ISP', 'Telecom / Provedor (ISP)'],
+  ['INFORMATICA_ELETRONICOS', 'Loja de informática / eletrônicos'],
+  ['MATERIAL_CONSTRUCAO', 'Material de construção'],
+  ['AGROPECUARIA', 'Agropecuária / Rural'],
+  ['ENERGIA_SOLAR', 'Energia solar'],
+  ['SEGURANCA_ELETRONICA', 'Segurança eletrônica'],
+  ['ASSISTENCIA_TECNICA', 'Assistência técnica'],
+  ['SUPERMERCADO_VAREJO', 'Supermercado / Varejo'],
+  ['MOVEIS_ELETRO', 'Móveis e eletro'],
+  ['OUTRO', 'Outro'],
+];
+export const SITUACOES_CADASTRO_DO_MAPA: ReadonlyArray<[string, string]> = [
+  ['CHAVE_PIX', 'Chave PIX'],
+  ['INAPTO_CNAE', 'Inapto CNAE'],
+  ['CADASTRO_VSM', 'Cadastro VSM'],
+  ['PRONTO', 'Pronto'],
+  ['NAO_CADASTRADO', 'Não cadastrado ainda'],
+  ['OUTRO', 'Outro'],
+];
 export const PENDENCIAS_DO_MAPA: ReadonlyArray<[PendenciaVsm, string]> = [
   ['SEM_PENDENCIA', 'Sem pendência'],
   ['FALTA_TREINAR', 'Falta treinar'],
@@ -177,6 +201,10 @@ export type FiltroMapa = {
   pendencia?: PendenciaVsm;
   /** Já fez venda: 'nao' inclui quem não respondeu (como no site dela). */
   vendeu?: 'sim' | 'nao';
+  segmento?: string;
+  situacaoCadastro?: string;
+  /** Só quem trabalha com internet/telecom. */
+  soTelecom?: boolean;
 };
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -197,6 +225,9 @@ export function filtrarMarcadores(marcadores: readonly MarcadorMapa[], f: Filtro
       (!f.potencial || m.potencial === f.potencial) &&
       (!f.pendencia || m.pendencia === f.pendencia) &&
       (!f.vendeu || m.jaVendeu === (f.vendeu === 'sim')) &&
+      (!f.segmento || m.segmento === f.segmento) &&
+      (!f.situacaoCadastro || m.situacaoCadastro === f.situacaoCadastro) &&
+      (!f.soTelecom || m.trabalhaTelecom) &&
       (!busca || [m.nome, m.cidade, m.responsavel ?? ''].some((t) => semAcento(t).includes(busca))),
   );
 }
