@@ -75,3 +75,13 @@ describe('editarVinculoSchemas — proxima acao', () => {
     });
   }
 });
+
+describe('editarVinculoSchemas.STARLINK — perfil da empresa', () => {
+  it('aceita segmento, situação do cadastro (com o texto original) e telecom, como a importação manda', () => {
+    const campos = { segmento: 'ENERGIA_SOLAR', situacaoCadastro: 'OUTRO', situacaoCadastroObs: 'cpf errado', trabalhaTelecom: true };
+    expect(editarVinculoSchemas.STARLINK.parse({ campos }).campos).toEqual(campos);
+  });
+  it('recusa segmento fora da lista', () => {
+    expect(editarVinculoSchemas.STARLINK.safeParse({ campos: { segmento: 'Telecom' } }).success).toBe(false);
+  });
+});
