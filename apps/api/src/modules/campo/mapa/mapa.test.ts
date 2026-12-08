@@ -109,8 +109,8 @@ describe('geometria: cada município cai no lugar certo', () => {
   // Desenhos servidos pela tela (apps/web/public/geo), gerados por scripts/geo/dividir-geo.mjs.
   const lerGeo = async (arquivo: string) => {
     const { readFile } = await import('node:fs/promises');
-    const { fileURLToPath } = await import('node:url');
-    return JSON.parse(await readFile(fileURLToPath(new URL(`../../../../../web/public/geo/${arquivo}`, import.meta.url)), 'utf8'));
+    const { join } = await import('node:path');
+    return JSON.parse(await readFile(join(__dirname, '../../../../../web/public/geo', arquivo), 'utf8'));
   };
   const aneis = (d: string) =>
     d
