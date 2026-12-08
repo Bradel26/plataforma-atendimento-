@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import geo from './geo-indice.json';
 import { agregarMapa, normalizarMunicipio, pendenciaVsm, type PontoMapa } from './mapa';
 
 const ponto = (p: Partial<PontoMapa>): PontoMapa => ({ id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', etapa: 'SL_AGUARDANDO', ...p });
@@ -21,9 +22,27 @@ describe('agregarMapa', () => {
     expect(r.semLocalizacao).toBe(0);
     expect(r.marcadores).toHaveLength(2);
     const [m1, m2] = r.marcadores;
-    expect([m1!.x, m1!.y]).not.toEqual([m2!.x, m2!.y]);
+    // Mesma cidade: mesmo ponto, ordem diferente (a tela espalha em volta do ponto).
+    expect([m1!.x, m1!.y]).toEqual([m2!.x, m2!.y]);
+    expect([m1!.ordem, m2!.ordem]).toEqual([0, 1]);
     expect(m1).toMatchObject({ id: 'a', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' });
     expect(m2!.responsavel).toBeNull();
+  });
+
+  it('põe a bolinha no ponto do município do cadastro (mapa geral e desenho do estado)', () => {
+    const r = agregarMapa([ponto({ cidade: 'Marabá' }), ponto({ cidade: 'Parauapebas' })]);
+    const [maraba, parauapebas] = r.marcadores;
+    expect([maraba!.x, maraba!.y]).toEqual(geo.municipios['PA|maraba']!.geral);
+    expect([maraba!.ex, maraba!.ey]).toEqual(geo.municipios['PA|maraba']!.estado);
+    // Mesma microrregião, cidades diferentes: pontos diferentes, cada um começa a própria contagem.
+    expect([parauapebas!.x, parauapebas!.y]).not.toEqual([maraba!.x, maraba!.y]);
+    expect(parauapebas!.ordem).toBe(0);
+  });
+
+  it('município sem desenho próprio (criado depois da geometria) fica no centro da microrregião', () => {
+    const r = agregarMapa([ponto({ cidade: 'Mojuí dos Campos' })]);
+    expect([r.marcadores[0]!.x, r.marcadores[0]!.y]).toEqual(geo.centroides['PA|Santarém']);
+    expect(r.marcadores[0]!.ex).toBeNull();
   });
 
   it('usa a UF do parceiro para achar o município', () => {
@@ -83,5 +102,46 @@ describe('nomes atuais do IBGE', () => {
       nomes.filter((cidade) => agregarMapa([ponto({ uf, cidade })]).semLocalizacao > 0).map((c) => `${uf}|${c}`),
     );
     expect(fora).toEqual([]);
+  });
+});
+
+describe('geometria: cada município cai no lugar certo', () => {
+  // Desenhos servidos pela tela (apps/web/public/geo), gerados por scripts/geo/dividir-geo.mjs.
+  const lerGeo = async (arquivo: string) => {
+    const { readFile } = await import('node:fs/promises');
+    const { fileURLToPath } = await import('node:url');
+    return JSON.parse(await readFile(fileURLToPath(new URL(`../../../../../web/public/geo/${arquivo}`, import.meta.url)), 'utf8'));
+  };
+  const aneis = (d: string) =>
+    d
+      .split(/[Mm]/)
+      .map((t) => (t.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number))
+      .filter((n) => n.length >= 6)
+      .map((n) => Array.from({ length: n.length / 2 }, (_, i) => [n[2 * i]!, n[2 * i + 1]!] as const));
+  const dentro = (d: string, x: number, y: number) => {
+    let r = false;
+    for (const pts of aneis(d))
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i]!;
+        const [xj, yj] = pts[j]!;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) r = !r;
+      }
+    return r;
+  };
+
+  it('no mapa geral: dentro da própria microrregião e do próprio estado; no desenho do estado: dentro do próprio município', async () => {
+    const geral = await lerGeo('visao-geral.json');
+    const regiao = Object.fromEntries(geral.regioes.map((r: { uf: string; n: string; d: string }) => [`${r.uf}|${r.n}`, r.d]));
+    const estados: Record<string, { municipios: Array<{ n: string; d: string }> }> = {};
+    for (const uf of ['pa', 'to', 'ma', 'go']) estados[uf.toUpperCase()] = await lerGeo(`${uf}.json`);
+    const errados: string[] = [];
+    for (const [chave, m] of Object.entries(geo.municipios)) {
+      const uf = chave.split('|')[0]!;
+      const desenho = estados[uf]!.municipios.find((x) => x.n === m.municipio);
+      if (!dentro(regiao[`${uf}|${m.regiao}`], m.geral[0]!, m.geral[1]!)) errados.push(`${chave}: fora da microrregião`);
+      if (!dentro(geral.contornos[uf], m.geral[0]!, m.geral[1]!)) errados.push(`${chave}: fora do estado`);
+      if (!desenho || !dentro(desenho.d, m.estado[0]!, m.estado[1]!)) errados.push(`${chave}: fora do município`);
+    }
+    expect(errados).toEqual([]);
   });
 });

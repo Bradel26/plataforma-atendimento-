@@ -7,6 +7,8 @@ import {
   etapasDosGrupos,
   filtrarMarcadores,
   formulariosPorEstado,
+  posicaoDaBolinha,
+  renumerarPorCidade,
   nivelDeCalor,
   type MarcadorMapa,
 } from './mapaCampo';
@@ -41,6 +43,12 @@ describe('centroideDoPath', () => {
   it('centro de um quadrado', () => {
     expect(centroideDoPath('M0 0L10 0L10 10L0 10Z')).toEqual([5, 5]);
   });
+  it('região em várias partes (ilhas): centro ponderado pela área de cada parte', () => {
+    // quadrado 10x10 em (0,0) e quadrado 2x2 em (100,0): o centro fica perto do grande
+    const [x, y] = centroideDoPath('M0 0L10 0L10 10L0 10Z M100 0L102 0L102 2L100 2Z');
+    expect(x).toBeCloseTo((5 * 100 + 101 * 4) / 104, 5);
+    expect(y).toBeCloseTo((5 * 100 + 1 * 4) / 104, 5);
+  });
 });
 
 describe('etapasDosGrupos', () => {
@@ -54,7 +62,7 @@ describe('etapasDosGrupos', () => {
 });
 
 const m = (p: Partial<MarcadorMapa>): MarcadorMapa => ({
-  id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_AGUARDANDO', responsavel: null, x: 0, y: 0,
+  id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_AGUARDANDO', responsavel: null, x: 0, y: 0, ex: null, ey: null, ordem: 0,
   origem: null, potencial: null, pendencia: 'SEM_CLASSIFICACAO', jaVendeu: false,
   segmento: null, situacaoCadastro: null, trabalhaTelecom: false, ...p,
 });
@@ -131,6 +139,34 @@ describe('formulariosPorEstado', () => {
       { uf: 'GO', n: 1, pct: (1 / 3) * 100 },
     ]);
     expect(formulariosPorEstado([])).toEqual({ total: 0, estados: [] });
+  });
+});
+
+describe('posicaoDaBolinha', () => {
+  it('a primeira da cidade fica no ponto do município; as outras em espiral, a distância em pixels', () => {
+    expect(posicaoDaBolinha(m({ x: 100, y: 200 }), 2, false)).toEqual([100, 200]);
+    const [x, y] = posicaoDaBolinha(m({ x: 100, y: 200, ordem: 4 }), 2, false)!;
+    // passo de 3,4 px * √4 = 6,8 px → 13,6 unidades com 2 unidades por pixel
+    expect(Math.hypot(x - 100, y - 200)).toBeCloseTo(13.6, 5);
+  });
+  it('no desenho do estado usa o ponto do estado; sem ele, a bolinha não aparece', () => {
+    expect(posicaoDaBolinha(m({ x: 1, y: 1, ex: 50, ey: 60 }), 1, true)).toEqual([50, 60]);
+    expect(posicaoDaBolinha(m({ x: 1, y: 1 }), 1, true)).toBeNull();
+  });
+});
+
+describe('renumerarPorCidade', () => {
+  it('numera de novo só os visíveis, por cidade, para o cacho não ficar com buracos', () => {
+    const r = renumerarPorCidade([
+      m({ id: 'a', cidade: 'Marabá', ordem: 3 }),
+      m({ id: 'b', cidade: 'Belém', ordem: 7 }),
+      m({ id: 'c', cidade: 'Marabá', ordem: 9 }),
+    ]);
+    expect(r.map((x) => [x.id, x.ordem])).toEqual([['a', 0], ['b', 0], ['c', 1]]);
+  });
+  it('mesma cidade em UF diferente não divide a contagem', () => {
+    const r = renumerarPorCidade([m({ uf: 'GO', cidade: 'Palmeiras' }), m({ uf: 'TO', cidade: 'Palmeiras' })]);
+    expect(r.map((x) => x.ordem)).toEqual([0, 0]);
   });
 });
 

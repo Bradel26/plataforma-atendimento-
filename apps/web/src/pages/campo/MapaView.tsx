@@ -23,6 +23,8 @@ import {
   filtrarMarcadores,
   formulariosPorEstado,
   nivelDeCalor,
+  posicaoDaBolinha,
+  renumerarPorCidade,
   resumoParaAbrir,
   type FiltroMapa,
   type PendenciaVsm,
@@ -732,6 +734,8 @@ function Desenho({
   const regioes = estado ? estado.regioes.map((r) => ({ ...r, uf: estado.uf })) : (geo as GeoVisaoGeral).regioes;
   const corDoNivel = (nivel: number) => (nivel === 0 && escuro ? CALOR_ESCURO_ZERO : CALOR[nivel]);
   const fundo = escuro ? '#161e29' : '#ffffff';
+  // Bolinhas da mesma cidade numeradas só entre as visíveis (o cacho não fica com buracos).
+  const visiveis = useMemo(() => renumerarPorCidade(marcadores), [marcadores]);
 
   return (
     <div ref={quadro} className="relative overflow-hidden bg-white dark:bg-slate-900">
@@ -792,6 +796,36 @@ function Desenho({
                 className="pointer-events-none"
               />
             ))}
+          {visiveis.map((m) => {
+            const pos = posicaoDaBolinha(m, px, !!estado);
+            if (!pos) return null;
+            return (
+              <circle
+                key={m.id}
+                cx={pos[0]}
+                cy={pos[1]}
+                r={2.9 * px}
+                fill={corDaEtapa(m.etapa)}
+                stroke={escuro ? '#0e141c' : '#fff'}
+                strokeWidth={0.8}
+                vectorEffect="non-scaling-stroke"
+                className="cursor-pointer hover:[stroke:#0a2540] hover:[stroke-width:2.4]"
+                onMouseMove={(e) =>
+                  aoDica({
+                    x: e.clientX,
+                    y: e.clientY,
+                    titulo: m.nome,
+                    linhas: [`${m.cidade} · ${m.uf}`, ROTULO_DA_ETAPA[m.etapa] ?? m.etapa, ...(m.responsavel ? [`Responsável: ${m.responsavel}`] : [])],
+                  })
+                }
+                onMouseLeave={() => aoDica(null)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (cliqueValido()) aoClicarParceiro(m);
+                }}
+              />
+            );
+          })}
           {estado &&
             estado.regioes.map((r) => {
               const [lx, ly] = r.lx != null && r.ly != null ? [r.lx, r.ly] : centroideDoPath(r.d);
@@ -813,33 +847,6 @@ function Desenho({
                 </text>
               );
             })}
-          {!estado &&
-            marcadores.map((m) => (
-              <circle
-                key={m.id}
-                cx={m.x}
-                cy={m.y}
-                r={2.9 * px}
-                fill={corDaEtapa(m.etapa)}
-                stroke={escuro ? '#0e141c' : '#fff'}
-                strokeWidth={0.8}
-                vectorEffect="non-scaling-stroke"
-                className="cursor-pointer hover:[stroke:#0a2540] hover:[stroke-width:2.4]"
-                onMouseMove={(e) =>
-                  aoDica({
-                    x: e.clientX,
-                    y: e.clientY,
-                    titulo: m.nome,
-                    linhas: [`${m.cidade} · ${m.uf}`, ROTULO_DA_ETAPA[m.etapa] ?? m.etapa, ...(m.responsavel ? [`Responsável: ${m.responsavel}`] : [])],
-                  })
-                }
-                onMouseLeave={() => aoDica(null)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (cliqueValido()) aoClicarParceiro(m);
-                }}
-              />
-            ))}
           {!estado &&
             Object.entries(
               (geo as GeoVisaoGeral).regioes.reduce<Record<string, [number, number, number]>>((acc, r) => {

@@ -1,7 +1,9 @@
 /**
  * Mapa do Campo Starlink: agrupa os parceiros por `UF|microrregião` (PA, TO,
- * MA e GO — a geometria vem do site de prospecção) e posiciona uma bolinha por
- * parceiro em volta do centroide da microrregião, no SVG da visão geral.
+ * MA e GO — a geometria vem do site de prospecção) para o calor, e põe uma
+ * bolinha por parceiro no ponto do MUNICÍPIO do cadastro (no mapa geral e no
+ * desenho do estado). Parceiros da mesma cidade ganham `ordem` 0, 1, 2…: a tela
+ * os espalha em volta do ponto, em pixels, para não ficarem um em cima do outro.
  * Função pura: a consulta e a carteira ficam em `mapa.service.ts`.
  */
 import geo from './geo-indice.json';
@@ -38,8 +40,14 @@ export type MarcadorMapa = {
   microrregiao: string;
   etapa: string;
   responsavel: string | null;
+  /** Ponto do município no mapa geral (centro da microrregião se o município não tem desenho). */
   x: number;
   y: number;
+  /** Ponto do município no desenho do estado; `null` sem desenho próprio. */
+  ex: number | null;
+  ey: number | null;
+  /** Posição do parceiro entre os da mesma cidade (0 = primeiro). */
+  ordem: number;
 } & CamposDeFiltro;
 
 /**
@@ -62,14 +70,15 @@ export type RespostaMapa = {
   max: number;
 };
 
-const INDICE = geo.municipios as Record<string, { municipio: string; regiao: string }>;
+type Municipio = { municipio: string; regiao: string; geral?: number[]; estado?: number[] };
+const INDICE = geo.municipios as Record<string, Municipio>;
 
 /**
  * Nomes atuais do IBGE (os que o CRM sugere) que a geometria do site de
  * prospecção traz com o nome antigo, ou nem traz (municípios mais novos: entram
  * na microrregião do IBGE, sem desenho próprio no detalhe do estado).
  */
-const NOMES_ATUAIS: Record<string, { municipio: string; regiao: string }> = {
+const NOMES_ATUAIS: Record<string, Municipio> = {
   'PA|eldorado do carajas': INDICE['PA|eldorado dos carajas']!,
   'PA|santa izabel do para': INDICE['PA|santa isabel do para']!,
   'TO|tabocao': INDICE['TO|fortaleza do tabocao']!,
@@ -79,7 +88,6 @@ const NOMES_ATUAIS: Record<string, { municipio: string; regiao: string }> = {
 };
 const MUNICIPIOS = { ...INDICE, ...NOMES_ATUAIS };
 const CENTROIDES: Record<string, number[]> = geo.centroides;
-const ANGULO_DOURADO = 2.399963;
 
 export function normalizarMunicipio(s: string): string {
   return s
@@ -90,18 +98,11 @@ export function normalizarMunicipio(s: string): string {
     .replace(/\s+/g, ' ');
 }
 
-/** Espiral em volta do centroide: o k-ésimo parceiro da microrregião (igual ao site original). */
-function espalhar(k: number): [number, number] {
-  if (k === 0) return [0, 0];
-  const r = 7 * Math.sqrt(k);
-  return [r * Math.cos(k * ANGULO_DOURADO), r * Math.sin(k * ANGULO_DOURADO)];
-}
-const r1 = (x: number) => Math.round(x * 10) / 10;
-
 export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
   const regioes: Record<string, RegiaoMapa> = {};
   const marcadores: MarcadorMapa[] = [];
   let semLocalizacao = 0;
+  const porCidade = new Map<string, number>();
   for (const p of pontos) {
     const uf = p.uf?.trim().toUpperCase();
     const achado = uf && p.cidade ? MUNICIPIOS[`${uf}|${normalizarMunicipio(p.cidade)}`] : undefined;
@@ -112,9 +113,13 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
     }
     const chave = `${uf}|${achado.regiao}`;
     const r = (regioes[chave] ??= { uf, microrregiao: achado.regiao, total: 0, prontos: 0 });
-    const [dx, dy] = espalhar(r.total);
     r.total += 1;
     if (p.etapa === 'SL_PRONTO_VENDA') r.prontos += 1;
+    const chaveCidade = `${uf}|${achado.municipio}`;
+    const ordem = porCidade.get(chaveCidade) ?? 0;
+    porCidade.set(chaveCidade, ordem + 1);
+    const [x, y] = achado.geral ?? [cx, cy];
+    const [ex, ey] = achado.estado ?? [];
     marcadores.push({
       id: p.id,
       nome: p.nome,
@@ -130,8 +135,12 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       segmento: p.segmento ?? null,
       situacaoCadastro: p.situacaoCadastro ?? null,
       trabalhaTelecom: p.trabalhaTelecom ?? false,
-      x: r1(cx + dx),
-      y: r1(cy + dy),
+      // Já vêm arredondados da geometria (2 casas).
+      x: x!,
+      y: y!,
+      ex: ex ?? null,
+      ey: ey ?? null,
+      ordem,
     });
   }
   const max = Object.values(regioes).reduce((m, r) => Math.max(m, r.total), 0);

@@ -12,8 +12,14 @@ export type MarcadorMapa = {
   microrregiao: string;
   etapa: string;
   responsavel: string | null;
+  /** Ponto do município no mapa geral. */
   x: number;
   y: number;
+  /** Ponto do município no desenho do estado (`null` sem desenho próprio). */
+  ex: number | null;
+  ey: number | null;
+  /** Posição entre os parceiros da mesma cidade (0 = primeiro). */
+  ordem: number;
   /** Origem do lead (`OrigemLeadStarlink`); FORMULARIO alimenta o bloco de formulários. */
   origem: string | null;
   /** Faixa de potencial (`FaixaPotencialStarlink`). */
@@ -154,27 +160,41 @@ export function cidadesDaMicrorregiao(geo: Pick<GeoEstado, 'municipios'>, micror
   return geo.municipios.filter((m) => m.rg === microrregiao).map((m) => m.n);
 }
 
-/** Centroide poligonal dos pontos do path (posição do rótulo quando a geometria não traz uma). */
+/**
+ * Centroide do path pela área (posição do rótulo quando a geometria não traz uma).
+ * Região em várias partes (litoral com ilhas): cada `M…Z` é um anel; o centro é a
+ * média dos centros de cada anel ponderada pela área.
+ */
 export function centroideDoPath(d: string): [number, number] {
-  const nums = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-  const pts: Array<[number, number]> = [];
-  for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i]!, nums[i + 1]!]);
-  const n = pts.length;
-  if (!n) return [0, 0];
-  let a = 0;
-  let cx = 0;
-  let cy = 0;
-  for (let i = 0; i < n; i++) {
-    const [x0, y0] = pts[i]!;
-    const [x1, y1] = pts[(i + 1) % n]!;
-    const cr = x0 * y1 - x1 * y0;
-    a += cr;
-    cx += (x0 + x1) * cr;
-    cy += (y0 + y1) * cr;
+  let area = 0;
+  let sx = 0;
+  let sy = 0;
+  const todos: Array<[number, number]> = [];
+  for (const trecho of d.split(/[Mm]/)) {
+    const nums = (trecho.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const pts: Array<[number, number]> = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i]!, nums[i + 1]!]);
+    todos.push(...pts);
+    let a = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, y0] = pts[i]!;
+      const [x1, y1] = pts[(i + 1) % pts.length]!;
+      const cr = x0 * y1 - x1 * y0;
+      a += cr;
+      cx += (x0 + x1) * cr;
+      cy += (y0 + y1) * cr;
+    }
+    // Soma com sinal: anel de sentido contrário (buraco) desconta.
+    area += a / 2;
+    sx += cx / 6;
+    sy += cy / 6;
   }
-  if (Math.abs(a) < 1e-9) return [pts.reduce((s, p) => s + p[0], 0) / n, pts.reduce((s, p) => s + p[1], 0) / n];
-  a *= 0.5;
-  return [cx / (6 * a), cy / (6 * a)];
+  const n = todos.length;
+  if (!n) return [0, 0];
+  if (Math.abs(area) < 1e-9) return [todos.reduce((s, p) => s + p[0], 0) / n, todos.reduce((s, p) => s + p[1], 0) / n];
+  return [sx / area, sy / area];
 }
 
 /**
@@ -255,4 +275,34 @@ export function formulariosPorEstado(marcadores: readonly MarcadorMapa[]): {
     .map(([uf, n]) => ({ uf, n, pct: (n / total) * 100 }))
     .sort((a, b) => b.n - a.n || a.uf.localeCompare(b.uf));
   return { total, estados };
+}
+
+/** Distância entre bolinhas vizinhas da mesma cidade, em pixels de tela (espiral de girassol). */
+const PASSO_DA_ESPIRAL = 3.4;
+const ANGULO_DOURADO = 2.399963;
+
+/**
+ * Onde desenhar a bolinha: no ponto do município do cadastro; parceiros da mesma
+ * cidade em espiral em volta dele, com distância fixa em PIXELS (`px` = unidades
+ * do desenho por pixel), para o cacho continuar justo na cidade em qualquer zoom.
+ * No desenho do estado usa o ponto do estado; sem ele, `null` (não desenha).
+ */
+export function posicaoDaBolinha(m: MarcadorMapa, px: number, noEstado: boolean): [number, number] | null {
+  const base = noEstado ? (m.ex !== null && m.ey !== null ? [m.ex, m.ey] : null) : [m.x, m.y];
+  if (!base) return null;
+  if (m.ordem === 0) return [base[0]!, base[1]!];
+  const r = PASSO_DA_ESPIRAL * px * Math.sqrt(m.ordem);
+  const a = m.ordem * ANGULO_DOURADO;
+  return [base[0]! + r * Math.cos(a), base[1]! + r * Math.sin(a)];
+}
+
+/** Ordem de novo, por `UF|cidade`, só entre os marcadores visíveis (depois dos filtros). */
+export function renumerarPorCidade(marcadores: readonly MarcadorMapa[]): MarcadorMapa[] {
+  const contagem = new Map<string, number>();
+  return marcadores.map((m) => {
+    const chave = `${m.uf}|${m.cidade}`;
+    const ordem = contagem.get(chave) ?? 0;
+    contagem.set(chave, ordem + 1);
+    return ordem === m.ordem ? m : { ...m, ordem };
+  });
 }
