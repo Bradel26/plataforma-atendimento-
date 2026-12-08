@@ -1,0 +1,43 @@
+/**
+ * Mapa da esteira Starlink: os vínculos do escopo (filtros da tela + carteira +
+ * operações permitidas, como Kanban e Lista) agrupados por microrregião.
+ * Lê só id, nome, etapa e UF/cidade; 1 minuto em cache por usuário e filtros
+ * (limpo a cada gravação na esteira).
+ */
+import type { Operacao } from '@prisma/client';
+import { prisma } from '../../../lib/prisma';
+import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
+import { cacheDaEsteira } from '../cachesDaEsteira';
+import { whereDaConsulta } from '../consultas.service';
+import type { FiltrosEsteira } from '../filtros';
+import { agregarMapa, type RespostaMapa } from './mapa';
+
+const mapaEmCache = cacheDaEsteira<RespostaMapa>();
+
+export function mapaDaOperacao(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaMapa> {
+  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${operacao}:${JSON.stringify(filtros)}`;
+  return mapaEmCache.obter(chave, () => calcularMapa(operacao, filtros));
+}
+
+async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaMapa> {
+  const where = await whereDaConsulta(operacao, filtros, new Date());
+  const vinculos = await prisma.credenciamento.findMany({
+    where,
+    select: {
+      id: true,
+      contato: { select: { nome: true, cidade: true, uf: true } },
+      conta: { select: { nome: true, cidade: true, uf: true } },
+      estagio: { select: { chave: true } },
+    },
+  });
+  return agregarMapa(
+    vinculos.map((v) => ({
+      id: v.id,
+      nome: v.conta?.nome ?? v.contato.nome,
+      // Como no card: a do contato, senão a da conta.
+      cidade: v.contato.cidade ?? v.conta?.cidade ?? null,
+      uf: v.contato.uf ?? v.conta?.uf ?? null,
+      etapa: v.estagio.chave ?? '',
+    })),
+  );
+}

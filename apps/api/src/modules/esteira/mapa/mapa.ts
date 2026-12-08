@@ -28,13 +28,13 @@ export type RespostaMapa = {
 };
 
 const MUNICIPIOS = geo.municipios as Record<string, { municipio: string; regiao: string }>;
-const CENTROIDES = geo.centroides as Record<string, [number, number]>;
+const CENTROIDES: Record<string, number[]> = geo.centroides;
 const ANGULO_DOURADO = 2.399963;
 
 export function normalizarMunicipio(s: string): string {
   return s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/\p{M}/gu, '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ');
@@ -55,8 +55,8 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
   for (const p of pontos) {
     const uf = p.uf?.trim().toUpperCase();
     const achado = uf && p.cidade ? MUNICIPIOS[`${uf}|${normalizarMunicipio(p.cidade)}`] : undefined;
-    const centro = achado && CENTROIDES[`${uf}|${achado.regiao}`];
-    if (!uf || !achado || !centro) {
+    const [cx, cy] = (achado && CENTROIDES[`${uf}|${achado.regiao}`]) || [];
+    if (!uf || !achado || cx === undefined || cy === undefined) {
       semLocalizacao += 1;
       continue;
     }
@@ -72,8 +72,8 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       cidade: achado.municipio,
       microrregiao: achado.regiao,
       etapa: p.etapa,
-      x: r1(centro[0] + dx),
-      y: r1(centro[1] + dy),
+      x: r1(cx + dx),
+      y: r1(cy + dy),
     });
   }
   const max = Object.values(regioes).reduce((m, r) => Math.max(m, r.total), 0);
