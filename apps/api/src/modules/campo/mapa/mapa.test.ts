@@ -42,3 +42,13 @@ describe('agregarMapa', () => {
     expect(agregarMapa([])).toEqual({ regioes: {}, marcadores: [], semLocalizacao: 0, max: 0 });
   });
 });
+
+describe('nomes atuais do IBGE', () => {
+  it('todo município de PA, TO, MA e GO (lista do IBGE) aparece no mapa', async () => {
+    const ibge = (await import('./ibge-municipios.fixture.json')).default as Record<string, string[]>;
+    const fora = Object.entries(ibge).flatMap(([uf, nomes]) =>
+      nomes.filter((cidade) => agregarMapa([ponto({ uf, cidade })]).semLocalizacao > 0).map((c) => `${uf}|${c}`),
+    );
+    expect(fora).toEqual([]);
+  });
+});

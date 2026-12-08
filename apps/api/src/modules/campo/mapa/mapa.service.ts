@@ -1,5 +1,5 @@
 /**
- * Mapa da esteira Starlink: os vínculos do escopo (filtros da tela + carteira +
+ * Mapa do Campo Starlink: os vínculos do escopo (filtros da tela + carteira +
  * operações permitidas, como Kanban e Lista) agrupados por microrregião.
  * Lê só id, nome, etapa e UF/cidade; 1 minuto em cache por usuário e filtros
  * (limpo a cada gravação na esteira).

@@ -1,5 +1,5 @@
 /**
- * Mapa da esteira Starlink: agrupa os parceiros por `UF|microrregião` (PA, TO,
+ * Mapa do Campo Starlink: agrupa os parceiros por `UF|microrregião` (PA, TO,
  * MA e GO — a geometria vem do site de prospecção) e posiciona uma bolinha por
  * parceiro em volta do centroide da microrregião, no SVG da visão geral.
  * Função pura: a consulta e a carteira ficam em `mapa.service.ts`.
@@ -27,7 +27,22 @@ export type RespostaMapa = {
   max: number;
 };
 
-const MUNICIPIOS = geo.municipios as Record<string, { municipio: string; regiao: string }>;
+const INDICE = geo.municipios as Record<string, { municipio: string; regiao: string }>;
+
+/**
+ * Nomes atuais do IBGE (os que o CRM sugere) que a geometria do site de
+ * prospecção traz com o nome antigo, ou nem traz (municípios mais novos: entram
+ * na microrregião do IBGE, sem desenho próprio no detalhe do estado).
+ */
+const NOMES_ATUAIS: Record<string, { municipio: string; regiao: string }> = {
+  'PA|eldorado do carajas': INDICE['PA|eldorado dos carajas']!,
+  'PA|santa izabel do para': INDICE['PA|santa isabel do para']!,
+  'TO|tabocao': INDICE['TO|fortaleza do tabocao']!,
+  'TO|sao valerio': INDICE['TO|sao valerio da natividade']!,
+  'PA|mojui dos campos': { municipio: 'Mojuí dos Campos', regiao: 'Santarém' },
+  'MA|ribeiraozinho do maranhao': { municipio: 'Ribeirãozinho do Maranhão', regiao: 'Imperatriz' },
+};
+const MUNICIPIOS = { ...INDICE, ...NOMES_ATUAIS };
 const CENTROIDES: Record<string, number[]> = geo.centroides;
 const ANGULO_DOURADO = 2.399963;
 

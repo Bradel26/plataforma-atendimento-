@@ -2,7 +2,7 @@
 // repositorio marketingbradel-crypto/prospeccao-starlink) nos arquivos que a plataforma usa:
 //   apps/web/public/geo/visao-geral.json  — microrregioes dos 4 estados + contornos
 //   apps/web/public/geo/{pa,to,ma,go}.json — detalhe de cada estado (municipios + microrregioes)
-//   apps/api/src/modules/esteira/mapa/geo-indice.json — municipio -> microrregiao e centroides
+//   apps/api/src/modules/campo/mapa/geo-indice.json — municipio -> microrregiao e centroides
 // Uso: node scripts/geo/dividir-geo.mjs <geo.json> <state-outlines.json>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -74,5 +74,5 @@ const municipios = {};
 for (const v of Object.values(geo.muni_index)) {
   municipios[`${v.uf}|${norm(v.municipio)}`] = { municipio: v.municipio, regiao: v.regiao };
 }
-escrever('apps/api/src/modules/esteira/mapa/geo-indice.json', { municipios, centroides });
+escrever('apps/api/src/modules/campo/mapa/geo-indice.json', { municipios, centroides });
 console.log(`${Object.keys(municipios).length} municipios, ${Object.keys(centroides).length} microrregioes`);
