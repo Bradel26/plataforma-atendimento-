@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agregarMapa, normalizarMunicipio, type PontoMapa } from './mapa';
+import { agregarMapa, normalizarMunicipio, pendenciaVsm, type PontoMapa } from './mapa';
 
 const ponto = (p: Partial<PontoMapa>): PontoMapa => ({ id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', etapa: 'SL_AGUARDANDO', ...p });
 
@@ -39,8 +39,31 @@ describe('agregarMapa', () => {
     expect(r.marcadores).toEqual([]);
   });
 
+  it('leva origem, potencial, pendência e "já vendeu" para a bolinha (filtros da tela)', () => {
+    const r = agregarMapa([
+      ponto({ id: 'a', origem: 'FORMULARIO', potencial: 'MAIS_20', pendencia: 'FALTA_TREINAR', jaVendeu: true }),
+      ponto({ id: 'b' }),
+    ]);
+    expect(r.marcadores[0]).toMatchObject({ origem: 'FORMULARIO', potencial: 'MAIS_20', pendencia: 'FALTA_TREINAR', jaVendeu: true });
+    expect(r.marcadores[1]).toMatchObject({ origem: null, potencial: null, pendencia: 'SEM_CLASSIFICACAO', jaVendeu: false });
+  });
+
   it('vazio', () => {
     expect(agregarMapa([])).toEqual({ regioes: {}, marcadores: [], semLocalizacao: 0, max: 0 });
+  });
+});
+
+describe('pendenciaVsm (Status Vivensis do site de prospecção)', () => {
+  it('lê treinamento e contrato como os baldes dela', () => {
+    expect(pendenciaVsm(true, true)).toBe('SEM_PENDENCIA');
+    expect(pendenciaVsm(false, true)).toBe('FALTA_TREINAR');
+    expect(pendenciaVsm(true, false)).toBe('FALTA_CONTRATO');
+    expect(pendenciaVsm(null, false)).toBe('FALTA_CONTRATO');
+    expect(pendenciaVsm(false, false)).toBe('FALTA_TREINAR_CONTRATO');
+  });
+  it('sem resposta não é pendência: fica sem classificação', () => {
+    expect(pendenciaVsm(null, null)).toBe('SEM_CLASSIFICACAO');
+    expect(pendenciaVsm(true, null)).toBe('SEM_CLASSIFICACAO');
   });
 });
 

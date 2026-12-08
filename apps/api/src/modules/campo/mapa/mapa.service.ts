@@ -1,7 +1,7 @@
 /**
  * Mapa do Campo Starlink: os vínculos do escopo (filtros da tela + carteira +
  * operações permitidas, como Kanban e Lista) agrupados por microrregião.
- * Lê só id, nome, etapa e UF/cidade; 1 minuto em cache por usuário e filtros
+ * Lê só id, nome, etapa, UF/cidade e os campos Starlink dos filtros; 1 minuto em cache por usuário e filtros
  * (limpo a cada gravação na esteira).
  */
 import type { Operacao } from '@prisma/client';
@@ -10,7 +10,7 @@ import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
 import { whereDaConsulta } from '../../esteira/consultas.service';
 import type { FiltrosEsteira } from '../../esteira/filtros';
-import { agregarMapa, type RespostaMapa } from './mapa';
+import { agregarMapa, pendenciaVsm, type RespostaMapa } from './mapa';
 
 const mapaEmCache = cacheDaEsteira<RespostaMapa>();
 
@@ -29,6 +29,7 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       conta: { select: { nome: true, cidade: true, uf: true } },
       estagio: { select: { chave: true } },
       responsavel: { select: { nome: true } },
+      starlink: { select: { origemLead: true, faixaPotencial: true, treinamento: true, contrato: true, jaVendeu: true } },
     },
   });
   return agregarMapa(
@@ -40,6 +41,10 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       uf: v.contato.uf ?? v.conta?.uf ?? null,
       etapa: v.estagio.chave ?? '',
       responsavel: v.responsavel?.nome ?? null,
+      origem: v.starlink?.origemLead ?? null,
+      potencial: v.starlink?.faixaPotencial ?? null,
+      pendencia: pendenciaVsm(v.starlink?.treinamento ?? null, v.starlink?.contrato ?? null),
+      jaVendeu: v.starlink?.jaVendeu === true,
     })),
   );
 }

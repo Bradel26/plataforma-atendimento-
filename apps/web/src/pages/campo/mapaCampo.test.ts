@@ -6,6 +6,7 @@ import {
   corDaEtapa,
   etapasDosGrupos,
   filtrarMarcadores,
+  formulariosPorEstado,
   nivelDeCalor,
   type MarcadorMapa,
 } from './mapaCampo';
@@ -53,7 +54,8 @@ describe('etapasDosGrupos', () => {
 });
 
 const m = (p: Partial<MarcadorMapa>): MarcadorMapa => ({
-  id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_AGUARDANDO', responsavel: null, x: 0, y: 0, ...p,
+  id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_AGUARDANDO', responsavel: null, x: 0, y: 0,
+  origem: null, potencial: null, pendencia: 'SEM_CLASSIFICACAO', jaVendeu: false, ...p,
 });
 const BASE: MarcadorMapa[] = [
   m({ id: '1', nome: 'Antenas Sul', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' }),
@@ -78,6 +80,42 @@ describe('filtrarMarcadores', () => {
   it('busca por nome, cidade ou responsável, sem acento e sem caixa', () => {
     expect(filtrarMarcadores(BASE, { busca: 'belem' }).map((x) => x.id)).toEqual(['2']);
     expect(filtrarMarcadores(BASE, { busca: 'ANA' }).map((x) => x.id)).toEqual(['1', '3']);
+  });
+});
+
+describe('filtros do site de prospecção', () => {
+  const L: MarcadorMapa[] = [
+    m({ id: 'f', origem: 'FORMULARIO', potencial: 'MAIS_20', pendencia: 'FALTA_TREINAR', jaVendeu: true }),
+    m({ id: 'v', origem: 'VSM', pendencia: 'SEM_PENDENCIA' }),
+    m({ id: 'n' }),
+  ];
+  const ids = (f: Parameters<typeof filtrarMarcadores>[1]) => filtrarMarcadores(L, f).map((x) => x.id);
+  it('origem, potencial e pendência pelo valor exato', () => {
+    expect(ids({ origem: 'FORMULARIO' })).toEqual(['f']);
+    expect(ids({ potencial: 'MAIS_20' })).toEqual(['f']);
+    expect(ids({ pendencia: 'SEM_PENDENCIA' })).toEqual(['v']);
+    expect(ids({ pendencia: 'SEM_CLASSIFICACAO' })).toEqual(['n']);
+  });
+  it('já fez venda: sim só os marcados; não inclui os sem resposta', () => {
+    expect(ids({ vendeu: 'sim' })).toEqual(['f']);
+    expect(ids({ vendeu: 'nao' })).toEqual(['v', 'n']);
+  });
+});
+
+describe('formulariosPorEstado', () => {
+  it('só origem Formulário, por UF, maior primeiro, com a fatia do total', () => {
+    const r = formulariosPorEstado([
+      m({ uf: 'GO', origem: 'FORMULARIO' }),
+      m({ uf: 'PA', origem: 'FORMULARIO' }),
+      m({ uf: 'PA', origem: 'FORMULARIO' }),
+      m({ uf: 'PA', origem: 'VSM' }),
+    ]);
+    expect(r.total).toBe(3);
+    expect(r.estados).toEqual([
+      { uf: 'PA', n: 2, pct: (2 / 3) * 100 },
+      { uf: 'GO', n: 1, pct: (1 / 3) * 100 },
+    ]);
+    expect(formulariosPorEstado([])).toEqual({ total: 0, estados: [] });
   });
 });
 

@@ -14,7 +14,15 @@ export type MarcadorMapa = {
   responsavel: string | null;
   x: number;
   y: number;
+  /** Origem do lead (`OrigemLeadStarlink`); FORMULARIO alimenta o bloco de formulários. */
+  origem: string | null;
+  /** Faixa de potencial (`FaixaPotencialStarlink`). */
+  potencial: string | null;
+  pendencia: PendenciaVsm;
+  jaVendeu: boolean;
 };
+/** Status Vivensis do site de prospecção (lido de treinamento + contrato na API). */
+export type PendenciaVsm = 'SEM_PENDENCIA' | 'FALTA_TREINAR' | 'FALTA_CONTRATO' | 'FALTA_TREINAR_CONTRATO' | 'SEM_CLASSIFICACAO';
 export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
 
 /** `GET /api/campo/mapa`: parceiros Starlink por microrregião (PA/TO/MA/GO). */
@@ -97,6 +105,26 @@ export const ROTULO_DA_ETAPA: Record<string, string> = {
   SL_DESCARTADO: 'Descartado',
 };
 
+/** Opções dos filtros, com os nomes do site de prospecção. */
+export const ORIGENS_DO_MAPA: ReadonlyArray<[string, string]> = [
+  ['VSM', 'VSM'],
+  ['FORMULARIO', 'Formulário'],
+  ['PROSPECCAO_ATIVA', 'Prospecção ativa'],
+  ['INDICACAO', 'Indicação'],
+  ['EVENTO', 'Evento'],
+  ['INBOUND_SITE', 'Site (inbound)'],
+];
+export const POTENCIAIS_DO_MAPA: ReadonlyArray<[string, string]> = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(
+  (n) => [`MAIS_${n}`, `${n}+ vendas/mês`],
+);
+export const PENDENCIAS_DO_MAPA: ReadonlyArray<[PendenciaVsm, string]> = [
+  ['SEM_PENDENCIA', 'Sem pendência'],
+  ['FALTA_TREINAR', 'Falta treinar'],
+  ['FALTA_CONTRATO', 'Falta assinar contrato'],
+  ['FALTA_TREINAR_CONTRATO', 'Falta treinar e assinar contrato'],
+  ['SEM_CLASSIFICACAO', 'Sem classificação'],
+];
+
 /** Municípios de uma microrregião, para filtrar a Lista por cidade. */
 export function cidadesDaMicrorregiao(geo: Pick<GeoEstado, 'municipios'>, microrregiao: string): string[] {
   return geo.municipios.filter((m) => m.rg === microrregiao).map((m) => m.n);
@@ -144,6 +172,11 @@ export type FiltroMapa = {
   /** Início do funil: aguardando contato ou em atendimento. */
   soPotenciais?: boolean;
   busca?: string;
+  origem?: string;
+  potencial?: string;
+  pendencia?: PendenciaVsm;
+  /** Já fez venda: 'nao' inclui quem não respondeu (como no site dela). */
+  vendeu?: 'sim' | 'nao';
 };
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
@@ -160,6 +193,10 @@ export function filtrarMarcadores(marcadores: readonly MarcadorMapa[], f: Filtro
       (!f.responsavel || m.responsavel === f.responsavel) &&
       (!f.soProntos || m.etapa === 'SL_PRONTO_VENDA') &&
       (!f.soPotenciais || POTENCIAIS.has(m.etapa)) &&
+      (!f.origem || m.origem === f.origem) &&
+      (!f.potencial || m.potencial === f.potencial) &&
+      (!f.pendencia || m.pendencia === f.pendencia) &&
+      (!f.vendeu || m.jaVendeu === (f.vendeu === 'sim')) &&
       (!busca || [m.nome, m.cidade, m.responsavel ?? ''].some((t) => semAcento(t).includes(busca))),
   );
 }
@@ -173,4 +210,18 @@ export function agruparPorRegiao(marcadores: readonly MarcadorMapa[]): { regioes
     if (m.etapa === 'SL_PRONTO_VENDA') r.prontos += 1;
   }
   return { regioes, max: Object.values(regioes).reduce((x, r) => Math.max(x, r.total), 0) };
+}
+
+/** Bloco "Formulários": parceiros de origem Formulário por UF, maior primeiro, com a fatia do total. */
+export function formulariosPorEstado(marcadores: readonly MarcadorMapa[]): {
+  total: number;
+  estados: Array<{ uf: string; n: number; pct: number }>;
+} {
+  const porUf = new Map<string, number>();
+  for (const m of marcadores) if (m.origem === 'FORMULARIO') porUf.set(m.uf, (porUf.get(m.uf) ?? 0) + 1);
+  const total = [...porUf.values()].reduce((a, b) => a + b, 0);
+  const estados = [...porUf]
+    .map(([uf, n]) => ({ uf, n, pct: (n / total) * 100 }))
+    .sort((a, b) => b.n - a.n || a.uf.localeCompare(b.uf));
+  return { total, estados };
 }

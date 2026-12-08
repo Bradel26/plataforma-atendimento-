@@ -10,15 +10,20 @@ import {
   CALOR,
   CALOR_ESCURO_ZERO,
   GRUPOS_DO_MAPA,
+  ORIGENS_DO_MAPA,
+  PENDENCIAS_DO_MAPA,
+  POTENCIAIS_DO_MAPA,
   ROTULO_DA_ETAPA,
   UFS_DO_MAPA,
   agruparPorRegiao,
   centroideDoPath,
   corDaEtapa,
   filtrarMarcadores,
+  formulariosPorEstado,
   nivelDeCalor,
   resumoParaAbrir,
   type FiltroMapa,
+  type PendenciaVsm,
   type GeoEstado,
   type GeoVisaoGeral,
   type MarcadorMapa,
@@ -197,6 +202,46 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               ))}
             </Select>
           </Campo>
+          <Campo rotulo="Origem">
+            <Select value={filtro.origem ?? ''} onChange={(e) => mudar({ origem: e.target.value || undefined })}>
+              <option value="">Todas</option>
+              {ORIGENS_DO_MAPA.map(([v, r]) => (
+                <option key={v} value={v}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Potencial (vendas/mês)">
+            <Select value={filtro.potencial ?? ''} onChange={(e) => mudar({ potencial: e.target.value || undefined })}>
+              <option value="">Todos</option>
+              {POTENCIAIS_DO_MAPA.map(([v, r]) => (
+                <option key={v} value={v}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Pendência (VSM)">
+            <Select
+              value={filtro.pendencia ?? ''}
+              onChange={(e) => mudar({ pendencia: (e.target.value || undefined) as PendenciaVsm | undefined })}
+            >
+              <option value="">Todas</option>
+              {PENDENCIAS_DO_MAPA.map(([v, r]) => (
+                <option key={v} value={v}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Já fez venda?">
+            <Select value={filtro.vendeu ?? ''} onChange={(e) => mudar({ vendeu: (e.target.value || undefined) as FiltroMapa['vendeu'] })}>
+              <option value="">Todos</option>
+              <option value="sim">Sim</option>
+              <option value="nao">Não</option>
+            </Select>
+          </Campo>
           <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={!!filtro.soProntos} onChange={(e) => mudar({ soProntos: e.target.checked || undefined })} />
@@ -263,6 +308,14 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
           semLocalizacao={dados?.semLocalizacao ?? 0}
           ufAtivo={filtro.uf}
           aoEscolherUf={(uf) => mudar({ uf: filtro.uf === uf ? undefined : uf, microrregiao: undefined })}
+          origemAtiva={filtro.origem}
+          aoEscolherFormularios={(uf) =>
+            mudar(
+              filtro.uf === uf && filtro.origem === 'FORMULARIO'
+                ? { uf: undefined, origem: undefined, microrregiao: undefined }
+                : { uf, origem: 'FORMULARIO', microrregiao: undefined },
+            )
+          }
         />
       </div>
 
@@ -353,12 +406,18 @@ function Indicadores({
   semLocalizacao,
   ufAtivo,
   aoEscolherUf,
+  origemAtiva,
+  aoEscolherFormularios,
 }: {
   marcadores: readonly MarcadorMapa[];
   semLocalizacao: number;
   ufAtivo: string | undefined;
   aoEscolherUf: (uf: string) => void;
+  origemAtiva: string | undefined;
+  aoEscolherFormularios: (uf: string) => void;
 }) {
+  const formularios = formulariosPorEstado(marcadores);
+  const doVsm = marcadores.filter((m) => m.origem === 'VSM').length;
   const [chave, setChave] = useState('parceiros');
   const metrica = METRICAS.find((m) => m.chave === chave) ?? METRICAS[0]!;
   const base = marcadores.length;
@@ -392,7 +451,9 @@ function Indicadores({
           <p className="text-5xl font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-50">{total}</p>
           <p className="text-xs text-slate-600 dark:text-slate-400">
             {chave === 'parceiros' ? (
-              <>parceiros Starlink da carteira com localização no mapa</>
+              <>
+                <strong className="tabular-nums">{doVsm}</strong> VSM + <strong className="tabular-nums">{base - doVsm}</strong> de outras origens
+              </>
             ) : (
               <>
                 <strong>{pct(total, base)}</strong> dos {base} parceiros da seleção
@@ -436,6 +497,50 @@ function Indicadores({
               );
             })}
           </div>
+        </div>
+        <div className="rounded-xl border-l-4 border-[#e8811f] bg-slate-50 p-4 dark:bg-slate-800/60">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total de parceiros de formulários</p>
+          <p className="text-5xl font-extrabold leading-tight tabular-nums text-[#e8811f]">{formularios.total}</p>
+          <p className="text-xs text-slate-600 dark:text-slate-400">captados pelo formulário de credenciamento</p>
+        </div>
+        <div>
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Formulários por estado</p>
+          {formularios.total === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum parceiro de formulário nos filtros atuais.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {formularios.estados.map((u) => {
+                const ativo = ufAtivo === u.uf && origemAtiva === 'FORMULARIO';
+                const fatia = `${u.pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+                return (
+                  <button
+                    key={u.uf}
+                    type="button"
+                    aria-pressed={ativo}
+                    title={`${NOME_UF[u.uf] ?? u.uf}: parceiros de formulário — clique para filtrar o mapa e a lista`}
+                    onClick={() => aoEscolherFormularios(u.uf)}
+                    className={`rounded-lg border p-3 text-left transition ${
+                      ativo
+                        ? 'border-[#e8811f] ring-1 ring-[#e8811f]'
+                        : 'border-slate-200 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'
+                    }`}
+                  >
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="text-base font-extrabold tracking-wide text-slate-900 dark:text-slate-100">{u.uf}</span>
+                      <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{u.n}</span>
+                    </span>
+                    <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <span className="block h-full rounded-full bg-[#e8811f]" style={{ width: `${u.pct}%` }} />
+                    </span>
+                    <span className="mt-1.5 flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>{fatia} do total</span>
+                      <span className="font-semibold text-[#e8811f]">{fatia}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         {semLocalizacao > 0 && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">

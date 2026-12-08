@@ -6,7 +6,20 @@
  */
 import geo from './geo-indice.json';
 
-export type PontoMapa = { id: string; nome: string; uf: string | null; cidade: string | null; etapa: string; responsavel?: string | null };
+/** Status Vivensis do site de prospecção (baldes exclusivos), lido de treinamento + contrato. */
+export type PendenciaVsm = 'SEM_PENDENCIA' | 'FALTA_TREINAR' | 'FALTA_CONTRATO' | 'FALTA_TREINAR_CONTRATO' | 'SEM_CLASSIFICACAO';
+
+/** Campos Starlink que viram filtro na tela (origem do lead, faixa de potencial, pendência, já vendeu). */
+type CamposDeFiltro = { origem: string | null; potencial: string | null; pendencia: PendenciaVsm; jaVendeu: boolean };
+
+export type PontoMapa = {
+  id: string;
+  nome: string;
+  uf: string | null;
+  cidade: string | null;
+  etapa: string;
+  responsavel?: string | null;
+} & Partial<CamposDeFiltro>;
 
 export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
 export type MarcadorMapa = {
@@ -19,7 +32,20 @@ export type MarcadorMapa = {
   responsavel: string | null;
   x: number;
   y: number;
-};
+} & CamposDeFiltro;
+
+/**
+ * Como a importação gravou a pendência do site dela: falta treinar → treinamento
+ * NÃO; falta contrato → contrato NÃO; sem pendência → os dois SIM. Não respondido
+ * (NULL) nunca é tratado como NÃO.
+ */
+export function pendenciaVsm(treinamento: boolean | null, contrato: boolean | null): PendenciaVsm {
+  if (treinamento === false && contrato === false) return 'FALTA_TREINAR_CONTRATO';
+  if (treinamento === false) return 'FALTA_TREINAR';
+  if (contrato === false) return 'FALTA_CONTRATO';
+  if (treinamento === true && contrato === true) return 'SEM_PENDENCIA';
+  return 'SEM_CLASSIFICACAO';
+}
 export type RespostaMapa = {
   regioes: Record<string, RegiaoMapa>;
   marcadores: MarcadorMapa[];
@@ -89,6 +115,10 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       microrregiao: achado.regiao,
       etapa: p.etapa,
       responsavel: p.responsavel ?? null,
+      origem: p.origem ?? null,
+      potencial: p.potencial ?? null,
+      pendencia: p.pendencia ?? 'SEM_CLASSIFICACAO',
+      jaVendeu: p.jaVendeu ?? false,
       x: r1(cx + dx),
       y: r1(cy + dy),
     });
