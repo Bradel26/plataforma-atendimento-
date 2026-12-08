@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { centroideDoPath, cidadesDaMicrorregiao, corDaEtapa, etapasDosGrupos, nivelDeCalor } from './mapaCampo';
+import {
+  agruparPorRegiao,
+  centroideDoPath,
+  cidadesDaMicrorregiao,
+  corDaEtapa,
+  etapasDosGrupos,
+  filtrarMarcadores,
+  nivelDeCalor,
+  type MarcadorMapa,
+} from './mapaCampo';
 
 describe('nivelDeCalor', () => {
   it('zero é sem cor; escala até 6', () => {
@@ -12,10 +21,10 @@ describe('nivelDeCalor', () => {
 });
 
 describe('corDaEtapa', () => {
-  it('pronto para venda é a cor de bom; etapa desconhecida é neutra', () => {
-    expect(corDaEtapa('SL_PRONTO_VENDA')).toBe('var(--estado-bom)');
-    expect(corDaEtapa('SL_DESCARTADO')).toBe('var(--estado-neutro)');
-    expect(corDaEtapa('???')).toBe('var(--estado-neutro)');
+  it('cores do site de prospecção: pronto verde, saída vermelha, desconhecida cinza', () => {
+    expect(corDaEtapa('SL_PRONTO_VENDA')).toBe('#2e9e5b');
+    expect(corDaEtapa('SL_DESCARTADO')).toBe('#cc3a26');
+    expect(corDaEtapa('???')).toBe('#9aa0ac');
     expect(corDaEtapa('SL_AGUARDANDO')).not.toBe(corDaEtapa('SL_EM_ATENDIMENTO'));
   });
 });
@@ -40,5 +49,43 @@ describe('etapasDosGrupos', () => {
   });
   it('pendência e aguardando têm cores diferentes', () => {
     expect(corDaEtapa('SL_MEI')).not.toBe(corDaEtapa('SL_AGUARDANDO'));
+  });
+});
+
+const m = (p: Partial<MarcadorMapa>): MarcadorMapa => ({
+  id: 'x', nome: 'Parceiro', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_AGUARDANDO', responsavel: null, x: 0, y: 0, ...p,
+});
+const BASE: MarcadorMapa[] = [
+  m({ id: '1', nome: 'Antenas Sul', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' }),
+  m({ id: '2', nome: 'Net Belém', uf: 'PA', cidade: 'Belém', microrregiao: 'Belém', etapa: 'SL_EM_ATENDIMENTO' }),
+  m({ id: '3', nome: 'Goiás Telecom', uf: 'GO', cidade: 'Goiânia', microrregiao: 'Goiânia', etapa: 'SL_MEI', responsavel: 'Ana' }),
+];
+
+describe('filtrarMarcadores', () => {
+  it('sem filtro, todos', () => {
+    expect(filtrarMarcadores(BASE, {})).toHaveLength(3);
+  });
+  it('estado, microrregião, grupo e responsável combinam com E', () => {
+    expect(filtrarMarcadores(BASE, { uf: 'PA' }).map((x) => x.id)).toEqual(['1', '2']);
+    expect(filtrarMarcadores(BASE, { uf: 'PA', microrregiao: 'Belém' }).map((x) => x.id)).toEqual(['2']);
+    expect(filtrarMarcadores(BASE, { grupo: 'pendencia' }).map((x) => x.id)).toEqual(['3']);
+    expect(filtrarMarcadores(BASE, { responsavel: 'Ana', uf: 'GO' }).map((x) => x.id)).toEqual(['3']);
+  });
+  it('só pronto p/ venda e só potenciais (aguardando ou em atendimento)', () => {
+    expect(filtrarMarcadores(BASE, { soProntos: true }).map((x) => x.id)).toEqual(['1']);
+    expect(filtrarMarcadores(BASE, { soPotenciais: true }).map((x) => x.id)).toEqual(['2']);
+  });
+  it('busca por nome, cidade ou responsável, sem acento e sem caixa', () => {
+    expect(filtrarMarcadores(BASE, { busca: 'belem' }).map((x) => x.id)).toEqual(['2']);
+    expect(filtrarMarcadores(BASE, { busca: 'ANA' }).map((x) => x.id)).toEqual(['1', '3']);
+  });
+});
+
+describe('agruparPorRegiao', () => {
+  it('total e prontos por microrregião; máximo', () => {
+    const r = agruparPorRegiao(BASE);
+    expect(r.regioes['PA|Marabá']).toEqual({ uf: 'PA', microrregiao: 'Marabá', total: 1, prontos: 1 });
+    expect(r.max).toBe(1);
+    expect(agruparPorRegiao([]).max).toBe(0);
   });
 });

@@ -1,22 +1,28 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
-import { Alerta, Button, EmptyState } from '../../components/ui';
-import { Segmentado } from '../../components/ui/Pagina';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react';
+import { Alerta, Button, EmptyState, Input, Select } from '../../components/ui';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
+import { useToast } from '../../components/ui/Toast';
+import { useTema } from '../../features/tema/TemaProvider';
 import { ApiError, api } from '../../lib/api';
 import type { EstruturaEsteira, VinculoResumo } from '../../lib/esteiraTypes';
-import { ESTADO } from '../../lib/viz';
 import { DetalheVinculo } from '../esteira/DetalheVinculo';
 import {
+  CALOR,
+  CALOR_ESCURO_ZERO,
   GRUPOS_DO_MAPA,
   ROTULO_DA_ETAPA,
   UFS_DO_MAPA,
+  agruparPorRegiao,
   centroideDoPath,
   corDaEtapa,
-  etapasDosGrupos,
+  filtrarMarcadores,
   nivelDeCalor,
   resumoParaAbrir,
+  type FiltroMapa,
   type GeoEstado,
   type GeoVisaoGeral,
+  type MarcadorMapa,
+  type RegiaoMapa,
   type RespostaMapa,
 } from './mapaCampo';
 
@@ -35,54 +41,61 @@ function geometria<T>(arquivo: string): Promise<T> {
   return p as Promise<T>;
 }
 
-/** Opacidade do calor por nível (0 = sem parceiro). */
-const OPACIDADE = [0, 0.14, 0.26, 0.38, 0.52, 0.68, 0.85];
+const NOME_UF: Record<string, string> = { PA: 'Pará', TO: 'Tocantins', MA: 'Maranhão', GO: 'Goiás' };
+/** Linhas da lista desenhadas de uma vez (o resto entra ao refinar a busca/filtros). */
+const LIMITE_DA_LISTA = 300;
+const ALTURA_DO_MAPA = 700;
+
 type Dica = { x: number; y: number; titulo: string; linhas: string[] };
 type Caixa = { x: number; y: number; w: number; h: number };
-type Selecao = { uf: string; microrregiao: string };
 
 /**
- * Mapa do Campo Starlink (PA, TO, MA, GO): microrregiões coloridas pela
- * quantidade de parceiros Starlink da carteira e, na visão geral, uma bolinha
- * por parceiro na cor da etapa. Com um estado escolhido, mostra o estado com o
- * nome e o total de cada microrregião. Clicar na microrregião lista os
- * parceiros dela embaixo; quem tem a Esteira abre o cartão do parceiro.
+ * Mapa do Campo Starlink, no formato do site de prospecção: filtros à
+ * esquerda, mapa de calor por microrregião no centro (bolinha por parceiro na
+ * cor da etapa; com um estado escolhido, desce para o estado com nome e total
+ * de cada microrregião), indicadores por estado à direita e a lista dos
+ * parceiros embaixo. A consulta traz a carteira Starlink inteira uma vez; os
+ * filtros rodam aqui, na hora.
  */
 export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
-  const [uf, setUf] = useState<string>('');
-  const [grupos, setGrupos] = useState<string[]>([]);
-  const [selecao, setSelecao] = useState<Selecao | null>(null);
+  const mostrar = useToast();
+  const [filtro, setFiltro] = useState<FiltroMapa>({});
   const [dados, setDados] = useState<RespostaMapa | null>(null);
-  const [geo, setGeo] = useState<GeoVisaoGeral | GeoEstado | null>(null);
+  const [visaoGeral, setVisaoGeral] = useState<GeoVisaoGeral | null>(null);
+  const [geoUf, setGeoUf] = useState<GeoEstado | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [aberto, setAberto] = useState<VinculoResumo | null>(null);
   const [estrutura, setEstrutura] = useState<EstruturaEsteira | null>(null);
   const [dica, setDica] = useState<Dica | null>(null);
 
-  const caminho = useMemo(() => {
-    const q = new URLSearchParams();
-    if (uf) q.set('ufs', uf);
-    const etapas = etapasDosGrupos(grupos);
-    if (etapas.length) q.set('etapas', etapas.join(','));
-    return `/campo/mapa?${q.toString()}`;
-  }, [uf, grupos]);
-
+  // Carteira inteira (recarrega sem apagar a tela, ex.: depois de editar um parceiro).
   useEffect(() => {
     let ativo = true;
-    setErro(null);
-    setDados(null);
-    Promise.all([api.get<RespostaMapa>(caminho), uf ? geometria<GeoEstado>(uf.toLowerCase()) : geometria<GeoVisaoGeral>('visao-geral')])
+    Promise.all([api.get<RespostaMapa>('/campo/mapa'), geometria<GeoVisaoGeral>('visao-geral')])
       .then(([d, g]) => {
         if (!ativo) return;
+        setErro(null);
         setDados(d);
-        setGeo(g);
+        setVisaoGeral(g);
       })
       .catch((e) => ativo && setErro(e instanceof ApiError ? e.message : 'Falha ao carregar o mapa'));
     return () => {
       ativo = false;
     };
-  }, [caminho, uf, tentativa]);
+  }, [tentativa]);
+
+  // Detalhe do estado escolhido (municípios e microrregiões).
+  useEffect(() => {
+    if (!filtro.uf) return setGeoUf(null);
+    let ativo = true;
+    geometria<GeoEstado>(filtro.uf.toLowerCase())
+      .then((g) => ativo && setGeoUf(g))
+      .catch(() => ativo && setErro('Falha ao carregar o mapa'));
+    return () => {
+      ativo = false;
+    };
+  }, [filtro.uf]);
 
   // A gaveta do parceiro é a da Esteira: precisa da estrutura (etapas, campos) da Starlink.
   useEffect(() => {
@@ -90,24 +103,28 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
     api
       .get<EstruturaEsteira>('/esteiras/starlink/estrutura')
       .then(setEstrutura)
-      .catch(() => setErro('Não foi possível abrir o parceiro'));
-  }, [aberto, estrutura]);
+      .catch(() => {
+        setAberto(null);
+        mostrar('erro', 'Não foi possível abrir o parceiro');
+      });
+  }, [aberto, estrutura, mostrar]);
 
-  const mudarUf = (novo: string) => {
-    setUf(novo);
-    setSelecao(null);
-  };
-  const alternarGrupo = (chave: string) =>
-    setGrupos((atual) => (atual.includes(chave) ? atual.filter((g) => g !== chave) : [...atual, chave]));
+  const mudar = useCallback((p: Partial<FiltroMapa>) => setFiltro((f) => ({ ...f, ...p })), []);
+  const abrir = (m: MarcadorMapa) => podeAbrirCartao && setAberto(resumoParaAbrir(m.id, m.nome));
 
-  const daSelecao = useMemo(
-    () =>
-      selecao && dados
-        ? dados.marcadores
-            .filter((m) => m.uf === selecao.uf && m.microrregiao === selecao.microrregiao)
-            .sort((a, b) => a.cidade.localeCompare(b.cidade) || a.nome.localeCompare(b.nome))
-        : [],
-    [selecao, dados],
+  const todos = dados?.marcadores ?? [];
+  // O mapa mostra o filtro sem a microrregião (para ela continuar no contexto, em destaque);
+  // a lista e os indicadores, com ela.
+  const doMapa = useMemo(() => filtrarMarcadores(todos, { ...filtro, microrregiao: undefined }), [todos, filtro]);
+  const daLista = useMemo(() => filtrarMarcadores(todos, filtro), [todos, filtro]);
+  const calor = useMemo(() => agruparPorRegiao(doMapa), [doMapa]);
+  const responsaveis = useMemo(
+    () => [...new Set(todos.map((m) => m.responsavel).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b)),
+    [todos],
+  );
+  const microrregioes = useMemo(
+    () => (filtro.uf && visaoGeral ? visaoGeral.regioes.filter((r) => r.uf === filtro.uf).map((r) => r.n).sort((a, b) => a.localeCompare(b)) : []),
+    [filtro.uf, visaoGeral],
   );
 
   if (erro)
@@ -122,131 +139,150 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       </Alerta>
     );
 
-  const carregado = dados && geo && ('uf' in geo ? geo.uf === uf : !uf);
-  const totalNoMapa = dados ? Object.values(dados.regioes).reduce((s, r) => s + r.total, 0) : 0;
+  const geo = filtro.uf ? geoUf : visaoGeral;
+  const pronto = dados && geo && (!filtro.uf || geoUf?.uf === filtro.uf);
+  const temFiltro = Object.values(filtro).some((v) => v !== undefined && v !== '' && v !== false);
 
   return (
-    <div className="flex flex-col gap-4">
-      <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-[12.5px] font-semibold text-slate-500">Estado:</span>
-            <Segmentado
-              rotulo="Estado do mapa"
-              opcoes={[{ valor: '', rotulo: 'Todos' }, ...UFS_DO_MAPA.map((u) => ({ valor: u, rotulo: u }))]}
-              valor={uf}
-              aoMudar={mudarUf}
-            />
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[230px_minmax(0,1fr)] 2xl:grid-cols-[240px_minmax(0,1.35fr)_minmax(300px,0.95fr)]">
+      {/* Filtros */}
+      <Cartao
+        titulo="Filtros"
+        acao={
+          temFiltro ? (
+            <button type="button" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400" onClick={() => setFiltro({})}>
+              limpar
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Campo rotulo="Estado">
+            <Select value={filtro.uf ?? ''} onChange={(e) => mudar({ uf: e.target.value || undefined, microrregiao: undefined })}>
+              <option value="">Todos (PA, TO, MA, GO)</option>
+              {UFS_DO_MAPA.map((uf) => (
+                <option key={uf} value={uf}>
+                  {NOME_UF[uf]}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Microrregião">
+            <Select value={filtro.microrregiao ?? ''} disabled={!filtro.uf} onChange={(e) => mudar({ microrregiao: e.target.value || undefined })}>
+              <option value="">{filtro.uf ? 'Todas' : 'Escolha um estado'}</option>
+              {microrregioes.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Etapa">
+            <Select value={filtro.grupo ?? ''} onChange={(e) => mudar({ grupo: e.target.value || undefined })}>
+              <option value="">Todas</option>
+              {GRUPOS_DO_MAPA.map((g) => (
+                <option key={g.chave} value={g.chave}>
+                  {g.rotulo}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Responsável">
+            <Select value={filtro.responsavel ?? ''} onChange={(e) => mudar({ responsavel: e.target.value || undefined })}>
+              <option value="">Todos</option>
+              {responsaveis.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={!!filtro.soProntos} onChange={(e) => mudar({ soProntos: e.target.checked || undefined })} />
+              Só pronto p/ venda
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={!!filtro.soPotenciais} onChange={(e) => mudar({ soPotenciais: e.target.checked || undefined })} />
+              Só potenciais
+            </label>
           </div>
-          {dados && (
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              <strong className="tabular-nums">{totalNoMapa}</strong> parceiro{totalNoMapa === 1 ? '' : 's'} no mapa
-              {dados.semLocalizacao > 0 && (
-                <>
-                  {' · '}
-                  <span className="tabular-nums">{dados.semLocalizacao}</span> sem localização (sem cidade ou fora de PA, TO, MA e GO)
-                </>
-              )}
-            </p>
-          )}
         </div>
+      </Cartao>
 
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por etapa">
-          {GRUPOS_DO_MAPA.map((g) => {
-            const ativo = grupos.includes(g.chave);
-            return (
-              <button
-                key={g.chave}
-                type="button"
-                aria-pressed={ativo}
-                onClick={() => alternarGrupo(g.chave)}
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
-                  ativo
-                    ? 'border-slate-700 bg-slate-800 text-white dark:border-slate-300 dark:bg-slate-200 dark:text-slate-900'
-                    : 'border-slate-200 text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: g.cor }} aria-hidden />
-                {g.rotulo}
-              </button>
-            );
-          })}
-          {grupos.length > 0 && (
-            <Button variante="neutro" tamanho="sm" onClick={() => setGrupos([])}>
-              Todas as etapas
-            </Button>
-          )}
-        </div>
-
-        {!carregado ? (
-          <SkeletonBloco className="h-[620px]" />
+      {/* Mapa */}
+      <Cartao
+        titulo="Mapa de prospecção"
+        subtitulo={
+          filtro.microrregiao
+            ? `Microrregião: ${filtro.microrregiao} · ${filtro.uf}`
+            : filtro.uf
+              ? `${NOME_UF[filtro.uf]} por microrregião · clique numa região para filtrar`
+              : 'Concentração de parceiros por microrregião · bolinhas = parceiros por etapa'
+        }
+      >
+        {!pronto ? (
+          <SkeletonBloco className="h-[700px]" />
         ) : (
           <Desenho
-            chave={uf || 'geral'}
+            chave={filtro.uf ?? 'geral'}
             geo={geo}
-            dados={dados}
-            selecao={selecao}
+            regioes={calor.regioes}
+            maxGeral={calor.max}
+            marcadores={doMapa}
+            selecao={filtro.microrregiao && filtro.uf ? `${filtro.uf}|${filtro.microrregiao}` : null}
             aoDica={setDica}
-            aoClicarRegiao={(u, mr) =>
-              setSelecao((s) => (s && s.uf === u && s.microrregiao === mr ? null : { uf: u, microrregiao: mr }))
+            aoClicarRegiao={(uf, mr) =>
+              mudar(filtro.uf === uf && filtro.microrregiao === mr ? { microrregiao: undefined } : { uf, microrregiao: mr })
             }
-            aoClicarParceiro={(id, nome) => podeAbrirCartao && setAberto(resumoParaAbrir(id, nome))}
+            aoClicarParceiro={abrir}
           />
         )}
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-6 rounded-sm" style={{ background: `linear-gradient(90deg, transparent, ${ESTADO.grave})` }} aria-hidden />
-            mais parceiros na microrregião
-          </span>
-          <span className="ml-auto">Role para aproximar, arraste para mover, clique na microrregião para ver os parceiros dela.</span>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+          <span>Menos parceiros</span>
+          {CALOR.slice(1).map((c) => (
+            <i key={c} className="inline-block h-2.5 w-6 rounded-sm" style={{ background: c }} aria-hidden />
+          ))}
+          <span>Mais parceiros</span>
+          {filtro.uf && <span className="text-slate-400">· escala relativa ao estado</span>}
         </div>
-      </section>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+          {GRUPOS_DO_MAPA.map((g) => (
+            <span key={g.chave} className="flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white dark:ring-slate-900" style={{ background: g.cor }} aria-hidden />
+              {g.rotulo}
+            </span>
+          ))}
+        </div>
+      </Cartao>
 
-      {selecao && (
-        <section className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              {selecao.microrregiao} · {selecao.uf}{' '}
-              <span className="font-normal tabular-nums text-slate-500">({daSelecao.length})</span>
-            </h2>
-            <Button variante="neutro" tamanho="sm" onClick={() => setSelecao(null)}>
-              Fechar
-            </Button>
-          </div>
-          {daSelecao.length === 0 ? (
-            <EmptyState titulo="Nenhum parceiro nesta microrregião" descricao="Com os filtros atuais, ninguém da sua carteira está aqui." />
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {daSelecao.map((m) => {
-                const conteudo = (
-                  <>
-                    <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: corDaEtapa(m.etapa) }} aria-hidden />
-                    <span className="min-w-0 flex-1 truncate font-medium text-slate-900 dark:text-slate-100">{m.nome}</span>
-                    <span className="hidden w-48 truncate text-slate-500 sm:block">{m.cidade}</span>
-                    <span className="w-40 truncate text-right text-slate-600 dark:text-slate-400">{ROTULO_DA_ETAPA[m.etapa] ?? m.etapa}</span>
-                  </>
-                );
-                return (
-                  <li key={m.id}>
-                    {podeAbrirCartao ? (
-                      <button
-                        type="button"
-                        onClick={() => setAberto(resumoParaAbrir(m.id, m.nome))}
-                        className="flex w-full items-center gap-3 px-1 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800/60"
-                      >
-                        {conteudo}
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-3 px-1 py-2 text-sm">{conteudo}</div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
+      {/* Indicadores por estado */}
+      <div className="lg:col-span-2 2xl:col-span-1">
+        <Indicadores
+          marcadores={doMapa}
+          semLocalizacao={dados?.semLocalizacao ?? 0}
+          ufAtivo={filtro.uf}
+          aoEscolherUf={(uf) => mudar({ uf: filtro.uf === uf ? undefined : uf, microrregiao: undefined })}
+        />
+      </div>
+
+      {/* Lista */}
+      <div className="lg:col-span-2 2xl:col-span-3">
+        <Cartao
+          titulo={`Parceiros (${daLista.length})`}
+          acao={
+            <Input
+              type="search"
+              placeholder="Buscar nome, cidade, responsável…"
+              value={filtro.busca ?? ''}
+              onChange={(e) => mudar({ busca: e.target.value || undefined })}
+              className="w-72 max-w-full"
+            />
+          }
+        >
+          <ListaDeParceiros itens={daLista} podeAbrir={podeAbrirCartao} aoAbrir={abrir} />
+        </Cartao>
+      </div>
 
       {dica && (
         <div
@@ -276,10 +312,203 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
   );
 }
 
+function Cartao({ titulo, subtitulo, acao, children }: { titulo: string; subtitulo?: string; acao?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">{titulo}</h2>
+          {subtitulo && <p className="text-xs text-slate-500 dark:text-slate-400">{subtitulo}</p>}
+        </div>
+        {acao}
+      </header>
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{rotulo}</span>
+      {children}
+    </label>
+  );
+}
+
+const METRICAS: ReadonlyArray<{ chave: string; rotulo: string; titulo: string; vale: (m: MarcadorMapa) => boolean }> = [
+  { chave: 'parceiros', rotulo: 'Parceiros', titulo: 'Total de parceiros no mapa', vale: () => true },
+  {
+    chave: 'contatados',
+    rotulo: 'Contatados',
+    titulo: 'Parceiros já contatados',
+    vale: (m) => m.etapa !== 'SL_AGUARDANDO' && m.etapa !== 'SL_NURTURE' && m.etapa !== 'SL_DESCARTADO',
+  },
+  { chave: 'prontos', rotulo: 'Pronto p/ venda', titulo: 'Parceiros prontos para venda', vale: (m) => m.etapa === 'SL_PRONTO_VENDA' },
+  { chave: 'pendencias', rotulo: 'Pendências', titulo: 'Com pendência (MEI/CNAE)', vale: (m) => m.etapa === 'SL_MEI' || m.etapa === 'SL_ALT_CNAE' },
+];
+
+function Indicadores({
+  marcadores,
+  semLocalizacao,
+  ufAtivo,
+  aoEscolherUf,
+}: {
+  marcadores: readonly MarcadorMapa[];
+  semLocalizacao: number;
+  ufAtivo: string | undefined;
+  aoEscolherUf: (uf: string) => void;
+}) {
+  const [chave, setChave] = useState('parceiros');
+  const metrica = METRICAS.find((m) => m.chave === chave) ?? METRICAS[0]!;
+  const base = marcadores.length;
+  const valem = marcadores.filter(metrica.vale);
+  const total = valem.length;
+  const porUf = UFS_DO_MAPA.map((uf) => ({ uf, valor: valem.filter((m) => m.uf === uf).length, base: marcadores.filter((m) => m.uf === uf).length }));
+  const maxUf = Math.max(1, ...porUf.map((u) => u.valor));
+  const pct = (v: number, b: number) => (b ? `${((v / b) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '0%');
+  return (
+    <Cartao titulo="Apuração da prospecção" subtitulo="Com os filtros atuais">
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label="Métrica">
+          {METRICAS.map((m) => (
+            <button
+              key={m.chave}
+              type="button"
+              aria-pressed={m.chave === chave}
+              onClick={() => setChave(m.chave)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                m.chave === chave
+                  ? 'bg-[#0a2540] text-white dark:bg-blue-500'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              {m.rotulo}
+            </button>
+          ))}
+        </div>
+        <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{metrica.titulo}</p>
+          <p className="text-5xl font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-50">{total}</p>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            {chave === 'parceiros' ? (
+              <>parceiros Starlink da carteira com localização no mapa</>
+            ) : (
+              <>
+                <strong>{pct(total, base)}</strong> dos {base} parceiros da seleção
+              </>
+            )}
+          </p>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+            <div className="h-full rounded-full bg-[#0a2540] dark:bg-blue-400" style={{ width: chave === 'parceiros' ? '100%' : pct(total, base).replace(',', '.') }} />
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Por estado</p>
+          <div className="grid grid-cols-2 gap-2">
+            {porUf.map((u) => {
+              const ativo = ufAtivo === u.uf;
+              return (
+                <button
+                  key={u.uf}
+                  type="button"
+                  aria-pressed={ativo}
+                  title={`Filtrar ${NOME_UF[u.uf]}`}
+                  onClick={() => aoEscolherUf(u.uf)}
+                  className={`rounded-lg border p-3 text-left transition ${
+                    ativo
+                      ? 'border-blue-500 ring-1 ring-blue-500 dark:border-blue-400'
+                      : 'border-slate-200 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'
+                  }`}
+                >
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="text-base font-extrabold tracking-wide text-slate-900 dark:text-slate-100">{u.uf}</span>
+                    <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{u.valor}</span>
+                  </span>
+                  <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <span className="block h-full rounded-full bg-[#2f6fd0]" style={{ width: `${(u.valor / maxUf) * 100}%` }} />
+                  </span>
+                  <span className="mt-1.5 flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>{chave === 'parceiros' ? `${pct(u.valor, total)} do total` : `${u.valor} / ${u.base}`}</span>
+                    <span className="font-semibold text-[#2f6fd0] dark:text-blue-400">{chave === 'parceiros' ? pct(u.valor, total) : pct(u.valor, u.base)}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {semLocalizacao > 0 && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <strong className="tabular-nums">{semLocalizacao}</strong> parceiro{semLocalizacao === 1 ? '' : 's'} da carteira fora do mapa: sem
+            cidade, cidade não reconhecida ou fora de PA, TO, MA e GO.
+          </p>
+        )}
+      </div>
+    </Cartao>
+  );
+}
+
+function ListaDeParceiros({ itens, podeAbrir, aoAbrir }: { itens: MarcadorMapa[]; podeAbrir: boolean; aoAbrir: (m: MarcadorMapa) => void }) {
+  if (!itens.length) return <EmptyState titulo="Nenhum parceiro para os filtros atuais" descricao="Mude ou limpe os filtros para ver mais parceiros." />;
+  const visiveis = itens.slice(0, LIMITE_DA_LISTA);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-700">
+            <th className="py-2 pr-3">Parceiro</th>
+            <th className="py-2 pr-3">Cidade/UF</th>
+            <th className="hidden py-2 pr-3 md:table-cell">Microrregião</th>
+            <th className="py-2 pr-3">Etapa</th>
+            <th className="py-2">Responsável</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {visiveis.map((m) => (
+            <tr
+              key={m.id}
+              onClick={() => aoAbrir(m)}
+              className={podeAbrir ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60' : undefined}
+            >
+              <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100">
+                {podeAbrir ? (
+                  <button type="button" className="text-left hover:underline" onClick={(e) => (e.stopPropagation(), aoAbrir(m))}>
+                    {m.nome}
+                  </button>
+                ) : (
+                  m.nome
+                )}
+              </td>
+              <td className="py-2 pr-3 text-slate-600 dark:text-slate-400">
+                {m.cidade} · {m.uf}
+              </td>
+              <td className="hidden py-2 pr-3 text-slate-600 md:table-cell dark:text-slate-400">{m.microrregiao}</td>
+              <td className="py-2 pr-3">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2 py-0.5 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-300">
+                  <span className="inline-block h-2 w-2 rounded-full" style={{ background: corDaEtapa(m.etapa) }} aria-hidden />
+                  {ROTULO_DA_ETAPA[m.etapa] ?? m.etapa}
+                </span>
+              </td>
+              <td className="py-2 text-slate-600 dark:text-slate-400">{m.responsavel ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {itens.length > visiveis.length && (
+        <p className="pt-3 text-xs text-slate-500">
+          Mostrando {visiveis.length} de {itens.length}. Use a busca ou os filtros para achar os demais.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Desenho({
   chave,
   geo,
-  dados,
+  regioes: totais,
+  maxGeral,
+  marcadores,
   selecao,
   aoDica,
   aoClicarRegiao,
@@ -287,17 +516,22 @@ function Desenho({
 }: {
   chave: string;
   geo: GeoVisaoGeral | GeoEstado;
-  dados: RespostaMapa;
-  selecao: Selecao | null;
+  regioes: Record<string, RegiaoMapa>;
+  maxGeral: number;
+  marcadores: readonly MarcadorMapa[];
+  /** `UF|microrregião` em destaque (as outras ficam apagadas). */
+  selecao: string | null;
   aoDica: (d: Dica | null) => void;
   aoClicarRegiao: (uf: string, microrregiao: string) => void;
-  aoClicarParceiro: (id: string, nome: string) => void;
+  aoClicarParceiro: (m: MarcadorMapa) => void;
 }) {
   const inicial = useMemo<Caixa>(() => ({ x: 0, y: 0, w: geo.w, h: geo.h }), [geo]);
   const [caixa, setCaixa] = useState<Caixa>(inicial);
   useEffect(() => setCaixa(inicial), [inicial, chave]);
+  const quadro = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const arrasto = useRef<{ x: number; y: number; caixa: Caixa; moveu: boolean } | null>(null);
+  const { escuro } = useTema();
 
   const escala = () => {
     const r = svg.current?.getBoundingClientRect();
@@ -344,33 +578,38 @@ function Desenho({
   };
   const cliqueValido = () => !arrasto.current?.moveu;
 
+  const telaCheia = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void quadro.current?.requestFullscreen?.();
+  };
+
   const dicaDaRegiao = (e: { clientX: number; clientY: number }, uf: string, n: string) => {
-    const r = dados.regioes[`${uf}|${n}`];
+    const r = totais[`${uf}|${n}`];
     aoDica({
       x: e.clientX,
       y: e.clientY,
       titulo: `${n} · ${uf}`,
-      linhas: [`Parceiros: ${r?.total ?? 0}`, ...(r?.prontos ? [`Pronto p/ venda: ${r.prontos}`] : []), 'Clique para ver os parceiros'],
+      linhas: [`Parceiros: ${r?.total ?? 0}`, ...(r?.prontos ? [`Pronto p/ venda: ${r.prontos}`] : []), 'Clique para filtrar'],
     });
   };
 
   const estado = 'uf' in geo ? geo : null;
-  // Bolinha com ~5 px na tela em qualquer zoom (o raio é na unidade do SVG).
+  // Bolinha e rótulo com tamanho fixo na tela em qualquer zoom (as medidas são na unidade do SVG).
   const largura = svg.current?.getBoundingClientRect().width || 900;
-  const raio = Math.max(caixa.w / largura, caixa.h / 620) * 5;
-  const maxDoEstado = estado
-    ? estado.regioes.reduce((m, r) => Math.max(m, dados.regioes[`${estado.uf}|${r.n}`]?.total ?? 0), 0)
-    : dados.max;
+  const px = Math.max(caixa.w / largura, caixa.h / ALTURA_DO_MAPA);
+  const max = estado ? estado.regioes.reduce((m, r) => Math.max(m, totais[`${estado.uf}|${r.n}`]?.total ?? 0), 0) : maxGeral;
   const regioes = estado ? estado.regioes.map((r) => ({ ...r, uf: estado.uf })) : (geo as GeoVisaoGeral).regioes;
+  const corDoNivel = (nivel: number) => (nivel === 0 && escuro ? CALOR_ESCURO_ZERO : CALOR[nivel]);
+  const fundo = escuro ? '#161e29' : '#ffffff';
 
   return (
-    <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+    <div ref={quadro} className="relative overflow-hidden bg-white dark:bg-slate-900">
       <svg
         ref={svg}
         role="img"
         aria-label={estado ? `Mapa de ${estado.nome} por microrregião` : 'Mapa de PA, TO, MA e GO por microrregião'}
         viewBox={`${caixa.x} ${caixa.y} ${caixa.w} ${caixa.h}`}
-        className="h-[620px] w-full text-slate-900 dark:text-white cursor-grab touch-none select-none active:cursor-grabbing"
+        className="h-[700px] w-full cursor-grab touch-none select-none active:cursor-grabbing [:fullscreen_&]:h-full"
         onWheel={aoRolar}
         onPointerDown={aoApertar}
         onPointerMove={aoMover}
@@ -379,18 +618,18 @@ function Desenho({
       >
         <g>
           {regioes.map((r) => {
-            const total = dados.regioes[`${r.uf}|${r.n}`]?.total ?? 0;
-            const marcada = selecao?.uf === r.uf && selecao.microrregiao === r.n;
+            const chaveRegiao = `${r.uf}|${r.n}`;
+            const marcada = selecao === chaveRegiao;
             return (
               <path
-                key={`${r.uf}|${r.n}`}
+                key={chaveRegiao}
                 d={r.d}
-                fill={ESTADO.grave}
-                fillOpacity={OPACIDADE[nivelDeCalor(total, maxDoEstado)]}
-                className="cursor-pointer stroke-slate-400 transition-[fill-opacity] hover:stroke-slate-800 dark:stroke-slate-600 dark:hover:stroke-slate-200"
-                strokeWidth={marcada ? 2.5 : 0.6}
-                style={marcada ? { stroke: 'currentColor' } : undefined}
+                fill={corDoNivel(nivelDeCalor(totais[chaveRegiao]?.total ?? 0, max))}
+                stroke={marcada ? '#1f6feb' : fundo}
+                strokeWidth={marcada ? 2.6 : estado ? 1.2 : 1}
+                opacity={selecao && !marcada ? 0.45 : 1}
                 vectorEffect="non-scaling-stroke"
+                className="cursor-pointer transition-opacity hover:[stroke:#1f6feb] hover:[stroke-width:2]"
                 onMouseMove={(e) => dicaDaRegiao(e, r.uf, r.n)}
                 onMouseLeave={() => aoDica(null)}
                 onClick={() => cliqueValido() && aoClicarRegiao(r.uf, r.n)}
@@ -403,9 +642,10 @@ function Desenho({
                 key={m.n}
                 d={m.d}
                 fill="none"
-                className="pointer-events-none stroke-slate-300 dark:stroke-slate-700"
-                strokeWidth={0.4}
+                stroke={escuro ? 'rgba(255,220,180,.22)' : 'rgba(120,70,20,.28)'}
+                strokeWidth={0.6}
                 vectorEffect="non-scaling-stroke"
+                className="pointer-events-none"
               />
             ))}
           {!estado &&
@@ -414,67 +654,114 @@ function Desenho({
                 key={uf}
                 d={d}
                 fill="none"
-                className="pointer-events-none stroke-slate-700 dark:stroke-slate-300"
-                strokeWidth={1.4}
+                stroke={escuro ? '#8fa6c4' : '#334155'}
+                strokeWidth={3.2}
+                strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke"
+                className="pointer-events-none"
               />
             ))}
           {estado &&
             estado.regioes.map((r) => {
               const [lx, ly] = r.lx != null && r.ly != null ? [r.lx, r.ly] : centroideDoPath(r.d);
-              const total = dados.regioes[`${estado.uf}|${r.n}`]?.total ?? 0;
+              const total = totais[`${estado.uf}|${r.n}`]?.total ?? 0;
               return (
                 <text
                   key={r.n}
                   x={lx}
                   y={ly}
                   textAnchor="middle"
-                  className="pointer-events-none fill-slate-800 font-medium dark:fill-slate-100"
-                  style={{ paintOrder: 'stroke', stroke: 'rgb(255 255 255 / 0.85)', strokeWidth: raio * 0.6, fontSize: raio * 2.3 }}
+                  className="pointer-events-none font-bold"
+                  fill={escuro ? '#f1f5f9' : '#1b1205'}
+                  style={{ paintOrder: 'stroke', stroke: escuro ? 'rgba(14,20,28,.85)' : 'rgba(255,255,255,.9)', strokeWidth: 3 * px, fontSize: 12.5 * px }}
                 >
                   {r.n}
-                  <tspan x={lx} dy="1.1em" className="font-bold tabular-nums">
+                  <tspan x={lx} dy="1.15em" className="font-extrabold tabular-nums">
                     {total}
                   </tspan>
                 </text>
               );
             })}
           {!estado &&
-            dados.marcadores.map((m) => (
+            marcadores.map((m) => (
               <circle
                 key={m.id}
                 cx={m.x}
                 cy={m.y}
-                r={raio}
+                r={3.6 * px}
                 fill={corDaEtapa(m.etapa)}
-                stroke="white"
+                stroke={escuro ? '#0e141c' : '#fff'}
                 strokeWidth={1}
                 vectorEffect="non-scaling-stroke"
-                className="cursor-pointer"
+                className="cursor-pointer hover:[stroke:#0a2540] hover:[stroke-width:2.4]"
                 onMouseMove={(e) =>
-                  aoDica({ x: e.clientX, y: e.clientY, titulo: m.nome, linhas: [`${m.cidade} · ${m.uf}`, 'Clique para abrir'] })
+                  aoDica({
+                    x: e.clientX,
+                    y: e.clientY,
+                    titulo: m.nome,
+                    linhas: [`${m.cidade} · ${m.uf}`, ROTULO_DA_ETAPA[m.etapa] ?? m.etapa, ...(m.responsavel ? [`Responsável: ${m.responsavel}`] : [])],
+                  })
                 }
                 onMouseLeave={() => aoDica(null)}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (cliqueValido()) aoClicarParceiro(m.id, m.nome);
+                  if (cliqueValido()) aoClicarParceiro(m);
                 }}
               />
             ))}
+          {!estado &&
+            Object.entries(
+              (geo as GeoVisaoGeral).regioes.reduce<Record<string, [number, number, number]>>((acc, r) => {
+                const a = (acc[r.uf] ??= [0, 0, 0]);
+                a[0] += r.cx;
+                a[1] += r.cy;
+                a[2] += 1;
+                return acc;
+              }, {}),
+            ).map(([uf, [sx, sy, n]]) => (
+              <text
+                key={uf}
+                x={sx / n}
+                y={sy / n}
+                textAnchor="middle"
+                className="pointer-events-none font-extrabold"
+                fill={escuro ? '#dce6f3' : '#0f2238'}
+                style={{ paintOrder: 'stroke', stroke: escuro ? '#0e141c' : '#fff', strokeWidth: 3 * px, fontSize: 13 * px, letterSpacing: '0.04em' }}
+              >
+                {uf}
+              </text>
+            ))}
         </g>
       </svg>
-      <div className="absolute right-2 top-2 flex flex-col gap-1">
-        <Button variante="neutro" tamanho="sm" aria-label="Aproximar" onClick={() => setCaixa((c) => zoom(c, 1 / 1.4))}>
+      <div className="absolute right-2 top-2 flex flex-col gap-1" role="group" aria-label="Controles do mapa">
+        <BotaoMapa rotulo="Aproximar" onClick={() => setCaixa((c) => zoom(c, 1 / 1.4))}>
           +
-        </Button>
-        <Button variante="neutro" tamanho="sm" aria-label="Afastar" onClick={() => setCaixa((c) => zoom(c, 1.4))}>
+        </BotaoMapa>
+        <BotaoMapa rotulo="Afastar" onClick={() => setCaixa((c) => zoom(c, 1.4))}>
           −
-        </Button>
-        <Button variante="neutro" tamanho="sm" aria-label="Enquadrar o mapa" onClick={() => setCaixa(inicial)}>
-          ⤢
-        </Button>
+        </BotaoMapa>
+        <BotaoMapa rotulo="Voltar à visão inicial" onClick={() => setCaixa(inicial)}>
+          ⌂
+        </BotaoMapa>
+        <BotaoMapa rotulo="Tela cheia" onClick={telaCheia}>
+          ⛶
+        </BotaoMapa>
       </div>
     </div>
+  );
+}
+
+function BotaoMapa({ rotulo, onClick, children }: { rotulo: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={rotulo}
+      aria-label={rotulo}
+      onClick={onClick}
+      className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white text-base text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+    >
+      {children}
+    </button>
   );
 }
 

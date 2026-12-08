@@ -28,6 +28,7 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       contato: { select: { nome: true, cidade: true, uf: true } },
       conta: { select: { nome: true, cidade: true, uf: true } },
       estagio: { select: { chave: true } },
+      responsavel: { select: { nome: true } },
     },
   });
   return agregarMapa(
@@ -38,6 +39,7 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       cidade: v.contato.cidade ?? v.conta?.cidade ?? null,
       uf: v.contato.uf ?? v.conta?.uf ?? null,
       etapa: v.estagio.chave ?? '',
+      responsavel: v.responsavel?.nome ?? null,
     })),
   );
 }

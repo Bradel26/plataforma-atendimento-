@@ -4,14 +4,26 @@
  */
 import type { VinculoResumo } from '../../lib/esteiraTypes';
 
+export type MarcadorMapa = {
+  id: string;
+  nome: string;
+  uf: string;
+  cidade: string;
+  microrregiao: string;
+  etapa: string;
+  responsavel: string | null;
+  x: number;
+  y: number;
+};
+export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
+
 /** `GET /api/campo/mapa`: parceiros Starlink por microrregião (PA/TO/MA/GO). */
 export type RespostaMapa = {
-  regioes: Record<string, { uf: string; microrregiao: string; total: number; prontos: number }>;
-  marcadores: Array<{ id: string; nome: string; uf: string; cidade: string; microrregiao: string; etapa: string; x: number; y: number }>;
+  regioes: Record<string, RegiaoMapa>;
+  marcadores: MarcadorMapa[];
   semLocalizacao: number;
   max: number;
 };
-import { ESTADO, SERIES } from '../../lib/viz';
 
 export type GeoVisaoGeral = {
   w: number;
@@ -38,28 +50,33 @@ export function nivelDeCalor(total: number, max: number): number {
   return Math.min(6, Math.max(1, Math.round((total / max) * 6)));
 }
 
+/** Cores do site de prospecção (o pessoal já conhece): calor e status. */
+export const CALOR = ['#f1f3f6', '#ffeda0', '#fed976', '#feb24c', '#fd8d3c', '#f03b20', '#bd0026'] as const;
+export const CALOR_ESCURO_ZERO = '#222b38';
+const COR = { amarelo: '#e8b800', azul: '#2f6fd0', roxo: '#7c5cc4', verde: '#2e9e5b', laranja: '#e8811f', vermelho: '#cc3a26', cinza: '#9aa0ac' };
+
 /**
- * Grupos de etapa do mapa (cor da bolinha, legenda e filtro). Mesma ideia das 5
- * cores do site de prospecção, sobre as etapas da esteira Starlink.
+ * Grupos de etapa do mapa (cor da bolinha, legenda e filtro): as cores de
+ * status do site de prospecção sobre as etapas da esteira Starlink.
  */
 export const GRUPOS_DO_MAPA: ReadonlyArray<{ chave: string; rotulo: string; cor: string; etapas: readonly string[] }> = [
-  { chave: 'aguardando', rotulo: 'Aguardando contato', cor: SERIES[3], etapas: ['SL_AGUARDANDO'] },
-  { chave: 'atendimento', rotulo: 'Em atendimento', cor: SERIES[0], etapas: ['SL_EM_ATENDIMENTO'] },
+  { chave: 'aguardando', rotulo: 'Aguardando contato', cor: COR.amarelo, etapas: ['SL_AGUARDANDO'] },
+  { chave: 'atendimento', rotulo: 'Em atendimento', cor: COR.azul, etapas: ['SL_EM_ATENDIMENTO'] },
   {
     chave: 'credenciamento',
     rotulo: 'Credenciamento até contrato',
-    cor: SERIES[4],
+    cor: COR.roxo,
     etapas: ['SL_CREDENCIAMENTO', 'SL_TREINAMENTO', 'SL_PARCEIRO', 'SL_CONTRATO'],
   },
-  { chave: 'pronto', rotulo: 'Pronto p/ venda', cor: ESTADO.bom, etapas: ['SL_PRONTO_VENDA'] },
-  { chave: 'pendencia', rotulo: 'Pendência (MEI/CNAE)', cor: SERIES[1], etapas: ['SL_MEI', 'SL_ALT_CNAE'] },
-  { chave: 'saida', rotulo: 'Saída', cor: ESTADO.neutro, etapas: ['SL_NURTURE', 'SL_DESCARTADO'] },
+  { chave: 'pronto', rotulo: 'Pronto p/ venda', cor: COR.verde, etapas: ['SL_PRONTO_VENDA'] },
+  { chave: 'pendencia', rotulo: 'Pendência (MEI/CNAE)', cor: COR.laranja, etapas: ['SL_MEI', 'SL_ALT_CNAE'] },
+  { chave: 'saida', rotulo: 'Saída (nurture/descartado)', cor: COR.vermelho, etapas: ['SL_NURTURE', 'SL_DESCARTADO'] },
 ];
 
 const COR_POR_ETAPA = new Map(GRUPOS_DO_MAPA.flatMap((g) => g.etapas.map((e) => [e, g.cor] as const)));
 
-/** Cor da bolinha pela etapa; desconhecida, neutra. */
-export const corDaEtapa = (chave: string): string => COR_POR_ETAPA.get(chave) ?? ESTADO.neutro;
+/** Cor da bolinha pela etapa; desconhecida, cinza. */
+export const corDaEtapa = (chave: string): string => COR_POR_ETAPA.get(chave) ?? COR.cinza;
 
 /** Etapas dos grupos marcados no filtro (vazio = todas). */
 export const etapasDosGrupos = (grupos: readonly string[]): string[] =>
@@ -113,3 +130,47 @@ export function centroideDoPath(d: string): [number, number] {
  * até carregar o detalhe completo.
  */
 export const resumoParaAbrir = (id: string, nome: string): VinculoResumo => ({ id, parceiro: { nome } }) as unknown as VinculoResumo;
+
+// ---------------------------------------------------------------------------
+// Filtros (no navegador: a consulta traz a carteira inteira uma vez)
+// ---------------------------------------------------------------------------
+
+export type FiltroMapa = {
+  uf?: string;
+  microrregiao?: string;
+  grupo?: string;
+  responsavel?: string;
+  soProntos?: boolean;
+  /** Início do funil: aguardando contato ou em atendimento. */
+  soPotenciais?: boolean;
+  busca?: string;
+};
+
+const semAcento = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const POTENCIAIS = new Set(['SL_AGUARDANDO', 'SL_EM_ATENDIMENTO']);
+
+export function filtrarMarcadores(marcadores: readonly MarcadorMapa[], f: FiltroMapa): MarcadorMapa[] {
+  const etapasDoGrupo = f.grupo ? new Set(etapasDosGrupos([f.grupo])) : null;
+  const busca = f.busca ? semAcento(f.busca) : '';
+  return marcadores.filter(
+    (m) =>
+      (!f.uf || m.uf === f.uf) &&
+      (!f.microrregiao || m.microrregiao === f.microrregiao) &&
+      (!etapasDoGrupo || etapasDoGrupo.has(m.etapa)) &&
+      (!f.responsavel || m.responsavel === f.responsavel) &&
+      (!f.soProntos || m.etapa === 'SL_PRONTO_VENDA') &&
+      (!f.soPotenciais || POTENCIAIS.has(m.etapa)) &&
+      (!busca || [m.nome, m.cidade, m.responsavel ?? ''].some((t) => semAcento(t).includes(busca))),
+  );
+}
+
+/** Total e prontos por `UF|microrregião` dos marcadores (já filtrados). */
+export function agruparPorRegiao(marcadores: readonly MarcadorMapa[]): { regioes: Record<string, RegiaoMapa>; max: number } {
+  const regioes: Record<string, RegiaoMapa> = {};
+  for (const m of marcadores) {
+    const r = (regioes[`${m.uf}|${m.microrregiao}`] ??= { uf: m.uf, microrregiao: m.microrregiao, total: 0, prontos: 0 });
+    r.total += 1;
+    if (m.etapa === 'SL_PRONTO_VENDA') r.prontos += 1;
+  }
+  return { regioes, max: Object.values(regioes).reduce((x, r) => Math.max(x, r.total), 0) };
+}

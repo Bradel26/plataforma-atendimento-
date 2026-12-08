@@ -13,7 +13,7 @@ describe('normalizarMunicipio', () => {
 describe('agregarMapa', () => {
   it('soma por UF|microrregião, conta os prontos e espalha as bolinhas', () => {
     const r = agregarMapa([
-      ponto({ id: 'a', etapa: 'SL_PRONTO_VENDA' }),
+      ponto({ id: 'a', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' }),
       ponto({ id: 'b', uf: 'pa', cidade: 'MARABA', etapa: 'SL_AGUARDANDO' }),
     ]);
     expect(r.regioes['PA|Marabá']).toEqual({ uf: 'PA', microrregiao: 'Marabá', total: 2, prontos: 1 });
@@ -22,7 +22,8 @@ describe('agregarMapa', () => {
     expect(r.marcadores).toHaveLength(2);
     const [m1, m2] = r.marcadores;
     expect([m1!.x, m1!.y]).not.toEqual([m2!.x, m2!.y]);
-    expect(m1).toMatchObject({ id: 'a', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_PRONTO_VENDA' });
+    expect(m1).toMatchObject({ id: 'a', uf: 'PA', cidade: 'Marabá', microrregiao: 'Marabá', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' });
+    expect(m2!.responsavel).toBeNull();
   });
 
   it('usa a UF do parceiro para achar o município', () => {

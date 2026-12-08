@@ -6,7 +6,7 @@
  */
 import geo from './geo-indice.json';
 
-export type PontoMapa = { id: string; nome: string; uf: string | null; cidade: string | null; etapa: string };
+export type PontoMapa = { id: string; nome: string; uf: string | null; cidade: string | null; etapa: string; responsavel?: string | null };
 
 export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
 export type MarcadorMapa = {
@@ -16,6 +16,7 @@ export type MarcadorMapa = {
   cidade: string;
   microrregiao: string;
   etapa: string;
+  responsavel: string | null;
   x: number;
   y: number;
 };
@@ -87,6 +88,7 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       cidade: achado.municipio,
       microrregiao: achado.regiao,
       etapa: p.etapa,
+      responsavel: p.responsavel ?? null,
       x: r1(cx + dx),
       y: r1(cy + dy),
     });
