@@ -621,6 +621,12 @@ type Gravacao = {
 };
 
 /** Uma linha de auditoria por campo que muda (operação, vínculo e extras). */
+/** Os campos de `depois` com valor diferente de `antes` (mesma comparação da auditoria). */
+function soOQueMudou<T extends Record<string, unknown>>(antes: Record<string, unknown>, depois: T): Partial<T> {
+  const campos = new Set(diferencas(antes, depois).map((d) => d.campo));
+  return Object.fromEntries(Object.entries(depois).filter(([campo]) => campos.has(campo))) as Partial<T>;
+}
+
 function auditoriaDaGravacao(v: VinculoDb, g: Gravacao): Diferenca[] {
   const linhas = [
     ...(g.vinculo
@@ -686,11 +692,14 @@ async function gravar(tx: ClienteDeEscrita, v: VinculoDb, g: Gravacao, agora: Da
       update: g.tim,
     });
   }
-  if (g.starlink && (Object.keys(g.starlink).length > 0 || !v.starlink)) {
+  // Só o que mudou em relação ao lido: duas edições seguidas no card (ex.: sair do campo
+  // de instalações e clicar em "Já fez venda") não regravam o valor antigo uma da outra.
+  const starlinkMudou = g.starlink ? soOQueMudou(camposStarlink(v), g.starlink) : {};
+  if (g.starlink && (Object.keys(starlinkMudou).length > 0 || !v.starlink)) {
     await tx.credenciamentoStarlink.upsert({
       where: { credenciamentoId: v.id },
       create: { credenciamentoId: v.id, ...g.starlink },
-      update: g.starlink,
+      update: starlinkMudou,
     });
   }
   if (m) {
