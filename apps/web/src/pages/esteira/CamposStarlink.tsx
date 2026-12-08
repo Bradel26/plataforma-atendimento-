@@ -1,6 +1,6 @@
 import type { CamposStarlink as Campos, EstruturaEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
 import { BotaoTriEstado } from './BotaoTriEstado';
-import { CampoData, CampoLeitura, CampoSelecao, Secao } from './camposUi';
+import { CampoData, CampoNumero, CampoSelecao, Secao } from './camposUi';
 import { campoEditavel } from './gavetaVinculo';
 
 type TriEstado =
@@ -115,8 +115,20 @@ export function CamposStarlink({
       <Secao titulo="Vendas">
         {tri({ campo: 'jaVendeu', rotulo: 'Já fez venda', dica: 'Marque quando o parceiro fechar a primeira venda. Não muda a etapa.' })}
         <div className="grid gap-2.5 sm:grid-cols-2">
-          <CampoLeitura rotulo="Vendas concluídas (VSM)">{c.vendasVsm ?? '—'}</CampoLeitura>
-          <CampoLeitura rotulo="Instalações executadas (VSM)">{c.instalacoesVsm ?? '—'}</CampoLeitura>
+          <CampoNumero
+            rotulo="Vendas concluídas (VSM)"
+            valor={c.vendasVsm}
+            desabilitado={!pode('vendasVsm')}
+            dica="Entra na Produtividade da Gestão."
+            // Venda registrada é venda feita: marca "Já fez venda" junto, se ainda não estiver.
+            aoSalvar={(v) => salvarCampos(v && v > 0 && c.jaVendeu !== true ? { vendasVsm: v, jaVendeu: true } : { vendasVsm: v })}
+          />
+          <CampoNumero
+            rotulo="Instalações executadas (VSM)"
+            valor={c.instalacoesVsm}
+            desabilitado={!pode('instalacoesVsm')}
+            aoSalvar={(v) => salvarCampos({ instalacoesVsm: v })}
+          />
         </div>
       </Secao>
 

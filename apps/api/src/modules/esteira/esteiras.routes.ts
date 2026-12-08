@@ -42,6 +42,7 @@ import { followUp, resumoDoFollowUp, vencidasDaEquipe } from './followup.service
 import { limparCachesNasGravacoes } from './cachesDaEsteira';
 import { funilDaOperacao, periodoDosFiltros } from './funil';
 import { LIMITE_IMPORTACAO_BYTES, exportar, importar } from './planilhas.service';
+import { produtividadeStarlink } from './produtividade.service';
 import {
   adicionarNota,
   criarVinculo,
@@ -123,6 +124,19 @@ esteirasRoutes.get(
   asyncHandler(async (req, res) => {
     const q = vencidasQuerySchema.parse(req.query);
     res.json({ itens: await vencidasDaEquipe(q.operacao ?? null, q.limite) });
+  }),
+);
+
+/**
+ * Gestão → Produtividade: parceiros Starlink que já venderam, com vendas e instalações
+ * (VSM). Só existe na Starlink: na TIM, 404 (antes de `exigirOperacao`, como os vendedores).
+ */
+esteirasRoutes.get(
+  '/:operacao/produtividade',
+  (req, _res, next) => next(operacaoDaUrl(param(req, 'operacao')) === 'STARLINK' ? undefined : notFound('Recurso não encontrado')),
+  exigirOperacao('LEITURA'),
+  asyncHandler(async (_req, res) => {
+    res.json({ itens: await produtividadeStarlink() });
   }),
 );
 

@@ -93,6 +93,63 @@ export function CampoTexto({
   );
 }
 
+/**
+ * Inteiro ≥ 0 que grava ao sair do campo, só se mudou; vazio grava `null`.
+ * Texto inválido (negativo, decimal, letras) volta ao valor salvo sem gravar.
+ */
+export function CampoNumero({
+  rotulo,
+  valor,
+  aoSalvar,
+  desabilitado,
+  maximo = 1_000_000,
+  dica,
+}: {
+  rotulo: string;
+  valor: number | null;
+  aoSalvar: (v: number | null) => void;
+  desabilitado: boolean;
+  maximo?: number;
+  dica?: string;
+}) {
+  const [texto, setTexto] = useState(valor === null ? '' : String(valor));
+  useEffect(() => setTexto(valor === null ? '' : String(valor)), [valor]);
+  const salvar = () => {
+    const limpo = texto.trim();
+    if (limpo === '') {
+      if (valor !== null) aoSalvar(null);
+      return;
+    }
+    const n = /^\d+$/.test(limpo) ? Number(limpo) : NaN;
+    if (!Number.isSafeInteger(n) || n > maximo) {
+      setTexto(valor === null ? '' : String(valor));
+      return;
+    }
+    if (n !== valor) aoSalvar(n);
+  };
+  return (
+    <Rotulado rotulo={rotulo} dica={dica}>
+      {(id) => (
+        <Input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={maximo}
+          step={1}
+          value={texto}
+          disabled={desabilitado}
+          onChange={(e) => setTexto(e.target.value)}
+          onBlur={salvar}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+        />
+      )}
+    </Rotulado>
+  );
+}
+
 const FUSO = 'America/Sao_Paulo';
 /** Dia (AAAA-MM-DD, Brasília) de um instante ISO. */
 export const diaDoIso = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-CA', { timeZone: FUSO }) : '');
