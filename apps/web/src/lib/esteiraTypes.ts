@@ -407,3 +407,11 @@ export type FiltrosEsteira = {
     faixaPotencial?: FaixaPotencialStarlink[];
   };
 };
+
+/** `GET /esteiras/starlink/mapa`: parceiros por microrregião (PA/TO/MA/GO). */
+export type RespostaMapa = {
+  regioes: Record<string, { uf: string; microrregiao: string; total: number; prontos: number }>;
+  marcadores: Array<{ id: string; nome: string; uf: string; cidade: string; microrregiao: string; etapa: string; x: number; y: number }>;
+  semLocalizacao: number;
+  max: number;
+};

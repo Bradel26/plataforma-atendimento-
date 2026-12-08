@@ -20,7 +20,7 @@ import type {
   VivensisStatus,
 } from '../../lib/esteiraTypes';
 
-export type Visao = 'agenda' | 'kanban' | 'funil' | 'lista';
+export type Visao = 'agenda' | 'kanban' | 'funil' | 'lista' | 'mapa';
 export type CampoOcultavel = 'responsavel' | 'cidade' | 'etiquetas' | 'ultimaInteracao';
 export type FavoritoEsteira = { nome: string; filtros: FiltrosEsteira };
 export type TamanhoPagina = 25 | 50 | 100;
@@ -54,7 +54,11 @@ export type PropsDaVisao = {
   irPara: (visao: Visao, filtros: FiltrosEsteira) => void;
 };
 
-export const VISOES: readonly Visao[] = ['agenda', 'kanban', 'funil', 'lista'];
+export const VISOES: readonly Visao[] = ['agenda', 'kanban', 'funil', 'lista', 'mapa'];
+
+/** Visões oferecidas na operação: o Mapa (PA/TO/MA/GO) só existe na Starlink. */
+export const visoesDaOperacao = (operacao: Operacao): readonly Visao[] =>
+  operacao === 'STARLINK' ? VISOES : VISOES.filter((v) => v !== 'mapa');
 export const OPERACOES: readonly Operacao[] = ['TIM', 'STARLINK'];
 export const LIMITE_FAVORITOS = 20;
 export const TAMANHOS_PAGINA: readonly TamanhoPagina[] = [25, 50, 100];

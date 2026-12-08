@@ -4,6 +4,7 @@ import {
   LIMITE_FAVORITOS,
   apagarFavorito,
   estadoDaUrl,
+  visoesDaOperacao,
   normalizarFiltros,
   normalizarPreferencia,
   operacaoDoParametro,
@@ -264,5 +265,15 @@ describe('contagem de filtros', () => {
   it('conta cada filtro preenchido uma vez', () => {
     expect(quantosFiltros({})).toBe(0);
     expect(quantosFiltros({ ufs: ['GO', 'TO'], busca: 'x', tim: { dep: ['TIM'] }, desde: '2026-01-01', ate: '2026-01-02' })).toBe(4);
+  });
+});
+
+describe('visão Mapa', () => {
+  it('a URL aceita ?visao=mapa', () => {
+    expect(estadoDaUrl('?visao=mapa').visao).toBe('mapa');
+  });
+  it('só a Starlink tem o Mapa', () => {
+    expect(visoesDaOperacao('STARLINK')).toContain('mapa');
+    expect(visoesDaOperacao('TIM')).not.toContain('mapa');
   });
 });
