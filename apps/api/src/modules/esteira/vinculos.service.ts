@@ -236,16 +236,22 @@ export function montarResumo(v: VinculoDb, agora = new Date()): VinculoResumo {
   return { ...base, destinos: destinosDoVinculo(v, base.etapa.chave, agora) };
 }
 
-/** Linha da Lista: o card sem destinos mais o valor de cada coluna da operação. */
-export function montarLinha(v: VinculoDb, agora = new Date()): VinculoLinha {
+/**
+ * Linha da Lista: o card sem destinos mais o valor de cada coluna da operação.
+ * `colunas` limita o cálculo a essas chaves (a Agenda só usa algumas).
+ */
+export function montarLinha(v: VinculoDb, agora = new Date(), colunas?: readonly string[]): VinculoLinha {
   const base = montarBase(v, agora);
-  const valores = valoresDaLinha({
-    ...base,
-    situacao: situacaoDaEtapa(base.etapa.tipo, base.etapa.chave),
-    criadoEm: v.criadoEm,
-    observacoes: v.observacoes,
-    campos: camposDoVinculo(v),
-  });
+  const valores = valoresDaLinha(
+    {
+      ...base,
+      situacao: situacaoDaEtapa(base.etapa.tipo, base.etapa.chave),
+      criadoEm: v.criadoEm,
+      observacoes: v.observacoes,
+      campos: camposDoVinculo(v),
+    },
+    colunas,
+  );
   return { ...base, valores };
 }
 

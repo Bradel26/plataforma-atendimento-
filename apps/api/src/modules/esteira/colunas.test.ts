@@ -102,6 +102,13 @@ describe('valorDaColuna', () => {
     expect(valorDaColuna({ valores } as never, 'ehParceiro')).toBe(true);
     expect(valorDaColuna({ valores } as never, 'naoExiste')).toBeNull();
   });
+
+  it('só as colunas pedidas: mesmos valores da linha completa, sem calcular as outras', () => {
+    const completa = valoresDaLinha(starlink);
+    const parcial = valoresDaLinha(starlink, ['ehParceiro', 'responsavel', 'dep', 'naoExiste']);
+    // `dep` é da TIM e `naoExiste` não existe: ficam de fora, como na linha completa.
+    expect(parcial).toEqual({ ehParceiro: completa.ehParceiro, responsavel: completa.responsavel });
+  });
 });
 
 describe('ordenacaoDaColuna', () => {

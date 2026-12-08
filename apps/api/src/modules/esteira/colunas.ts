@@ -317,8 +317,10 @@ export function valorDaColuna(v: FonteDaColuna | VinculoLinha, chave: string): V
 }
 
 /** Valores de todas as colunas da operação, na ordem das colunas. */
-export function valoresDaLinha(v: FonteDaColuna): Record<string, ValorColuna> {
-  return Object.fromEntries(DEFINICOES[v.operacao].map((d) => [d.chave, serializar(d.valor(v))]));
+export function valoresDaLinha(v: FonteDaColuna, chaves?: readonly string[]): Record<string, ValorColuna> {
+  // Com `chaves`, so calcula essas (a Agenda usa 12 das ~40 colunas da Lista).
+  const definicoes = chaves ? DEFINICOES[v.operacao].filter((d) => chaves.includes(d.chave)) : DEFINICOES[v.operacao];
+  return Object.fromEntries(definicoes.map((d) => [d.chave, serializar(d.valor(v))]));
 }
 
 /**

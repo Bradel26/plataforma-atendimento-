@@ -22,6 +22,7 @@ import {
   diaDaData,
   maisAtrasadas,
   soValoresDaAgenda,
+  VALORES_DA_AGENDA,
   type CartaoFollowUp,
   type GruposFollowUp,
   type ItemFollowUp,
@@ -62,11 +63,12 @@ export async function linhasDoEscopo(
   filtros: FiltrosEsteira,
   agora: Date,
   extra?: Prisma.CredenciamentoWhereInput,
+  colunas?: readonly string[],
 ): Promise<LinhaFollowUp[]> {
   const escopo = await whereDaConsulta(operacao, filtros, agora);
   const vinculos = await prisma.credenciamento.findMany({ where: extra ? { AND: [escopo, extra] } : escopo, include: inclusao });
   return vinculos.map((v) => {
-    const linha = montarLinha(v, agora);
+    const linha = montarLinha(v, agora, colunas);
     return { ...linha, encerrado: linha.etapa.tipo === 'SAIDA' };
   });
 }
@@ -116,11 +118,23 @@ async function soAsDosFiltros(escopo: LinhaFollowUp[], operacao: Operacao, filtr
  * Agenda do follow-up de uma operacao. As listas obedecem aos filtros da tela;
  * `baseTotal`, `encerrados` e `contagem` ignoram os filtros (so o escopo), para o
  * dashboard bater com a Agenda sem filtros.
+ *
+ * Guardada por 1 minuto por usuario, operacao, dia e filtros: a Agenda monta a carteira
+ * inteira (~1.000 cards) e e reaberta a cada troca de aba. Qualquer gravacao na esteira
+ * limpa o cache (`cachesDaEsteira.ts`), entao quem registra um contato ve a Agenda certa.
  */
-export async function followUp(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaFollowUp> {
+export function followUp(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaFollowUp> {
+  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${operacao}:${diaCivil(new Date())}:${JSON.stringify(filtros)}`;
+  return agendaEmCache.obter(chave, () => calcularAgenda(operacao, filtros));
+}
+
+const agendaEmCache = cacheDaEsteira<RespostaFollowUp>();
+
+async function calcularAgenda(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaFollowUp> {
   const agora = new Date();
   const hoje = diaCivil(agora);
-  const escopo = (await linhasDoEscopo(operacao, {}, agora)).map(soValoresDaAgenda);
+  // So as colunas que o cartao da Agenda usa: calcular as ~40 da Lista e descartar custava CPU.
+  const escopo = (await linhasDoEscopo(operacao, {}, agora, undefined, VALORES_DA_AGENDA)).map(soValoresDaAgenda);
   const filtradas = semFiltros(filtros) ? escopo : await soAsDosFiltros(escopo, operacao, filtros, agora);
   const doEscopo = classificarFollowUp(escopo, hoje);
   const g = classificarFollowUp(filtradas, hoje);
