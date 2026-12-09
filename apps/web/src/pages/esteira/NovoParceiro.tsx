@@ -95,6 +95,7 @@ export function NovoParceiro({
   const [form, setForm] = useState<FormNovoParceiro>(formVazio('CNPJ', ''));
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [possiveisDuplicados, setPossiveisDuplicados] = useState<Array<{ id: string; nome: string; cnpj: string | null; cidade: string | null; uf: string | null }>>([]);
   /** 409: já está nesta esteira (o vínculo, se a busca achar). */
   const [jaNaEsteira, setJaNaEsteira] = useState<{ presenca: Presenca | null } | null>(null);
 
@@ -226,6 +227,40 @@ export function NovoParceiro({
 
   const podeCriar = busca && !nestaOperacao && !jaNaEsteira;
 
+  // A busca pelo documento cobre duplicatas exatas. Para empresas sem CNPJ em
+  // mãos, sinaliza nomes já cadastrados no mesmo município antes de criar.
+  useEffect(() => {
+    const termo = (form.empresa || form.nome).trim();
+    if (!podeCriar || busca?.empresa || reaproveitado || termo.length < 4) {
+      setPossiveisDuplicados([]);
+      return;
+    }
+    let ativo = true;
+    const temporizador = window.setTimeout(() => {
+      api
+        .get<{ contas: Array<{ id: string; nome: string; cnpj: string | null; cidade: string | null; uf: string | null }> }>(
+          `/contas?busca=${encodeURIComponent(termo)}&limite=10`,
+        )
+        .then((r) => {
+          if (!ativo) return;
+          const normalizar = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
+          setPossiveisDuplicados(
+            r.contas.filter((c) => {
+              const mesmoNome = normalizar(c.nome) === normalizar(termo);
+              const mesmaCidade = !form.cidade || normalizar(c.cidade ?? '') === normalizar(form.cidade);
+              const mesmaUf = !form.uf || c.uf?.toUpperCase() === form.uf.toUpperCase();
+              return mesmoNome && mesmaCidade && mesmaUf;
+            }),
+          );
+        })
+        .catch(() => ativo && setPossiveisDuplicados([]));
+    }, 350);
+    return () => {
+      ativo = false;
+      window.clearTimeout(temporizador);
+    };
+  }, [podeCriar, busca?.empresa, reaproveitado, form.empresa, form.nome, form.cidade, form.uf]);
+
   return (
     <Modal
       aberto={aberto}
@@ -320,6 +355,19 @@ export function NovoParceiro({
 
         {podeCriar && (
           <form id="form-novo-parceiro" className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => void criar(e)}>
+            {possiveisDuplicados.length > 0 && (
+              <div className="sm:col-span-2">
+                <Alerta tipo="aviso">
+                  <strong>Confira antes de cadastrar:</strong> encontramos empresa(s) com o mesmo nome e localização:
+                  <ul className="mt-1 list-inside list-disc">
+                    {possiveisDuplicados.map((c) => (
+                      <li key={c.id}>{c.nome}{c.cnpj ? ` · CNPJ ${formatarDocumento('CNPJ', c.cnpj)}` : ''} · {c.cidade}/{c.uf}</li>
+                    ))}
+                  </ul>
+                  Se for a mesma empresa, volte e informe o CNPJ para reaproveitar o cadastro existente.
+                </Alerta>
+              </div>
+            )}
             {reaproveitado ? (
               <p className="text-sm text-slate-600 sm:col-span-2">
                 O cadastro de <strong>{reaproveitado.nome}</strong> é reaproveitado como está; a {ROTULO_OPERACAO[operacao]} ganha

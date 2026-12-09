@@ -116,6 +116,15 @@ function EsteiraDaOperacao({ operacao, permitidas }: { operacao: Operacao; permi
   const [exportando, setExportando] = useState(false);
   const { pref, atualizar } = usePreferenciaEsteira(operacao, estrutura);
 
+  // Entrada direta pela prospecção do Campo Starlink.
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (params.get('acao') !== 'novo') return;
+    setDialogo('novo');
+    params.delete('acao');
+    navigate({ search: params.size ? `?${params}` : '' }, { replace: true });
+  }, [search, navigate]);
+
   useEffect(() => {
     let ativo = true;
     setErro(null);
