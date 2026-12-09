@@ -1,0 +1,97 @@
+/** Tipos e regras puras da aba Prospecção do Campo Starlink (espelho de `campo/prospeccao` na API). */
+
+export type Escopo = 'MAPS' | 'SOCIAL' | 'AMBOS';
+
+export type Candidato = {
+  nome: string;
+  tipo: string;
+  endereco: string;
+  cidade: string;
+  uf: string;
+  telefone: string;
+  whatsapp: boolean;
+  site: string;
+  fonte: string;
+  rede: 'Instagram' | 'Facebook' | null;
+  handle: string | null;
+  lat: number | null;
+  lng: number | null;
+  origem: 'MAPS' | 'SOCIAL';
+  perfil: string;
+  jaNaBase: boolean;
+};
+
+export type ResultadoDaBusca = {
+  pesquisaId: string;
+  consulta: string;
+  total: number;
+  novos: number;
+  excluidos: number;
+  resultados: Candidato[];
+};
+
+export type PesquisaResumo = {
+  id: string;
+  termo: string;
+  uf: string;
+  cidade: string;
+  escopo: Escopo;
+  total: number;
+  novos: number;
+  atualizadoEm: string;
+};
+
+export const ROTULO_DO_ESCOPO: Record<Escopo, string> = {
+  MAPS: 'Google Maps',
+  SOCIAL: 'Redes sociais (Instagram/Facebook)',
+  AMBOS: 'Google Maps + redes sociais',
+};
+
+/** Sugestões de termo do site de prospecção, por grupo. */
+export const SUGESTOES: Array<{ grupo: string; termos: Array<{ rotulo: string; termo: string; escopo?: Escopo }> }> = [
+  {
+    grupo: 'Starlink',
+    termos: [
+      { rotulo: 'revenda Starlink', termo: 'revenda Starlink' },
+      { rotulo: 'instalador Starlink', termo: 'instalador de antena Starlink' },
+      { rotulo: 'assistência Starlink', termo: 'assistência técnica Starlink' },
+    ],
+  },
+  {
+    grupo: 'Satélite',
+    termos: [
+      { rotulo: 'antenas VSAT', termo: 'antena VSAT internet via satélite' },
+      { rotulo: 'antenas banda KU', termo: 'instalação de antena banda KU satélite' },
+      { rotulo: 'internet via satélite', termo: 'internet via satélite' },
+    ],
+  },
+  {
+    grupo: 'Segurança eletrônica',
+    termos: [
+      { rotulo: 'CFTV / câmeras', termo: 'instalação de CFTV e câmeras de segurança' },
+      { rotulo: 'monitoramento / alarmes', termo: 'sistemas de monitoramento e alarmes' },
+      { rotulo: 'segurança eletrônica', termo: 'empresa de segurança eletrônica' },
+    ],
+  },
+  {
+    grupo: 'Redes sociais',
+    termos: [{ rotulo: 'buscar no Instagram', termo: 'instalador de antena Starlink CFTV', escopo: 'SOCIAL' }],
+  },
+];
+
+/** Os 4 estados do mapa primeiro; depois os demais em ordem alfabética. */
+export const UFS_DA_PROSPECCAO = [
+  'PA', 'TO', 'MA', 'GO',
+  'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'MG', 'MS', 'MT', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP',
+] as const;
+
+/** "antena · Marabá/PA · Google Maps" (o que o histórico mostra de cada busca). */
+export function descricaoDaPesquisa(p: Pick<PesquisaResumo, 'termo' | 'cidade' | 'uf' | 'escopo'>): string {
+  const local = [p.cidade, p.uf].filter(Boolean).join('/') || 'Brasil';
+  return [p.termo || 'termo padrão Starlink', local, ROTULO_DO_ESCOPO[p.escopo]].join(' · ');
+}
+
+/** Depois de cadastrar: o achado passa a constar como "já na base" (mesmo nome e telefone). */
+export function marcarCadastrado(lista: Candidato[], achado: Candidato): Candidato[] {
+  return lista.map((c) => (c.nome === achado.nome && c.telefone === achado.telefone && c.fonte === achado.fonte ? { ...c, jaNaBase: true } : c));
+}

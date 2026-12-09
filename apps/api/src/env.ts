@@ -67,6 +67,8 @@ const schema = z.object({
   /** Assistente conversacional de consultas somente leitura ao CRM. */
   CRM_IA_OLLAMA_URL: z.string().url().optional(),
   CRM_IA_OLLAMA_MODELO: z.string().min(1).optional(),
+  /** Prospecção do Campo Starlink (busca no Google Maps e redes sociais via Serper.dev). Sem ela, a busca fica indisponível. */
+  SERPER_API_KEY: z.string().min(10).optional(),
   OPORTUNIDADE_IA_ORGANIZACAO_ID: z.string().uuid().optional(),
   /**
    * Pasta do front compilado, relativa ao cwd da API. Quando ela existe, a

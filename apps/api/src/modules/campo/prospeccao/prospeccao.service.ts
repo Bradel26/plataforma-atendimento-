@@ -1,0 +1,238 @@
+/**
+ * Prospecção do Campo Starlink: busca empresas no Google Maps e em redes
+ * sociais (Serper.dev), marca quem já está na plataforma, guarda o histórico e
+ * cadastra o achado como parceiro Starlink (captação "prospecção ativa").
+ *
+ * Sem `SERPER_API_KEY` a busca responde 503 PROSPECCAO_SEM_CHAVE; histórico e
+ * cadastro continuam funcionando.
+ */
+import type { Prisma } from '@prisma/client';
+import { env } from '../../../env';
+import { AppError, notFound } from '../../../lib/errors';
+import { log } from '../../../lib/log';
+import { prisma } from '../../../lib/prisma';
+import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
+import { chaveDoTelefone } from '../conciliacao/conciliacao';
+import { criarVinculo, editarCampos } from '../../esteira/vinculos.service';
+import {
+  chaveDaPesquisa,
+  chaveNomeCidade,
+  marcarJaNaBase,
+  montarConsulta,
+  nomeBloqueado,
+  normalizar,
+  normalizarLugar,
+  normalizarSocial,
+  NOME_DO_ESTADO,
+  type Candidato,
+  type Escopo,
+  type IndiceDaBase,
+} from './prospeccao';
+
+const SERPER = 'https://google.serper.dev';
+const TEMPO_LIMITE_MS = 15_000;
+
+export type PedidoDeBusca = { termo: string; uf: string; cidade: string; escopo: Escopo };
+export type ResultadoDaBusca = {
+  pesquisaId: string;
+  consulta: string;
+  total: number;
+  novos: number;
+  excluidos: number;
+  resultados: Candidato[];
+};
+
+export function prospeccaoConfigurada(): boolean {
+  return !!env.SERPER_API_KEY;
+}
+
+async function chamarSerper(caminho: '/places' | '/search', corpo: Record<string, unknown>): Promise<Record<string, unknown>> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(`${SERPER}${caminho}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-KEY': env.SERPER_API_KEY! },
+      body: JSON.stringify({ gl: 'br', hl: 'pt-br', ...corpo }),
+      signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+    });
+  } catch (e) {
+    log.warn('prospeccao', 'falha ao chamar o Serper', { caminho, motivo: e instanceof Error ? e.name : 'desconhecido' });
+    throw new AppError(502, 'PROSPECCAO_FONTE', 'A busca na web não respondeu. Tente de novo em instantes.');
+  }
+  const dados = (await resposta.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!resposta.ok) {
+    log.warn('prospeccao', 'Serper recusou a busca', { caminho, status: resposta.status });
+    const msg = resposta.status === 401 || resposta.status === 403 ? 'A chave de busca foi recusada.' : 'A busca na web falhou.';
+    throw new AppError(502, 'PROSPECCAO_FONTE', `${msg} (código ${resposta.status})`);
+  }
+  return dados;
+}
+
+async function buscarNaWeb(p: PedidoDeBusca, consulta: string): Promise<Candidato[]> {
+  const candidatos: Candidato[] = [];
+  if (p.escopo !== 'SOCIAL') {
+    const dados = await chamarSerper('/places', { q: consulta });
+    for (const lugar of (dados.places as unknown[] | undefined) ?? []) candidatos.push(normalizarLugar(lugar as never));
+  }
+  if (p.escopo !== 'MAPS') {
+    const local = [p.cidade, NOME_DO_ESTADO[p.uf] ?? p.uf].filter(Boolean).join(' ');
+    const q = `${p.termo || 'Starlink revenda loja internet via satélite'} ${local} instagram facebook`.trim();
+    const dados = await chamarSerper('/search', { q, num: 20 });
+    const vistos = new Set<string>();
+    for (const o of (dados.organic as Array<{ title?: string; link?: string }> | undefined) ?? []) {
+      const c = normalizarSocial(o, p.cidade, p.uf);
+      if (!c) continue;
+      const k = `${normalizar(c.nome)}|${c.rede}`;
+      if (vistos.has(k)) continue;
+      vistos.add(k);
+      candidatos.push(c);
+    }
+  }
+  return candidatos;
+}
+
+/** Telefones e nome+cidade de contatos e empresas da organização (só para marcar "já na base"). */
+async function indiceDaBase(): Promise<IndiceDaBase> {
+  const [contatos, contas] = await Promise.all([
+    prisma.contact.findMany({ where: { excluidoEm: null }, select: { nome: true, telefone: true, cidade: true } }),
+    prisma.account.findMany({ select: { nome: true, nomeFantasia: true, telefone: true, cidade: true } }),
+  ]);
+  const telefones = new Set<string>();
+  const nomesNaCidade = new Set<string>();
+  for (const c of contatos) {
+    const t = chaveDoTelefone(c.telefone);
+    if (t) telefones.add(t);
+    if (c.cidade) nomesNaCidade.add(chaveNomeCidade(c.nome, c.cidade));
+  }
+  for (const c of contas) {
+    const t = chaveDoTelefone(c.telefone);
+    if (t) telefones.add(t);
+    if (c.cidade) {
+      nomesNaCidade.add(chaveNomeCidade(c.nome, c.cidade));
+      if (c.nomeFantasia) nomesNaCidade.add(chaveNomeCidade(c.nomeFantasia, c.cidade));
+    }
+  }
+  return { telefones, nomesNaCidade };
+}
+
+export async function buscar(p: PedidoDeBusca): Promise<ResultadoDaBusca> {
+  if (!prospeccaoConfigurada()) {
+    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A busca ainda não está configurada: falta a chave do Serper.dev no servidor.');
+  }
+  const consulta = montarConsulta(p);
+  const brutos = await buscarNaWeb(p, consulta);
+  let excluidos = 0;
+  const filtrados: Candidato[] = [];
+  for (const c of brutos) {
+    if (!c.nome) continue;
+    if (nomeBloqueado(c.nome)) {
+      excluidos += 1;
+      continue;
+    }
+    // Pediu um estado: fica só o que é dele (quando o endereço diz).
+    if (p.uf && c.uf && c.uf !== p.uf) continue;
+    filtrados.push({ ...c, cidade: c.cidade || p.cidade, uf: c.uf || p.uf });
+  }
+  const resultados = marcarJaNaBase(filtrados, await indiceDaBase());
+  const novos = resultados.filter((r) => !r.jaNaBase).length;
+  const chave = chaveDaPesquisa(p);
+  const dados = {
+    termo: p.termo,
+    uf: p.uf,
+    cidade: p.cidade,
+    escopo: p.escopo,
+    consulta,
+    total: resultados.length,
+    novos,
+    excluidos,
+    resultados: resultados as unknown as Prisma.InputJsonValue,
+    usuarioId: usuarioAtual().id,
+  };
+  const salva = await prisma.prospeccaoPesquisa.upsert({
+    where: { organizacaoId_chave: { organizacaoId: organizacaoAtual(), chave } },
+    create: { chave, ...dados },
+    update: dados,
+    select: { id: true },
+  });
+  return { pesquisaId: salva.id, consulta, total: resultados.length, novos, excluidos, resultados };
+}
+
+export type PesquisaResumo = {
+  id: string;
+  termo: string;
+  uf: string;
+  cidade: string;
+  escopo: string;
+  total: number;
+  novos: number;
+  atualizadoEm: string;
+};
+
+export async function listarPesquisas(): Promise<PesquisaResumo[]> {
+  const linhas = await prisma.prospeccaoPesquisa.findMany({
+    orderBy: { atualizadoEm: 'desc' },
+    take: 200,
+    select: { id: true, termo: true, uf: true, cidade: true, escopo: true, total: true, novos: true, atualizadoEm: true },
+  });
+  return linhas.map((l) => ({ ...l, atualizadoEm: l.atualizadoEm.toISOString() }));
+}
+
+/** Reabre uma pesquisa sem gastar consulta, remarcando quem já entrou na base desde então. */
+export async function abrirPesquisa(id: string): Promise<ResultadoDaBusca> {
+  const p = await prisma.prospeccaoPesquisa.findFirst({ where: { id } });
+  if (!p) throw notFound('Pesquisa não encontrada');
+  const resultados = marcarJaNaBase(p.resultados as unknown as Candidato[], await indiceDaBase());
+  return {
+    pesquisaId: p.id,
+    consulta: p.consulta,
+    total: resultados.length,
+    novos: resultados.filter((r) => !r.jaNaBase).length,
+    excluidos: p.excluidos,
+    resultados,
+  };
+}
+
+export async function excluirPesquisa(id: string): Promise<void> {
+  const r = await prisma.prospeccaoPesquisa.deleteMany({ where: { id } });
+  if (r.count === 0) throw notFound('Pesquisa não encontrada');
+}
+
+export type PedidoDeCadastro = {
+  nome: string;
+  telefone?: string | undefined;
+  cidade?: string | undefined;
+  uf?: string | undefined;
+  fonte?: string | undefined;
+  site?: string | undefined;
+  tipo?: string | undefined;
+  perfil?: string | undefined;
+};
+
+/** Vira cartão Starlink na carteira de quem cadastrou, com a captação "prospecção ativa". */
+export async function cadastrarAchado(c: PedidoDeCadastro): Promise<{ vinculoId: string }> {
+  const obs = [
+    'Encontrado pela Prospecção do Campo Starlink.',
+    c.tipo ? `Categoria: ${c.tipo}` : null,
+    c.perfil ? `Perfil provável (a confirmar): ${c.perfil}` : null,
+    c.site ? `Site/perfil: ${c.site}` : null,
+    c.fonte && c.fonte !== c.site ? `Fonte: ${c.fonte}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const uf = c.uf && /^[A-Za-z]{2}$/.test(c.uf) ? c.uf.toUpperCase() : undefined;
+  const telefone = c.telefone && c.telefone.replace(/\D/g, '').length >= 8 ? c.telefone : undefined;
+  const detalhe = await criarVinculo('STARLINK', {
+    nome: c.nome,
+    ...(telefone ? { telefone } : {}),
+    ...(c.cidade ? { cidade: c.cidade } : {}),
+    ...(uf ? { uf } : {}),
+    responsavelId: usuarioAtual().id,
+    observacoes: obs,
+    tipoCaptacao: 'PROSPECCAO_ATIVA',
+  });
+  // A origem do lead é fora do trilho; se a edição falhar, o cartão já existe e só falta a etiqueta.
+  await editarCampos('STARLINK', detalhe.id, { campos: { origemLead: 'PROSPECCAO_ATIVA' } }).catch((e: unknown) =>
+    log.warn('prospeccao', 'cartão criado sem a origem do lead', { vinculoId: detalhe.id, motivo: e instanceof Error ? e.message : 'desconhecido' }),
+  );
+  return { vinculoId: detalhe.id };
+}

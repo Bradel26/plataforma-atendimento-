@@ -1,10 +1,11 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { EmptyState } from '../../components/ui';
 import { CabecalhoPagina } from '../../components/ui/Pagina';
 import { Tabs } from '../../components/ui/Tabs';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { ConciliacaoView } from './ConciliacaoView';
 import { MapaView } from './MapaView';
+import { ProspeccaoView } from './ProspeccaoView';
 
 const ABAS = [
   { chave: 'mapa', rotulo: 'Mapa' },
@@ -37,22 +38,7 @@ export function CampoPage() {
           <Tabs itens={abas} ativo={aba} aoSelecionar={(a) => navigate({ search: `?aba=${a}` })} />
           {aba === 'mapa' && <MapaView podeAbrirCartao={temModulo('esteira')} />}
           {aba === 'conciliacao' && <ConciliacaoView />}
-          {aba === 'prospeccao' && (
-            <div className="flex flex-col gap-4">
-              <EmptyState
-                titulo="Encontre e cadastre novos parceiros"
-                descricao="Pesquise primeiro pelo CNPJ, CPF ou telefone. O cadastro verifica se a empresa ou o contato já existe e reaproveita os dados antes de incluir o vínculo Starlink."
-                acao={
-                  <Link className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-3.5 py-2 text-sm font-medium text-white hover:brightness-110" to="/esteira/starlink?acao=novo">
-                    Buscar ou cadastrar parceiro
-                  </Link>
-                }
-              />
-              <p className="text-sm text-slate-500">
-                A origem da captação pode ser marcada como prospecção ativa no cadastro. O parceiro passa a aparecer na esteira e no mapa Starlink.
-              </p>
-            </div>
-          )}
+          {aba === 'prospeccao' && <ProspeccaoView podeCadastrar={operacoes.STARLINK === 'EDICAO'} />}
         </>
       )}
     </div>

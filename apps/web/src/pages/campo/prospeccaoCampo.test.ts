@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { descricaoDaPesquisa, marcarCadastrado, type Candidato } from './prospeccaoCampo';
+
+const c = (n: Partial<Candidato>): Candidato => ({
+  nome: 'X', tipo: '', endereco: '', cidade: '', uf: '', telefone: '', whatsapp: false, site: '', fonte: '',
+  rede: null, handle: null, lat: null, lng: null, origem: 'MAPS', perfil: '', jaNaBase: false, ...n,
+});
+
+describe('descricaoDaPesquisa', () => {
+  it('termo, local e fonte; sem termo e sem local usa os padrões', () => {
+    expect(descricaoDaPesquisa({ termo: 'antena', cidade: 'Marabá', uf: 'PA', escopo: 'MAPS' })).toBe('antena · Marabá/PA · Google Maps');
+    expect(descricaoDaPesquisa({ termo: '', cidade: '', uf: '', escopo: 'SOCIAL' })).toBe(
+      'termo padrão Starlink · Brasil · Redes sociais (Instagram/Facebook)',
+    );
+  });
+});
+
+describe('marcarCadastrado', () => {
+  it('só o achado cadastrado vira "já na base"', () => {
+    const a = c({ nome: 'A', telefone: '1', fonte: 'f1' });
+    const b = c({ nome: 'B', telefone: '2', fonte: 'f2' });
+    expect(marcarCadastrado([a, b], a).map((x) => x.jaNaBase)).toEqual([true, false]);
+  });
+});

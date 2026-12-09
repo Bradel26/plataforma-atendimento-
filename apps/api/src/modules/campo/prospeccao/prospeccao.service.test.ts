@@ -1,0 +1,88 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/*
+ * Busca da prospecção sem internet nem banco: o Serper e o prisma são simulados.
+ * Cobre a chave ausente (503 sem chamar ninguém), o filtro de grandes redes e de
+ * estado, o "já na base" e a gravação no histórico.
+ */
+
+const ambiente: { SERPER_API_KEY?: string } = {};
+const upsert = vi.fn(async () => ({ id: 'pesquisa-1' }));
+
+vi.mock('../../../env', () => ({ env: ambiente }));
+vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => ({ id: 'u-1' }) }));
+vi.mock('../../esteira/vinculos.service', () => ({ criarVinculo: vi.fn(), editarCampos: vi.fn() }));
+vi.mock('../../../lib/prisma', () => ({
+  prisma: {
+    contact: { findMany: vi.fn(async () => [{ nome: 'Fulano', telefone: '(94) 99123-4567', cidade: 'Marabá' }]) },
+    account: { findMany: vi.fn(async () => [{ nome: 'Antenas Norte', nomeFantasia: null, telefone: null, cidade: 'Marabá' }]) },
+    prospeccaoPesquisa: { upsert },
+  },
+}));
+
+const { buscar } = await import('./prospeccao.service');
+
+const fetchOriginal = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = fetchOriginal;
+});
+beforeEach(() => {
+  upsert.mockClear();
+  delete ambiente.SERPER_API_KEY;
+});
+
+describe('buscar', () => {
+  it('sem chave: 503 PROSPECCAO_SEM_CHAVE e não chama a web', async () => {
+    const chamada = vi.fn();
+    globalThis.fetch = chamada as never;
+    await expect(buscar({ termo: 'antena', uf: 'PA', cidade: 'Marabá', escopo: 'MAPS' })).rejects.toMatchObject({
+      status: 503,
+      code: 'PROSPECCAO_SEM_CHAVE',
+    });
+    expect(chamada).not.toHaveBeenCalled();
+  });
+
+  it('tira grandes redes e outros estados, marca quem já está na base e grava o histórico', async () => {
+    ambiente.SERPER_API_KEY = 'chave-de-teste-123';
+    const chamada = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        places: [
+          { title: 'Magazine Luiza', address: 'Rua X, Marabá - PA' },
+          { title: 'Antena em Palmas', address: 'Rua Y, Palmas - TO' },
+          { title: 'Antenas Norte', address: 'Rua Z, Marabá - PA' },
+          { title: 'Zé Instalador', address: 'Rua W, Marabá - PA', phoneNumber: '94 99123-4567' },
+          { title: 'Satélite Novo', address: 'Rua K, Marabá - PA', phoneNumber: '94 3322-1100' },
+        ],
+      }),
+    }));
+    globalThis.fetch = chamada as never;
+
+    const r = await buscar({ termo: 'antena', uf: 'PA', cidade: 'Marabá', escopo: 'MAPS' });
+
+    expect(chamada).toHaveBeenCalledTimes(1);
+    const [url, init] = chamada.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://google.serper.dev/places');
+    expect((init.headers as Record<string, string>)['X-API-KEY']).toBe('chave-de-teste-123');
+    expect(JSON.parse(String(init.body))).toMatchObject({ q: 'antena Marabá PA', gl: 'br' });
+
+    expect(r.excluidos).toBe(1);
+    expect(r.resultados.map((c) => [c.nome, c.jaNaBase])).toEqual([
+      ['Antenas Norte', true],
+      ['Zé Instalador', true],
+      ['Satélite Novo', false],
+    ]);
+    expect(r).toMatchObject({ total: 3, novos: 1, pesquisaId: 'pesquisa-1' });
+    expect(upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('a web recusando a chave vira 502 sem vazar a chave', async () => {
+    ambiente.SERPER_API_KEY = 'chave-de-teste-123';
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ message: 'Unauthorized' }) })) as never;
+    const erro = await buscar({ termo: '', uf: 'PA', cidade: '', escopo: 'MAPS' }).catch((e: unknown) => e);
+    expect(erro).toMatchObject({ status: 502, code: 'PROSPECCAO_FONTE' });
+    expect(String((erro as Error).message)).not.toContain('chave-de-teste');
+    expect(upsert).not.toHaveBeenCalled();
+  });
+});

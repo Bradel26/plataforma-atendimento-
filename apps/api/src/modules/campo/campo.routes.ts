@@ -9,6 +9,14 @@ import { limparCachesNasGravacoes } from '../esteira/cachesDaEsteira';
 import { parseFiltros } from '../esteira/filtros';
 import { fundirCartoes, listarConciliacao, recusarPar } from './conciliacao/conciliacao.service';
 import { mapaDaOperacao } from './mapa/mapa.service';
+import {
+  abrirPesquisa,
+  buscar,
+  cadastrarAchado,
+  excluirPesquisa,
+  listarPesquisas,
+  prospeccaoConfigurada,
+} from './prospeccao/prospeccao.service';
 
 /**
  * Campo Starlink (`/api/campo`): trabalho de campo da operação Starlink — Mapa
@@ -78,5 +86,84 @@ campoRoutes.post(
     const d = recusarSchema.parse(req.body);
     await recusarPar(d.a, d.b, d.observacao);
     res.json({ ok: true });
+  }),
+);
+
+/**
+ * Prospecção: busca na web (Serper.dev), histórico e cadastro do achado. Ler e
+ * buscar exige acesso à Starlink; cadastrar exige edição na Starlink.
+ */
+const exigirEdicaoStarlink: RequestHandler = asyncHandler(async (_req, _res, next) => {
+  const decisao = resolverAcesso(await acessoDoUsuarioAtual(), 'STARLINK', 'EDICAO');
+  if (decisao !== 'OK') throw forbidden('Cadastrar parceiro exige edição na operação Starlink');
+  next();
+});
+
+const buscaSchema = z.object({
+  termo: z.string().trim().max(120).default(''),
+  uf: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^([A-Z]{2})?$/, 'UF inválida')
+    .default(''),
+  cidade: z.string().trim().max(120).default(''),
+  escopo: z.enum(['MAPS', 'SOCIAL', 'AMBOS']).default('MAPS'),
+});
+const cadastroSchema = z.object({
+  nome: z.string().trim().min(2).max(160),
+  telefone: z.string().trim().max(30).optional(),
+  cidade: z.string().trim().max(120).optional(),
+  uf: z.string().trim().max(2).optional(),
+  fonte: z.string().trim().max(500).optional(),
+  site: z.string().trim().max(500).optional(),
+  tipo: z.string().trim().max(160).optional(),
+  perfil: z.string().trim().max(200).optional(),
+});
+
+campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
+  res.json({ configurada: prospeccaoConfigurada() });
+});
+
+campoRoutes.post(
+  '/prospeccao/buscar',
+  exigirStarlink,
+  asyncHandler(async (req, res) => {
+    res.json(await buscar(buscaSchema.parse(req.body)));
+  }),
+);
+
+campoRoutes.get(
+  '/prospeccao/pesquisas',
+  exigirStarlink,
+  asyncHandler(async (_req, res) => {
+    res.json({ pesquisas: await listarPesquisas() });
+  }),
+);
+
+campoRoutes.get(
+  '/prospeccao/pesquisas/:id',
+  exigirStarlink,
+  asyncHandler(async (req, res) => {
+    res.json(await abrirPesquisa(String(req.params.id)));
+  }),
+);
+
+campoRoutes.delete(
+  '/prospeccao/pesquisas/:id',
+  exigirStarlink,
+  asyncHandler(async (req, res) => {
+    await excluirPesquisa(String(req.params.id));
+    res.json({ ok: true });
+  }),
+);
+
+campoRoutes.post(
+  '/prospeccao/cadastrar',
+  exigirStarlink,
+  exigirEdicaoStarlink,
+  limparCachesNasGravacoes,
+  asyncHandler(async (req, res) => {
+    res.json(await cadastrarAchado(cadastroSchema.parse(req.body)));
   }),
 );
