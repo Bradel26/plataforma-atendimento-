@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ETAPAS } from './catalogo';
-import { CAMPOS_ESPELHADOS, camposEspelhadosNaEdicao, planejarEspelho, type PontoDePartida } from './importacao';
+import { CAMPOS_ESPELHADOS, camposEspelhadosNaEdicao, espelhoAtivo, semCamposEspelhados, planejarEspelho, type PontoDePartida } from './importacao';
 import { CAMPOS_STARLINK_VAZIO, type CamposStarlink } from './starlink';
 import { CAMPOS_TIM_VAZIO } from './tim';
 import { mapearEmpresa, type CartaoEspelhado } from '../campo/espelho/mapear';
@@ -100,5 +100,19 @@ describe('camposEspelhadosNaEdicao — trava de edição em cartão espelhado', 
     const gravados = [...new Set(amostras.flatMap((a) => Object.keys(mapearEmpresa({ id: 1, atualizado_em: '', ...a }).campos)))];
     expect(gravados.length).toBeGreaterThan(40);
     expect(gravados.filter((c) => !CAMPOS_ESPELHADOS.includes(c as never))).toEqual([]);
+  });
+});
+
+describe('espelhoAtivo — quando a trava vale', () => {
+  const cfg = { SITE_ANTIGO_URL: 'https://site.exemplo', ESPELHO_GRAVAR: true, ESPELHO_ORGANIZACAO_ID: 'org-1' };
+  it('gravando na organização do espelho', () => expect(espelhoAtivo(cfg, 'org-1')).toBe(true));
+  it('ESPELHO_GRAVAR=false (espelho parado ou só simulando) libera a edição', () => expect(espelhoAtivo({ ...cfg, ESPELHO_GRAVAR: false }, 'org-1')).toBe(false));
+  it('sem o site configurado libera', () => expect(espelhoAtivo({ ...cfg, SITE_ANTIGO_URL: undefined }, 'org-1')).toBe(false));
+  it('outra organização libera', () => expect(espelhoAtivo(cfg, 'org-2')).toBe(false));
+});
+
+describe('semCamposEspelhados — conciliação num cartão espelhado', () => {
+  it('só completa os campos que são só da plataforma', () => {
+    expect(semCamposEspelhados({ statusComercial: 'Em atendimento', mei: true, origemLead: 'EVENTO' } as Partial<CamposStarlink>)).toEqual({ mei: true });
   });
 });

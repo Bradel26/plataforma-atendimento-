@@ -20,12 +20,36 @@ describe('casarEmpresas', () => {
     expect(r).toEqual({ ligados: [{ idDela: 1, credenciamentoId: 'a' }], novos: [], ambiguos: [] });
   });
 
-  it('dois ids dela no mesmo cartão (fundido) ligam os dois', () => {
-    const r = casarEmpresas([dela(1, { cnpj: '11222333000181' }), dela(2, { telefone: '(94) 99123-4567' })], [cartao('a', { cnpj: '11222333000181', telefones: ['94991234567'] })], new Map());
+  it('dois ids dela com o mesmo CNPJ (duplicata dela) ligam no mesmo cartão', () => {
+    const r = casarEmpresas([dela(1, { cnpj: '11222333000181' }), dela(2, { cnpj: '11222333000181' })], [cartao('a', { cnpj: '11222333000181' })], new Map());
     expect(r.ligados).toEqual([
       { idDela: 1, credenciamentoId: 'a' },
       { idDela: 2, credenciamentoId: 'a' },
     ]);
+  });
+
+  it('dois ids dela no mesmo cartão por vínculo gravado (fundido aqui) ligam os dois', () => {
+    const r = casarEmpresas([dela(1, {}), dela(2, {})], [cartao('a')], new Map([[1, 'a'], [2, 'a']]));
+    expect(r.ligados).toHaveLength(2);
+  });
+
+  it('empresas dela que dividem o telefone não caem no mesmo cartão: as que casaram por telefone ficam ambíguas', () => {
+    const r = casarEmpresas(
+      [dela(1, { nome: 'Bradel Goiânia', telefone: '(62) 3333-4444' }), dela(2, { nome: 'Bradel Anápolis', telefone: '(62) 3333-4444' })],
+      [cartao('a', { telefones: ['6233334444'] })],
+      new Map(),
+    );
+    expect(r.ligados).toEqual([]);
+    expect(r.ambiguos).toEqual([
+      { idDela: 1, nome: 'Bradel Goiânia', candidatos: ['a'] },
+      { idDela: 2, nome: 'Bradel Anápolis', candidatos: ['a'] },
+    ]);
+  });
+
+  it('cartão já ligado por vínculo não recebe outra empresa dela pelo telefone', () => {
+    const r = casarEmpresas([dela(1, { telefone: '(62) 3333-4444' }), dela(2, { telefone: '(62) 3333-4444' })], [cartao('a', { telefones: ['6233334444'] })], new Map([[1, 'a']]));
+    expect(r.ligados).toEqual([{ idDela: 1, credenciamentoId: 'a' }]);
+    expect(r.ambiguos.map((a) => a.idDela)).toEqual([2]);
   });
 
   it('CNPJ casa', () => {

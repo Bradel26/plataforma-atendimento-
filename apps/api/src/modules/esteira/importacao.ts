@@ -119,6 +119,23 @@ const SO_DA_PLATAFORMA: ReadonlyArray<keyof CamposStarlink> = ['tipoCaptacao', '
 export const CAMPOS_ESPELHADOS = (Object.keys(CAMPOS_STARLINK_VAZIO) as Array<keyof CamposStarlink>).filter((c) => !SO_DA_PLATAFORMA.includes(c));
 
 /**
+ * Espelho gravando nesta organização: só então os campos espelhados ficam
+ * travados. Parado (ESPELHO_GRAVAR=false), simulando ou desligado na virada,
+ * tudo volta a ser editável.
+ */
+export function espelhoAtivo(
+  cfg: { SITE_ANTIGO_URL?: string | undefined; ESPELHO_GRAVAR: boolean; ESPELHO_ORGANIZACAO_ID?: string | undefined },
+  organizacaoId: string,
+): boolean {
+  return !!cfg.SITE_ANTIGO_URL && cfg.ESPELHO_GRAVAR && cfg.ESPELHO_ORGANIZACAO_ID === organizacaoId;
+}
+
+/** Só os campos que o espelho não grava (a conciliação completa um cartão espelhado só com eles). */
+export function semCamposEspelhados(campos: Partial<CamposStarlink>): Partial<CamposStarlink> {
+  return Object.fromEntries(Object.entries(campos).filter(([c]) => !(CAMPOS_ESPELHADOS as string[]).includes(c))) as Partial<CamposStarlink>;
+}
+
+/**
  * O que uma edição na plataforma mudaria de dado que vem do site de prospecção
  * (campos Starlink espelhados, observações, próxima ação). Responsável e
  * justificativa seguem livres. Vazio = edição permitida num cartão espelhado.

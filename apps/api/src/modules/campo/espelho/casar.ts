@@ -44,11 +44,14 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
   }
   const cnpjDe = new Map(cartoes.map((c) => [c.id, c.cnpj]));
 
+  // Ligações por telefone/nome ficam em espera: se o cartão já for de outra empresa dela, são ambíguas.
+  const fracas: Array<{ idDela: number; nome: string; credenciamentoId: string }> = [];
   for (const { idDela, cartao } of empresas) {
     const p = cartao.parceiro;
     const ja = vinculos.get(idDela);
     let candidatos: string[] = ja ? [ja] : [];
     if (!candidatos.length && p.cnpj) candidatos = porCnpj.get(p.cnpj) ?? [];
+    const forte = candidatos.length > 0;
     if (!candidatos.length) {
       // CNPJ diferente dos dois lados = empresas diferentes, mesmo com o mesmo telefone.
       candidatos = (porTelefone.get(chaveDoTelefone(p.telefone) ?? '') ?? []).filter((id) => !p.cnpj || !cnpjDe.get(id) || cnpjDe.get(id) === p.cnpj);
@@ -60,9 +63,18 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
         .filter((c) => c.nomes.some((n) => similaridadeDeNome(n, p.nome) >= NOME_MINIMO || (p.empresa != null && similaridadeDeNome(n, p.empresa) >= NOME_MINIMO)))
         .map((c) => c.id);
     }
-    if (candidatos.length === 1) r.ligados.push({ idDela, credenciamentoId: candidatos[0]! });
+    if (candidatos.length === 1 && !forte) fracas.push({ idDela, nome: p.nome, credenciamentoId: candidatos[0]! });
+    else if (candidatos.length === 1) r.ligados.push({ idDela, credenciamentoId: candidatos[0]! });
     else if (candidatos.length > 1) r.ambiguos.push({ idDela, nome: p.nome, candidatos });
     else r.novos.push(idDela);
+  }
+  // Empresas diferentes dela que dividem telefone (filiais, mesmo dono) não podem cair num cartão só.
+  const ocupados = new Set(r.ligados.map((l) => l.credenciamentoId));
+  const porCartao = new Map<string, number>();
+  for (const f of fracas) porCartao.set(f.credenciamentoId, (porCartao.get(f.credenciamentoId) ?? 0) + 1);
+  for (const f of fracas) {
+    if (ocupados.has(f.credenciamentoId) || porCartao.get(f.credenciamentoId)! > 1) r.ambiguos.push({ idDela: f.idDela, nome: f.nome, candidatos: [f.credenciamentoId] });
+    else r.ligados.push({ idDela: f.idDela, credenciamentoId: f.credenciamentoId });
   }
   return r;
 }

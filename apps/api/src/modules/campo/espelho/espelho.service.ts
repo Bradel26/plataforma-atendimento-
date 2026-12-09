@@ -133,7 +133,7 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
     }
 
     const [vinculos, cartoesDb, usuarios] = await Promise.all([
-      prisma.espelhoVinculo.findMany({ select: { idSiteAntigo: true, credenciamentoId: true, atualizadoEmDela: true } }),
+      prisma.espelhoVinculo.findMany({ select: { idSiteAntigo: true, credenciamentoId: true, atualizadoEmDela: true, credenciamento: { select: { arquivadoEm: true } } } }),
       prisma.credenciamento.findMany({
         where: { operacao: 'STARLINK', arquivadoEm: null },
         select: { id: true, conta: { select: { cnpj: true, nome: true, nomeFantasia: true } }, contato: { select: { nome: true, telefone: true, cidade: true, uf: true } } },
@@ -161,7 +161,9 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
     for (const { e, idDela, cartao } of mapeadas) {
       const alvo = alvoDe.get(idDela) ?? null;
       if (!alvo && !novos.has(idDela)) continue; // ambíguo
-      if (vinculoDe.get(idDela)?.atualizadoEmDela === e.atualizado_em) continue;
+      const ja = vinculoDe.get(idDela);
+      // Sem mudança na ficha dela, salvo cartão arquivado (lista cortada numa rodada anterior): esse volta.
+      if (ja && ja.atualizadoEmDela === e.atualizado_em && !ja.credenciamento?.arquivadoEm) continue;
       const responsavelId = casarResponsavel(cartao.responsavelNome, usuarios);
       if (cartao.responsavelNome && !responsavelId) semResponsavel.add(cartao.responsavelNome);
       const comContatos = lote > 0;
@@ -174,22 +176,28 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
         continue;
       }
 
+      let feito: Awaited<ReturnType<typeof espelharVinculo>>;
       try {
-        const feito = await espelharVinculo(alvo ? { credenciamentoId: alvo } : null, cartao, responsavelId);
-        if (feito.resultado === 'CRIADO') r.criados += 1;
-        else if (feito.resultado === 'ATUALIZADO') r.atualizados += 1;
-        tocados.add(feito.id);
-        if (comContatos) r.contatosNovos += await copiarContatos(cliente, idDela, feito.id, false);
-        // Sem os contatos ainda, o atualizado_em dela fica nulo: a empresa volta na próxima rodada.
-        const atualizadoEmDela = comContatos ? e.atualizado_em : null;
-        await prisma.espelhoVinculo.upsert({
-          where: { organizacaoId_idSiteAntigo: { organizacaoId, idSiteAntigo: idDela } },
-          create: { idSiteAntigo: idDela, credenciamentoId: feito.id, atualizadoEmDela },
-          update: { credenciamentoId: feito.id, atualizadoEmDela },
-        });
+        feito = await espelharVinculo(alvo ? { credenciamentoId: alvo } : null, cartao, responsavelId);
       } catch (erro) {
         pendencias.push({ idDela, nome: cartao.parceiro.nome, candidatos: alvo ? [alvo] : [], motivo: erro instanceof Error ? erro.message : String(erro) });
+        continue;
       }
+      if (feito.resultado === 'CRIADO') r.criados += 1;
+      else if (feito.resultado === 'ATUALIZADO') r.atualizados += 1;
+      tocados.add(feito.id);
+      // O vínculo vai logo, antes dos contatos: cartão criado nunca fica sem dono (senão a próxima
+      // rodada criaria outro). O atualizado_em dela só depois dos contatos: sem eles a empresa volta.
+      const chave = { organizacaoId_idSiteAntigo: { organizacaoId, idSiteAntigo: idDela } };
+      await prisma.espelhoVinculo.upsert({
+        where: chave,
+        create: { idSiteAntigo: idDela, credenciamentoId: feito.id, atualizadoEmDela: null },
+        update: { credenciamentoId: feito.id, atualizadoEmDela: null },
+      });
+      if (!comContatos) continue;
+      // Erro do site (sem acesso, fora do ar, login) para a rodada: não é problema desta empresa.
+      r.contatosNovos += await copiarContatos(cliente, idDela, feito.id, false);
+      await prisma.espelhoVinculo.update({ where: chave, data: { atualizadoEmDela: e.atualizado_em } });
     }
 
     // Cartões cujas fichas dela sumiram todas (a guarda acima já passou).
@@ -206,7 +214,8 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
     const pendentes = await cliente.listarPendentes();
     const chaves = new Set(pendentes.map(chaveDe));
     const daFila = await prisma.prospeccaoPendente.findMany({ where: { origem: 'SITE_ANTIGO', descartadoEm: null, aprovadoEm: null }, select: { id: true, chave: true } });
-    const sair = daFila.filter((p) => !chaves.has(p.chave)).map((p) => p.id);
+    // Lista vazia com fila cheia = resposta suspeita: não esvazia a fila.
+    const sair = pendentes.length ? daFila.filter((p) => !chaves.has(p.chave)).map((p) => p.id) : [];
     if (simular) {
       const naFila = new Set(daFila.map((p) => p.chave));
       r.pendentesNovos = [...chaves].filter((c) => !naFila.has(c)).length;

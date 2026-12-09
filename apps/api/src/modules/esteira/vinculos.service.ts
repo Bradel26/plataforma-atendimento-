@@ -24,7 +24,7 @@ import { prisma, type ClienteDeEscrita } from '../../lib/prisma';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors';
 import { colidiuNoVinculoDeCredenciamento } from '../../lib/erros-prisma';
 import { exigirUsuarioDaOrganizacao, filtroDe, politicaContas, politicaContatos, politicaCredenciamentos } from '../../lib/politicas';
-import { usuarioAtual, usuarioAtualOuNulo } from '../../lib/tenant';
+import { organizacaoAtual, usuarioAtual, usuarioAtualOuNulo } from '../../lib/tenant';
 import { apenasVisivel } from '../../lib/visibilidade';
 import { ufDoTelefone } from '../../lib/ddd';
 import { numeroNormalizado } from '../channels/whatsapp.modo';
@@ -49,6 +49,7 @@ import type { CriarVinculoInput } from './esteiras.schemas';
 import {
   MOTIVO_ESPELHO,
   camposEspelhadosNaEdicao,
+  espelhoAtivo,
   MOTIVO_IMPORTACAO,
   planejarEspelho,
   planejarImportacao,
@@ -343,13 +344,17 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
  * fora dela ou arquivado (duplicata da migração — movê-lo criaria um segundo card vivo).
  */
 /**
- * Cartão espelhado do site de prospecção (enquanto o espelho está ligado): o
- * dado vem de lá e a edição aqui seria desfeita na próxima rodada. Desligado o
- * espelho (sem SITE_ANTIGO_URL), tudo volta a ser editável.
+ * Cartão copiado do site de prospecção, com o espelho gravando nesta
+ * organização (`espelhoAtivo`): o dado vem de lá e a edição aqui seria
+ * desfeita na próxima rodada.
  */
+export async function cartaoEspelhado(credenciamentoId: string): Promise<boolean> {
+  if (!espelhoAtivo(env, organizacaoAtual())) return false;
+  return (await prisma.espelhoVinculo.count({ where: { credenciamentoId } })) > 0;
+}
+
 async function exigirForaDoEspelho(credenciamentoId: string, campos: string[]): Promise<void> {
-  if (!campos.length || !env.SITE_ANTIGO_URL) return;
-  if ((await prisma.espelhoVinculo.count({ where: { credenciamentoId } })) === 0) return;
+  if (!campos.length || !(await cartaoEspelhado(credenciamentoId))) return;
   throw new AppError(409, 'CAMPO_ESPELHADO', 'Este dado vem do site de prospecção: altere lá, a plataforma copia em até 30 minutos.', { campos });
 }
 

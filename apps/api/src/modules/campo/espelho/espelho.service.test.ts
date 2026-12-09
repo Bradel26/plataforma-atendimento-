@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClienteSiteAntigo, ContatoSiteAntigo, EmpresaSiteAntigo, PendenteSiteAntigo } from './cliente';
+import { ErroSiteAntigo } from './cliente';
 import { rodarEspelho } from './espelho.service';
 
 /*
@@ -11,7 +12,7 @@ import { rodarEspelho } from './espelho.service';
 const { db, espelharVinculo, importarPendentes } = vi.hoisted(() => ({
   db: {
     execucao: { create: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
-    vinculo: { findMany: vi.fn(), upsert: vi.fn() },
+    vinculo: { findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
     cartao: { findMany: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
     contato: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     usuario: { findMany: vi.fn() },
@@ -22,6 +23,7 @@ const { db, espelharVinculo, importarPendentes } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1' }));
+vi.mock('./cliente', async (original) => original());
 vi.mock('../../esteira/vinculos.service', () => ({ espelharVinculo }));
 vi.mock('../prospeccao/varredura.service', () => ({ importarPendentes }));
 vi.mock('../../../lib/prisma', () => ({
@@ -76,6 +78,7 @@ beforeEach(() => {
   db.execucao.findFirst.mockResolvedValue(null);
   db.vinculo.findMany.mockResolvedValue([]);
   db.vinculo.upsert.mockResolvedValue({});
+  db.vinculo.update.mockResolvedValue({});
   db.cartao.findMany.mockResolvedValue([]);
   db.cartao.updateMany.mockResolvedValue({ count: 0 });
   db.cartao.count.mockResolvedValue(0);
@@ -143,11 +146,13 @@ describe('rodarEspelho', () => {
     const r = await rodarEspelho(cliente, { gravar: true });
 
     expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.objectContaining({ responsavelNome: 'Ana' }), 'u-ana');
+    const chave = { organizacaoId_idSiteAntigo: { organizacaoId: 'org-1', idSiteAntigo: 1 } };
     expect(db.vinculo.upsert).toHaveBeenCalledWith({
-      where: { organizacaoId_idSiteAntigo: { organizacaoId: 'org-1', idSiteAntigo: 1 } },
-      create: { idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-09 10:00:00' },
-      update: { credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-09 10:00:00' },
+      where: chave,
+      create: { idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: null },
+      update: { credenciamentoId: 'c-1', atualizadoEmDela: null },
     });
+    expect(db.vinculo.update).toHaveBeenCalledWith({ where: chave, data: { atualizadoEmDela: '2026-12-09 10:00:00' } });
     expect(r).toMatchObject({ atualizados: 1, semResponsavel: [] });
   });
 
@@ -241,9 +246,9 @@ describe('rodarEspelho', () => {
 
     expect(espelharVinculo).toHaveBeenCalledTimes(70);
     expect(cliente.contatosDa).toHaveBeenCalledTimes(60);
-    // As 10 sem contatos ficam sem o atualizado_em dela: voltam na próxima rodada.
-    const semData = db.vinculo.upsert.mock.calls.filter(([a]) => (a as { update: { atualizadoEmDela: string | null } }).update.atualizadoEmDela === null);
-    expect(semData).toHaveLength(10);
+    // Todas ganham o vínculo; só as 60 com contatos ganham o atualizado_em dela (as 10 voltam na próxima rodada).
+    expect(db.vinculo.upsert).toHaveBeenCalledTimes(70);
+    expect(db.vinculo.update).toHaveBeenCalledTimes(60);
   });
 
   it('responsável dela sem usuário vai para semResponsavel', async () => {
@@ -274,5 +279,36 @@ describe('rodarEspelho', () => {
     await expect(rodarEspelho(cliente, { gravar: true })).rejects.toThrow('fora do ar');
 
     expect(db.execucao.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ erro: expect.stringContaining('FORA_DO_AR') }) }));
+  });
+
+  it('cartão arquivado volta mesmo sem mudança na ficha dela', async () => {
+    empresas = [empresa(1)];
+    db.vinculo.findMany.mockResolvedValue([{ idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-09 10:00:00', credenciamento: { arquivadoEm: new Date('2026-12-08T00:00:00Z') } }]);
+
+    await rodarEspelho(cliente, { gravar: true });
+
+    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.anything(), null);
+  });
+
+  it('ficha com 403 (SEM_ACESSO) aborta a rodada, mas o vínculo do cartão criado já ficou gravado', async () => {
+    empresas = [empresa(1), empresa(2)];
+    (cliente.contatosDa as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new ErroSiteAntigo('SEM_ACESSO', 'Sem acesso à ficha'));
+
+    await expect(rodarEspelho(cliente, { gravar: true })).rejects.toMatchObject({ codigo: 'SEM_ACESSO' });
+
+    expect(db.vinculo.upsert).toHaveBeenCalledTimes(1);
+    expect(db.vinculo.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { idSiteAntigo: 1, credenciamentoId: 'novo-1', atualizadoEmDela: null } }));
+    expect(espelharVinculo).toHaveBeenCalledTimes(1);
+    expect(db.execucao.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ erro: expect.stringContaining('SEM_ACESSO') }) }));
+  });
+
+  it('lista de pendentes vazia não esvazia a fila', async () => {
+    pendentes = [];
+    db.pendente.findMany.mockResolvedValue([{ id: 'p-1', chave: 'tel:1' }, { id: 'p-2', chave: 'tel:2' }]);
+
+    const r = await rodarEspelho(cliente, { gravar: true });
+
+    expect(db.pendente.deleteMany).not.toHaveBeenCalled();
+    expect(r.pendentesRemovidos).toBe(0);
   });
 });

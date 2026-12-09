@@ -15,7 +15,8 @@ import { invalidarCachesDaEsteira } from '../../esteira/cachesDaEsteira';
 import { whereDaConsulta } from '../../esteira/consultas.service';
 import { camposStarlinkDe } from '../../esteira/etapaDoVinculo';
 import { parseFiltros } from '../../esteira/filtros';
-import { editarCampos } from '../../esteira/vinculos.service';
+import { semCamposEspelhados } from '../../esteira/importacao';
+import { cartaoEspelhado, editarCampos } from '../../esteira/vinculos.service';
 import {
   camposParaCompletar,
   chaveDoPar,
@@ -145,9 +146,13 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
 
   // 1) Completa o principal pelo caminho normal de edição (etapa derivada + auditoria).
   //    Se a edição for recusada, nada foi arquivado ainda.
-  const campos = camposParaCompletar(camposStarlinkDe(principal.starlink), camposStarlinkDe(absorvido.starlink));
+  //    Principal copiado do site de prospecção: os campos de lá vêm do site (e a trava recusaria),
+  //    então só completa os que são só da plataforma.
+  const espelhado = await cartaoEspelhado(principal.id);
+  const todos = camposParaCompletar(camposStarlinkDe(principal.starlink), camposStarlinkDe(absorvido.starlink));
+  const campos = espelhado ? semCamposEspelhados(todos) : todos;
   const herdaResponsavel = !principal.responsavelId && absorvido.responsavelId ? absorvido.responsavelId : undefined;
-  const herdaAcao = !principal.proximaAcao && !principal.proximaAcaoEm && absorvido.proximaAcao && absorvido.proximaAcaoEm;
+  const herdaAcao = !espelhado && !principal.proximaAcao && !principal.proximaAcaoEm && absorvido.proximaAcao && absorvido.proximaAcaoEm;
   if (Object.keys(campos).length > 0 || herdaResponsavel || herdaAcao) {
     try {
       await editarCampos('STARLINK', principal.id, {
@@ -178,6 +183,8 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
   await prisma.$transaction(async (tx) => {
     await tx.credenciamentoNota.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
     await tx.credenciamentoContato.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
+    // A ficha do site de prospecção que era do absorvido passa a ser do principal: o espelho não recria o duplicado.
+    await tx.espelhoVinculo.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
     if (absorvido.ultimoContatoEm && (!principal.ultimoContatoEm || absorvido.ultimoContatoEm > principal.ultimoContatoEm)) {
       await tx.credenciamento.update({ where: { id: principal.id }, data: { ultimoContatoEm: absorvido.ultimoContatoEm } });
     }
