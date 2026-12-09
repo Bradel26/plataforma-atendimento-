@@ -2,7 +2,9 @@
  * Conciliação do Campo Starlink: pares de cartões que provavelmente são o mesmo
  * parceiro. Mesma regra do site de prospecção: chave decisiva (aqui, mesmo
  * contato ou mesmo CPF; CNPJ já é único por conta na plataforma) é certeza;
- * sem ela, soma sinais fracos e nome sozinho nunca basta.
+ * sem ela, soma sinais fracos e nome sozinho nunca basta. CNPJs diferentes dos
+ * dois lados são empresas distintas (como o ID VSM divergente no site dela):
+ * nunca é certeza, e afasta o par.
  */
 import type { CamposStarlink } from '../../esteira/starlink';
 
@@ -10,6 +12,10 @@ export type FichaConciliacao = {
   id: string;
   contatoId: string;
   cpf: string | null;
+  /** CNPJ da empresa do cartão (nulo quando o cartão é só da pessoa). */
+  cnpj: string | null;
+  /** Campos Starlink preenchidos: desempata quem fica. */
+  camposPreenchidos: number;
   /** Nome da conta, razão social, nome fantasia e nome do contato (os que existirem). */
   nomes: string[];
   fantasia: string | null;
@@ -24,13 +30,17 @@ export type FichaConciliacao = {
   ultimaInteracaoEm: Date;
 };
 
-export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email';
+export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
 export type Pontuacao = { score: number; sinais: Partial<Record<SinalConciliacao, true>>; decisivo: boolean };
 export type Confianca = 'CERTEZA' | 'PROVAVEL' | 'POSSIVEL';
 export type ParConciliacao = Pontuacao & { chave: string; a: string; b: string; confianca: Confianca; principal: string };
 
 /** Pesos do site dela (somam 100 no caso ideal sem chave). */
 const PESO = { nome: 34, nomeFantasia: 10, telefone: 30, cidade: 14, uf: 6, email: 20 } as const;
+/** CNPJs diferentes dos dois lados: tira mais que nome + telefone juntos valem. */
+const PENALIDADE_CNPJ_DIFERENTE = 60;
+/** Mesma pessoa com duas empresas: vira "possível", para alguém conferir. */
+const SCORE_MESMO_CONTATO_CNPJ_DIFERENTE = 50;
 /** Abaixo disso a semelhança é fraca demais para virar par. */
 export const CONCILIACAO_MINIMO = 45;
 /** A partir daqui o par é "provável"; entre o mínimo e isto, "possível". */
@@ -92,10 +102,21 @@ function telefonesDe(f: FichaConciliacao): Set<string> {
   return s;
 }
 
+function cnpjsDiferentes(a: FichaConciliacao, b: FichaConciliacao): boolean {
+  const ca = digitos(a.cnpj);
+  const cb = digitos(b.cnpj);
+  return ca.length > 0 && cb.length > 0 && ca !== cb;
+}
+
 export function pontuar(a: FichaConciliacao, b: FichaConciliacao): Pontuacao {
-  if (a.contatoId === b.contatoId) return { score: 100, sinais: { contato: true }, decisivo: true };
+  const outraEmpresa = cnpjsDiferentes(a, b);
   const cpfA = digitos(a.cpf);
-  if (cpfA.length === 11 && cpfA === digitos(b.cpf)) return { score: 100, sinais: { cpf: true }, decisivo: true };
+  const mesmaPessoa: Pontuacao['sinais'] | null =
+    a.contatoId === b.contatoId ? { contato: true } : cpfA.length === 11 && cpfA === digitos(b.cpf) ? { cpf: true } : null;
+  if (mesmaPessoa) {
+    if (!outraEmpresa) return { score: 100, sinais: mesmaPessoa, decisivo: true };
+    return { score: SCORE_MESMO_CONTATO_CNPJ_DIFERENTE, sinais: { ...mesmaPessoa, cnpjDiferente: true }, decisivo: false };
+  }
 
   const sinais: Pontuacao['sinais'] = {};
   let score = 0;
@@ -143,13 +164,27 @@ export function pontuar(a: FichaConciliacao, b: FichaConciliacao): Pontuacao {
     score += PESO.email;
   }
 
+  if (outraEmpresa) {
+    sinais.cnpjDiferente = true;
+    score -= PENALIDADE_CNPJ_DIFERENTE;
+  }
+
   return { score: Math.max(0, Math.round(score)), sinais, decisivo: false };
 }
 
-/** Fica o mais avançado: etapa viva antes de saída, depois ordem maior, depois interação mais recente. */
+/**
+ * Quem fica: etapa viva antes de saída; depois o cartão com empresa (CNPJ); depois
+ * a etapa mais avançada; depois o mais completo; por fim a interação mais recente.
+ * Os campos vazios de quem fica são completados pelo outro, então ficar com o
+ * cartão com CNPJ não perde o andamento registrado no outro.
+ */
 export function escolherPrincipal(a: FichaConciliacao, b: FichaConciliacao): string {
   if (a.etapaSaida !== b.etapaSaida) return a.etapaSaida ? b.id : a.id;
+  const temA = digitos(a.cnpj).length > 0;
+  const temB = digitos(b.cnpj).length > 0;
+  if (temA !== temB) return temA ? a.id : b.id;
   if (a.etapaOrdem !== b.etapaOrdem) return a.etapaOrdem > b.etapaOrdem ? a.id : b.id;
+  if (a.camposPreenchidos !== b.camposPreenchidos) return a.camposPreenchidos > b.camposPreenchidos ? a.id : b.id;
   return a.ultimaInteracaoEm.getTime() >= b.ultimaInteracaoEm.getTime() ? a.id : b.id;
 }
 

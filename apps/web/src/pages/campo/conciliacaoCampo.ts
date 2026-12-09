@@ -1,7 +1,7 @@
 /** Tipos e regras puras da aba Conciliação do Campo Starlink (espelho de `campo/conciliacao` na API). */
 
 export type Confianca = 'CERTEZA' | 'PROVAVEL' | 'POSSIVEL';
-export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email';
+export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
 
 export type CartaoConciliacao = {
   id: string;
@@ -49,6 +49,7 @@ export const ROTULO_DO_SINAL: Record<SinalConciliacao, string> = {
   cidade: 'mesma cidade',
   uf: 'mesmo estado',
   email: 'mesmo e-mail',
+  cnpjDiferente: 'CNPJs diferentes: confira se não são duas empresas',
 };
 
 const normalizar = (s: string | null | undefined) =>

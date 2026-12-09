@@ -70,6 +70,8 @@ function ficha(v: CartaoDb): FichaConciliacao {
     id: v.id,
     contatoId: v.contatoId,
     cpf: v.contato.cpf,
+    cnpj: v.conta?.cnpj ?? null,
+    camposPreenchidos: Object.values(camposStarlinkDe(v.starlink)).filter((x) => x != null).length,
     nomes,
     fantasia: v.conta?.nomeFantasia ?? null,
     telefones: [v.contato.telefone, v.conta?.telefone].filter((t): t is string => !!t),

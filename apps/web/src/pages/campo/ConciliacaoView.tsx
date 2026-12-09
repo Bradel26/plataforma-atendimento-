@@ -136,7 +136,7 @@ export function ConciliacaoView() {
                 </Badge>
                 {!p.decisivo && <span className="text-xs text-slate-500">{p.score} pontos</span>}
                 {Object.keys(p.sinais).map((s) => (
-                  <Badge key={s} tom="marca">
+                  <Badge key={s} tom={s === 'cnpjDiferente' ? 'alerta' : 'marca'}>
                     {ROTULO_DO_SINAL[s as keyof typeof ROTULO_DO_SINAL] ?? s}
                   </Badge>
                 ))}

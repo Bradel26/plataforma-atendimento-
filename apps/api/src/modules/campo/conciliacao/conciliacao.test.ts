@@ -15,6 +15,8 @@ import {
 const ficha = (f: Partial<FichaConciliacao> & { id: string }): FichaConciliacao => ({
   contatoId: `contato-${f.id}`,
   cpf: null,
+  cnpj: null,
+  camposPreenchidos: 0,
   nomes: ['Parceiro'],
   fantasia: null,
   telefones: [],
@@ -54,6 +56,28 @@ describe('pontuar', () => {
       decisivo: true,
       sinais: { cpf: true },
     });
+  });
+
+  it('mesmo contato com CNPJs diferentes não é certeza: pode ser duas empresas da mesma pessoa', () => {
+    const r = pontuar(
+      ficha({ id: 'a', contatoId: 'p1', cnpj: '11.222.333/0001-44' }),
+      ficha({ id: 'b', contatoId: 'p1', cnpj: '55666777000188' }),
+    );
+    expect(r.decisivo).toBe(false);
+    expect(r.sinais).toMatchObject({ contato: true, cnpjDiferente: true });
+    expect(r.score).toBeGreaterThanOrEqual(CONCILIACAO_MINIMO);
+    expect(r.score).toBeLessThan(70);
+  });
+
+  it('mesmo contato com CNPJ só de um lado continua certeza', () => {
+    expect(pontuar(ficha({ id: 'a', contatoId: 'p1', cnpj: '11222333000144' }), ficha({ id: 'b', contatoId: 'p1' })).decisivo).toBe(true);
+  });
+
+  it('CNPJs diferentes afastam o par mesmo com nome e telefone iguais', () => {
+    const base = { nomes: ['Norte Telecom'], telefones: ['9491234567'], cidade: 'Marabá', uf: 'PA' };
+    const r = pontuar(ficha({ id: 'a', ...base, cnpj: '11222333000144' }), ficha({ id: 'b', ...base, cnpj: '55666777000188' }));
+    expect(r.sinais.cnpjDiferente).toBe(true);
+    expect(r.score).toBeLessThan(CONCILIACAO_MINIMO);
   });
 
   it('nome parecido sozinho nunca basta', () => {
@@ -107,6 +131,12 @@ describe('escolherPrincipal', () => {
   });
   it('cartão em etapa de saída (perdido) perde para um vivo', () => {
     expect(escolherPrincipal(ficha({ id: 'a', etapaOrdem: 9, etapaSaida: true }), ficha({ id: 'b', etapaOrdem: 1 }))).toBe('b');
+  });
+  it('o cartão com CNPJ fica, mesmo numa etapa anterior', () => {
+    expect(escolherPrincipal(ficha({ id: 'a', etapaOrdem: 5 }), ficha({ id: 'b', etapaOrdem: 2, cnpj: '11222333000144' }))).toBe('b');
+  });
+  it('mesma etapa: fica o mais completo', () => {
+    expect(escolherPrincipal(ficha({ id: 'a', etapaOrdem: 4, camposPreenchidos: 13 }), ficha({ id: 'b', etapaOrdem: 4, camposPreenchidos: 9 }))).toBe('a');
   });
   it('empate: o que teve interação mais recente', () => {
     const velho = ficha({ id: 'a', ultimaInteracaoEm: new Date('2026-10-01') });
