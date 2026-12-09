@@ -141,20 +141,23 @@ campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
 });
 
 /**
- * Cada busca gasta cota do Google (e, passando da faixa grátis, dinheiro): até 30
- * por hora por pessoa e 150 por dia na organização inteira. Sem Redis, recusa.
+ * Cada busca gasta cota do Google. Com telefone e site, o Text Search do Places
+ * fica na faixa Enterprise: 1.000 grátis por mês. A varredura usa 10 por dia, e
+ * a busca manual fica em até 10 por hora por pessoa e 20 por dia na organização,
+ * para o mês não passar da faixa grátis (o teto no Google Cloud é a segunda
+ * trava). Sem Redis, recusa.
  */
 const limiteDaBuscaPorPessoa = limitar({
   nome: 'prospeccao-buscar-pessoa',
   janelaSegundos: 3600,
-  maximo: 30,
+  maximo: 10,
   falhaFechada: true,
   chave: (req) => `${req.user?.org ?? '?'}:${req.user?.sub ?? '?'}`,
 });
 const limiteDaBuscaPorOrganizacao = limitar({
   nome: 'prospeccao-buscar-org',
   janelaSegundos: 24 * 3600,
-  maximo: 150,
+  maximo: 20,
   falhaFechada: true,
   chave: (req) => req.user?.org ?? '?',
 });

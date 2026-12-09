@@ -2,8 +2,9 @@
  * Varredura automática da Prospecção (regras puras, as mesmas do site de
  * prospecção): uma vez por dia pesquisa um lote de cidades de PA, TO, MA e GO
  * com um termo da lista, avançando um cursor até dar a volta nas 745 cidades.
- * O custo diário fica em CIDADES_POR_DIA consultas, dentro da cota grátis do
- * Google Places (5.000 por mês).
+ * O custo diário fica em CIDADES_POR_DIA consultas (300 por mês), dentro da
+ * cota grátis do Google Places para o Text Search com telefone e site
+ * (faixa Enterprise, 1.000 por mês).
  */
 import { chaveDoTelefone } from '../conciliacao/conciliacao';
 import { chaveNomeCidade, extrairLocal, linkSeguro, perfilProvavel, type Candidato } from './prospeccao';
