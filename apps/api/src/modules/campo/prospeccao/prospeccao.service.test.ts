@@ -8,7 +8,7 @@ import { buscar, excluirPesquisa } from './prospeccao.service';
  */
 
 const { ambiente, upsert, deleteMany, usuario } = vi.hoisted(() => ({
-  ambiente: {} as { SERPER_API_KEY?: string },
+  ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string },
   upsert: vi.fn(async () => ({ id: 'pesquisa-1' })),
   deleteMany: vi.fn(async (_a: unknown) => ({ count: 1 })),
   usuario: { id: 'u-1', perfil: 'COMERCIAL' },
@@ -33,6 +33,7 @@ afterEach(() => {
 beforeEach(() => {
   upsert.mockClear();
   delete ambiente.SERPER_API_KEY;
+  delete ambiente.PLACES_API_KEY;
 });
 
 describe('buscar', () => {
@@ -93,6 +94,67 @@ describe('buscar', () => {
     expect(erro).toMatchObject({ status: 502, code: 'PROSPECCAO_FONTE' });
     expect(String((erro as Error).message)).not.toContain('chave-de-teste');
     expect(upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('buscar com o Google Places', () => {
+  it('só com a chave do Google: o Maps vem do Places (cota grátis), com a chave no cabeçalho', async () => {
+    ambiente.PLACES_API_KEY = 'chave-google-123';
+    const chamada = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        places: [
+          {
+            displayName: { text: 'Satélite Novo' },
+            formattedAddress: 'Rua K, Marabá - PA, 68500-000, Brasil',
+            nationalPhoneNumber: '(94) 3322-1100',
+          },
+        ],
+      }),
+    }));
+    globalThis.fetch = chamada as never;
+
+    const r = await buscar({ termo: 'antena', uf: 'PA', cidade: 'Marabá', escopo: 'MAPS' });
+
+    const [url, init] = chamada.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://places.googleapis.com/v1/places:searchText');
+    const cab = init.headers as Record<string, string>;
+    expect(cab['X-Goog-Api-Key']).toBe('chave-google-123');
+    expect(cab['X-Goog-FieldMask']).toContain('places.nationalPhoneNumber');
+    expect(JSON.parse(String(init.body))).toMatchObject({ textQuery: 'antena Marabá PA', regionCode: 'BR' });
+    expect(r.resultados.map((c) => [c.nome, c.cidade, c.uf])).toEqual([['Satélite Novo', 'Marabá', 'PA']]);
+  });
+
+  it('com as duas chaves, o Maps usa o Places e as redes sociais o Serper', async () => {
+    ambiente.PLACES_API_KEY = 'chave-google-123';
+    ambiente.SERPER_API_KEY = 'chave-serper-123';
+    const chamada = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ places: [], organic: [] }) }));
+    globalThis.fetch = chamada as never;
+    await buscar({ termo: '', uf: 'PA', cidade: 'Marabá', escopo: 'AMBOS' });
+    expect(chamada.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([
+      'https://places.googleapis.com/v1/places:searchText',
+      'https://google.serper.dev/search',
+    ]);
+  });
+
+  it('redes sociais sem o Serper: 503 dizendo que só o Maps está disponível', async () => {
+    ambiente.PLACES_API_KEY = 'chave-google-123';
+    const chamada = vi.fn();
+    globalThis.fetch = chamada as never;
+    await expect(buscar({ termo: '', uf: 'PA', cidade: '', escopo: 'SOCIAL' })).rejects.toMatchObject({
+      status: 503,
+      code: 'PROSPECCAO_SEM_REDES',
+    });
+    expect(chamada).not.toHaveBeenCalled();
+  });
+
+  it('"Ambos" sem o Serper busca só o Maps', async () => {
+    ambiente.PLACES_API_KEY = 'chave-google-123';
+    const chamada = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ places: [] }) }));
+    globalThis.fetch = chamada as never;
+    await buscar({ termo: '', uf: 'PA', cidade: 'Marabá', escopo: 'AMBOS' });
+    expect(chamada).toHaveBeenCalledTimes(1);
   });
 });
 

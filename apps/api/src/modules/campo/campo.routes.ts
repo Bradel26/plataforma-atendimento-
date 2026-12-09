@@ -1,7 +1,9 @@
 import { Router, type RequestHandler } from 'express';
 import { asyncHandler } from '../../http/async-handler';
 import { requireAuth, requireRole } from '../../http/middleware/auth';
-import { forbidden } from '../../lib/errors';
+import { AppError, forbidden } from '../../lib/errors';
+import { redis } from '../../lib/redis';
+import { organizacaoAtual } from '../../lib/tenant';
 import { requireModulo } from '../../lib/modulos';
 import { z } from 'zod';
 import { acessoDoUsuarioAtual, resolverAcesso } from '../esteira/acesso';
@@ -14,13 +16,22 @@ import {
   buscar,
   cadastrarAchado,
   excluirPesquisa,
+  fontesDaProspeccao,
   listarPesquisas,
   prospeccaoConfigurada,
 } from './prospeccao/prospeccao.service';
+import {
+  aprovarPendente,
+  descartarPendentes,
+  estadoDaVarredura,
+  importarPendentes,
+  listarPendentes,
+  rodarVarredura,
+} from './prospeccao/varredura.service';
 
 /**
- * Campo Starlink (`/api/campo`): trabalho de campo da operação Starlink — Mapa
- * e Conciliação; Prospecção depois. Módulo próprio (`campo`), separado da
+ * Campo Starlink (`/api/campo`): trabalho de campo da operação Starlink — Mapa,
+ * Prospecção (busca manual e varredura diária) e Conciliação. Módulo próprio (`campo`), separado da
  * Esteira, mas sobre os mesmos parceiros: exige acesso à operação Starlink e
  * respeita a carteira (a consulta usa os mesmos filtros da Esteira).
  */
@@ -123,7 +134,8 @@ const cadastroSchema = z.object({
 });
 
 campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
-  res.json({ configurada: prospeccaoConfigurada() });
+  const fontes = fontesDaProspeccao();
+  res.json({ configurada: prospeccaoConfigurada(), maps: !!fontes.maps, redes: fontes.redes });
 });
 
 campoRoutes.post(
@@ -167,5 +179,94 @@ campoRoutes.post(
   limparCachesNasGravacoes,
   asyncHandler(async (req, res) => {
     res.json(await cadastrarAchado(cadastroSchema.parse(req.body)));
+  }),
+);
+
+campoRoutes.get(
+  '/prospeccao/varredura',
+  exigirStarlink,
+  asyncHandler(async (_req, res) => {
+    res.json(await estadoDaVarredura());
+  }),
+);
+
+/**
+ * "Rodar agora": gasta consultas do Google, por isso só a gestão adianta a
+ * varredura do dia. A trava impede duas rodadas juntas (clique duplo), que
+ * gastariam a cota em dobro e disputariam o cursor.
+ */
+campoRoutes.post(
+  '/prospeccao/varredura',
+  ...exigirGestaoStarlink,
+  asyncHandler(async (_req, res) => {
+    const trava = `org:${organizacaoAtual()}:prospeccao-varredura:rodando`;
+    const dono = await redis.set(trava, String(process.pid), 'EX', 300, 'NX').catch(() => 'sem-trava');
+    if (!dono) throw new AppError(409, 'VARREDURA_RODANDO', 'A varredura já está rodando. Aguarde terminar.');
+    try {
+      res.json(await rodarVarredura());
+    } finally {
+      if (dono !== 'sem-trava') await redis.del(trava).catch(() => undefined);
+    }
+  }),
+);
+
+campoRoutes.get(
+  '/prospeccao/pendentes',
+  exigirStarlink,
+  asyncHandler(async (_req, res) => {
+    res.json({ pendentes: await listarPendentes() });
+  }),
+);
+
+campoRoutes.post(
+  '/prospeccao/pendentes/:id/aprovar',
+  exigirStarlink,
+  exigirEdicaoStarlink,
+  limparCachesNasGravacoes,
+  asyncHandler(async (req, res) => {
+    res.json(await aprovarPendente(String(req.params.id)));
+  }),
+);
+
+const descarteSchema = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(500) });
+
+campoRoutes.post(
+  '/prospeccao/pendentes/descartar',
+  exigirStarlink,
+  exigirEdicaoStarlink,
+  asyncHandler(async (req, res) => {
+    res.json(await descartarPendentes(descarteSchema.parse(req.body).ids));
+  }),
+);
+
+const texto = (max: number) => z.string().trim().max(max).optional();
+const importacaoSchema = z.object({
+  pendentes: z
+    .array(
+      z.object({
+        nome: z.string().trim().min(1).max(200),
+        tipo: texto(160),
+        endereco: texto(400),
+        cidade: texto(120),
+        uf: texto(2),
+        telefone: texto(40),
+        whatsapp: z.union([z.string().max(40), z.boolean()]).optional(),
+        site: texto(500),
+        fonte: texto(500),
+        lat: z.number().min(-90).max(90).nullable().optional(),
+        lng: z.number().min(-180).max(180).nullable().optional(),
+        encontradoEm: texto(40),
+      }),
+    )
+    .min(1)
+    .max(2000),
+});
+
+/** Traz de uma vez a fila de pendentes do site de prospecção antigo (só a gestão). */
+campoRoutes.post(
+  '/prospeccao/pendentes/importar',
+  ...exigirGestaoStarlink,
+  asyncHandler(async (req, res) => {
+    res.json(await importarPendentes(importacaoSchema.parse(req.body).pendentes));
   }),
 );

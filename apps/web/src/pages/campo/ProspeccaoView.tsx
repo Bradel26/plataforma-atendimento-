@@ -16,16 +16,19 @@ import {
   type PesquisaResumo,
   type ResultadoDaBusca,
 } from './prospeccaoCampo';
+import { PendentesView } from './PendentesView';
 
 /**
- * Prospecção do Campo Starlink: busca empresas no Google Maps e em redes sociais
- * (Serper.dev), mostra quem já está na plataforma e cadastra o achado como
- * parceiro Starlink. Sem a chave no servidor, a busca avisa e o resto funciona.
+ * Prospecção do Campo Starlink: busca empresas no Google Maps (Google Places) e
+ * em redes sociais (Serper.dev), mostra quem já está na plataforma e cadastra o
+ * achado como parceiro Starlink. Embaixo, a varredura diária e a fila de
+ * pendentes. Sem a chave no servidor, a busca avisa e o resto funciona.
  */
-export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
+export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: boolean; podeGerir: boolean }) {
   const mostrar = useToast();
   const confirmar = useConfirm();
-  const [configurada, setConfigurada] = useState<boolean | null>(null);
+  const [fontes, setFontes] = useState<{ configurada: boolean; maps: boolean; redes: boolean } | null>(null);
+  const configurada = fontes?.configurada ?? null;
   const [termo, setTermo] = useState('');
   const [uf, setUf] = useState('PA');
   const [cidade, setCidade] = useState('');
@@ -45,9 +48,12 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
 
   useEffect(() => {
     api
-      .get<{ configurada: boolean }>('/campo/prospeccao/status')
-      .then((r) => setConfigurada(r.configurada))
-      .catch(() => setConfigurada(false));
+      .get<{ configurada: boolean; maps: boolean; redes: boolean }>('/campo/prospeccao/status')
+      .then((r) => {
+        setFontes(r);
+        if (!r.redes) setEscopo('MAPS');
+      })
+      .catch(() => setFontes({ configurada: false, maps: false, redes: false }));
     carregarHistorico();
   }, [carregarHistorico]);
 
@@ -71,7 +77,7 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
 
   const usarSugestao = (s: { termo: string; escopo?: Escopo }) => {
     setTermo(s.termo);
-    if (s.escopo) setEscopo(s.escopo);
+    if (s.escopo && (fontes?.redes || s.escopo === 'MAPS')) setEscopo(s.escopo);
   };
 
   const consultar = async (id: string) => {
@@ -132,8 +138,8 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
     <div className="flex flex-col gap-4">
       {configurada === false && (
         <Alerta tipo="aviso">
-          <strong>Busca aguardando a chave do Serper.dev.</strong> O formulário e o histórico já funcionam; a busca no Google Maps e nas
-          redes sociais passa a responder assim que a chave for configurada no servidor. Enquanto isso, dá para{' '}
+          <strong>Busca aguardando a chave do Google Maps.</strong> O formulário, o histórico e a fila de pendentes já funcionam; a
+          busca e a varredura diária passam a responder assim que a chave for configurada no servidor. Enquanto isso, dá para{' '}
           <Link className="font-medium underline" to="/esteira/starlink?acao=novo">
             cadastrar um parceiro manualmente
           </Link>
@@ -172,8 +178,9 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
             Onde buscar
             <Select value={escopo} onChange={(e) => setEscopo(e.target.value as Escopo)}>
               {(Object.keys(ROTULO_DO_ESCOPO) as Escopo[]).map((k) => (
-                <option key={k} value={k}>
+                <option key={k} value={k} disabled={!!fontes && !fontes.redes && k !== 'MAPS'}>
                   {ROTULO_DO_ESCOPO[k]}
+                  {!!fontes && !fontes.redes && k !== 'MAPS' ? ' (indisponível)' : ''}
                 </option>
               ))}
             </Select>
@@ -263,6 +270,8 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
           </ul>
         )}
       </section>
+
+      <PendentesView podeCadastrar={podeCadastrar} podeGerir={podeGerir} />
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold text-slate-800">Histórico de pesquisas</h2>

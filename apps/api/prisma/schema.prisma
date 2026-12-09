@@ -114,6 +114,8 @@ model Organizacao {
   resumosConversa             ResumoConversa[]
   decisoesConciliacao         ConciliacaoDecisao[]
   pesquisasProspeccao         ProspeccaoPesquisa[]
+  pendentesProspeccao         ProspeccaoPendente[]
+  varreduraProspeccao         ProspeccaoVarredura?
   filiais                     Filial[]
   camposCustomizados          CampoCustomizado[]
   mensagensRapidas            MensagemRapida[]
@@ -3193,4 +3195,57 @@ model ProspeccaoPesquisa {
   @@unique([organizacaoId, chave])
   @@index([organizacaoId, atualizadoEm])
   @@map("prospeccao_pesquisas")
+}
+
+/// Achados da varredura automática da Prospecção esperando alguém aprovar
+/// (vira parceiro Starlink) ou descartar. Descartado fica gravado para a
+/// varredura não trazer de novo a mesma empresa.
+model ProspeccaoPendente {
+  id            String    @id @default(uuid())
+  organizacaoId String    @default("") @map("organizacao_id")
+  /// Telefone (DDD + 8 dígitos) ou nome|cidade normalizados: a mesma empresa não entra duas vezes.
+  chave         String
+  nome          String
+  tipo          String    @default("")
+  endereco      String    @default("")
+  cidade        String    @default("")
+  uf            String    @default("")
+  telefone      String    @default("")
+  whatsapp      Boolean   @default(false)
+  site          String    @default("")
+  fonte         String    @default("")
+  rede          String?
+  lat           Float?
+  lng           Float?
+  perfil        String    @default("")
+  /// VARREDURA (achado pelo servidor) ou SITE_ANTIGO (fila trazida do site de prospecção).
+  origem        String    @default("VARREDURA")
+  termo         String    @default("")
+  encontradoEm  DateTime  @default(now()) @map("encontrado_em")
+  descartadoEm  DateTime? @map("descartado_em")
+  descartadoPor String?   @map("descartado_por")
+  aprovadoEm    DateTime? @map("aprovado_em")
+  vinculoId     String?   @map("vinculo_id")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, chave])
+  @@index([organizacaoId, encontradoEm])
+  @@map("prospeccao_pendentes")
+}
+
+/// Onde a varredura diária parou (uma linha por organização).
+model ProspeccaoVarredura {
+  id            String    @id @default(uuid())
+  organizacaoId String    @default("") @map("organizacao_id")
+  cursor        Int       @default(0)
+  termoIdx      Int       @default(0) @map("termo_idx")
+  ultimaEm      DateTime? @map("ultima_em")
+  /// Resumo da última rodada (cidades, termo, novos, já na base, erros).
+  ultimoResumo  Json?     @map("ultimo_resumo")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId])
+  @@map("prospeccao_varreduras")
 }

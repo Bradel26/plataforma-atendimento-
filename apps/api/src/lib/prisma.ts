@@ -76,6 +76,8 @@ const COM_ORGANIZACAO = new Set([
   'ConciliacaoDecisao',
   // Histórico da Prospecção do Campo Starlink: tabela raiz, com organizacao e CHECK proprio.
   'ProspeccaoPesquisa',
+  'ProspeccaoPendente',
+  'ProspeccaoVarredura',
 ]);
 
 /** Operacoes que leem ou alteram por filtro: ganham `where`. */

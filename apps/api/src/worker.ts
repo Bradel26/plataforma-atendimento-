@@ -25,6 +25,7 @@ import { agendarExpurgo } from './modules/lgpd/agendador';
 import { agendarCampanhas } from './modules/campaigns/agendador';
 import { agendarEncerramentoDePresenca } from './modules/users/presenca.agendador';
 import { agendarCicloParceiro } from './modules/crm/cicloParceiro.agendador';
+import { agendarVarreduraProspeccao } from './modules/campo/prospeccao/varredura.agendador';
 import { agendarReativacao } from './modules/crm/reativacao.agendador';
 import { agendarExpansaoDeSeries } from './modules/crm/seriesAtividades.agendador';
 
@@ -37,6 +38,7 @@ agendarExpurgo();
 agendarCampanhas();
 agendarEncerramentoDePresenca();
 agendarCicloParceiro();
+agendarVarreduraProspeccao();
 agendarReativacao();
 agendarExpansaoDeSeries();
 

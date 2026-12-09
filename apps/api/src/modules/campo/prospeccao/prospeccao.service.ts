@@ -1,9 +1,10 @@
 /**
- * Prospecção do Campo Starlink: busca empresas no Google Maps e em redes
- * sociais (Serper.dev), marca quem já está na plataforma, guarda o histórico e
- * cadastra o achado como parceiro Starlink (captação "prospecção ativa").
+ * Prospecção do Campo Starlink: busca empresas no Google Maps (Google Places,
+ * ou o Serper.dev como reserva) e em redes sociais (Serper.dev), marca quem já
+ * está na plataforma, guarda o histórico e cadastra o achado como parceiro
+ * Starlink (captação "prospecção ativa").
  *
- * Sem `SERPER_API_KEY` a busca responde 503 PROSPECCAO_SEM_CHAVE; histórico e
+ * Sem nenhuma chave a busca responde 503 PROSPECCAO_SEM_CHAVE; histórico e
  * cadastro continuam funcionando.
  */
 import type { Prisma } from '@prisma/client';
@@ -28,8 +29,15 @@ import {
   type Escopo,
   type IndiceDaBase,
 } from './prospeccao';
+import { normalizarPlaceGoogle, type PlaceGoogle } from './varredura';
 
 const SERPER = 'https://google.serper.dev';
+const PLACES = 'https://places.googleapis.com/v1/places:searchText';
+const CAMPOS_DO_PLACES = [
+  'places.id', 'places.displayName', 'places.formattedAddress', 'places.nationalPhoneNumber',
+  'places.internationalPhoneNumber', 'places.websiteUri', 'places.googleMapsUri', 'places.location',
+  'places.addressComponents', 'places.primaryTypeDisplayName',
+].join(',');
 const TEMPO_LIMITE_MS = 15_000;
 
 export type PedidoDeBusca = { termo: string; uf: string; cidade: string; escopo: Escopo };
@@ -42,8 +50,45 @@ export type ResultadoDaBusca = {
   resultados: Candidato[];
 };
 
+/** Maps: Google Places (cota grátis renovada todo mês) ou, sem ele, o Serper. Redes sociais: só o Serper. */
+export function fontesDaProspeccao(): { maps: 'PLACES' | 'SERPER' | null; redes: boolean } {
+  return { maps: env.PLACES_API_KEY ? 'PLACES' : env.SERPER_API_KEY ? 'SERPER' : null, redes: !!env.SERPER_API_KEY };
+}
+
 export function prospeccaoConfigurada(): boolean {
-  return !!env.SERPER_API_KEY;
+  const f = fontesDaProspeccao();
+  return !!f.maps || f.redes;
+}
+
+async function chamarPlaces(textQuery: string): Promise<PlaceGoogle[]> {
+  let resposta: Response;
+  try {
+    resposta = await fetch(PLACES, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': env.PLACES_API_KEY!, 'X-Goog-FieldMask': CAMPOS_DO_PLACES },
+      body: JSON.stringify({ textQuery, languageCode: 'pt-BR', regionCode: 'BR', maxResultCount: 20 }),
+      signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
+    });
+  } catch (e) {
+    log.warn('prospeccao', 'falha ao chamar o Google Places', { motivo: e instanceof Error ? e.name : 'desconhecido' });
+    throw new AppError(502, 'PROSPECCAO_FONTE', 'A busca no Google Maps não respondeu. Tente de novo em instantes.');
+  }
+  const dados = (await resposta.json().catch(() => ({}))) as { places?: PlaceGoogle[] };
+  if (!resposta.ok) {
+    log.warn('prospeccao', 'Google Places recusou a busca', { status: resposta.status });
+    const msg =
+      resposta.status === 429 ? 'O limite de buscas do Google Maps foi atingido.' :
+      resposta.status === 401 || resposta.status === 403 ? 'A chave do Google Maps foi recusada.' : 'A busca no Google Maps falhou.';
+    throw new AppError(502, 'PROSPECCAO_FONTE', `${msg} (código ${resposta.status})`);
+  }
+  return dados.places ?? [];
+}
+
+/** Empresas do Google Maps para uma consulta ("revenda Starlink Marabá PA"). */
+export async function buscarNoMaps(consulta: string): Promise<Candidato[]> {
+  if (fontesDaProspeccao().maps === 'PLACES') return (await chamarPlaces(consulta)).map(normalizarPlaceGoogle);
+  const dados = await chamarSerper('/places', { q: consulta });
+  return ((dados.places as unknown[] | undefined) ?? []).map((l) => normalizarLugar(l as never));
 }
 
 async function chamarSerper(caminho: '/places' | '/search', corpo: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -69,12 +114,10 @@ async function chamarSerper(caminho: '/places' | '/search', corpo: Record<string
 }
 
 async function buscarNaWeb(p: PedidoDeBusca, consulta: string): Promise<Candidato[]> {
+  const fontes = fontesDaProspeccao();
   const candidatos: Candidato[] = [];
-  if (p.escopo !== 'SOCIAL') {
-    const dados = await chamarSerper('/places', { q: consulta });
-    for (const lugar of (dados.places as unknown[] | undefined) ?? []) candidatos.push(normalizarLugar(lugar as never));
-  }
-  if (p.escopo !== 'MAPS') {
+  if (p.escopo !== 'SOCIAL' && fontes.maps) candidatos.push(...(await buscarNoMaps(consulta)));
+  if (p.escopo !== 'MAPS' && fontes.redes) {
     const local = [p.cidade, NOME_DO_ESTADO[p.uf] ?? p.uf].filter(Boolean).join(' ');
     const q = `${p.termo || 'Starlink revenda loja internet via satélite'} ${local} instagram facebook`.trim();
     const dados = await chamarSerper('/search', { q, num: 20 });
@@ -92,7 +135,7 @@ async function buscarNaWeb(p: PedidoDeBusca, consulta: string): Promise<Candidat
 }
 
 /** Telefones e nome+cidade de contatos e empresas da organização (só para marcar "já na base"). */
-async function indiceDaBase(): Promise<IndiceDaBase> {
+export async function indiceDaBase(): Promise<IndiceDaBase> {
   const [contatos, contas] = await Promise.all([
     prisma.contact.findMany({ where: { excluidoEm: null }, select: { nome: true, telefone: true, cidade: true } }),
     prisma.account.findMany({ select: { nome: true, nomeFantasia: true, telefone: true, cidade: true } }),
@@ -116,8 +159,15 @@ async function indiceDaBase(): Promise<IndiceDaBase> {
 }
 
 export async function buscar(p: PedidoDeBusca): Promise<ResultadoDaBusca> {
-  if (!prospeccaoConfigurada()) {
-    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A busca ainda não está configurada: falta a chave do Serper.dev no servidor.');
+  const fontes = fontesDaProspeccao();
+  if (!fontes.maps && !fontes.redes) {
+    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A busca ainda não está configurada: falta a chave do Google Maps no servidor.');
+  }
+  if (p.escopo === 'SOCIAL' && !fontes.redes) {
+    throw new AppError(503, 'PROSPECCAO_SEM_REDES', 'A busca em redes sociais não está disponível; use o Google Maps.');
+  }
+  if (p.escopo === 'MAPS' && !fontes.maps) {
+    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A busca no Google Maps ainda não está configurada.');
   }
   const consulta = montarConsulta(p);
   const brutos = await buscarNaWeb(p, consulta);
@@ -212,12 +262,14 @@ export type PedidoDeCadastro = {
   site?: string | undefined;
   tipo?: string | undefined;
   perfil?: string | undefined;
+  /** Como foi achado, quando não foi pela busca manual (ex.: varredura automática). */
+  detalhe?: string | undefined;
 };
 
 /** Vira cartão Starlink na carteira de quem cadastrou, com a captação "prospecção ativa". */
 export async function cadastrarAchado(c: PedidoDeCadastro): Promise<{ vinculoId: string }> {
   const obs = [
-    'Encontrado pela Prospecção do Campo Starlink.',
+    c.detalhe ?? 'Encontrado pela Prospecção do Campo Starlink.',
     c.tipo ? `Categoria: ${c.tipo}` : null,
     c.perfil ? `Perfil provável (a confirmar): ${c.perfil}` : null,
     c.site ? `Site/perfil: ${c.site}` : null,

@@ -1,0 +1,268 @@
+/**
+ * Varredura automática da Prospecção: uma vez por dia pesquisa 10 cidades de
+ * PA/TO/MA/GO no Google Maps e deixa o que for novo numa fila de pendentes,
+ * para alguém aprovar (vira parceiro Starlink) ou descartar. Regras puras em
+ * `varredura.ts`; o agendamento em `varredura.agendador.ts`.
+ */
+import type { Prisma } from '@prisma/client';
+import { AppError } from '../../../lib/errors';
+import { log } from '../../../lib/log';
+import { prisma } from '../../../lib/prisma';
+import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
+import geo from '../mapa/geo-indice.json';
+import { linkSeguro, marcarJaNaBase, montarConsulta, nomeBloqueado, perfilProvavel, type Candidato } from './prospeccao';
+import { buscarNoMaps, cadastrarAchado, fontesDaProspeccao, indiceDaBase } from './prospeccao.service';
+import { alvosDaVarredura, CIDADES_POR_DIA, chaveDoPendente, loteDaVarredura } from './varredura';
+
+const ALVOS = alvosDaVarredura((geo as { municipios: Record<string, { municipio: string }> }).municipios);
+
+export type ResumoDaVarredura = {
+  data: string;
+  termo: string;
+  cidades: string[];
+  buscas: number;
+  novos: number;
+  jaNaBase: number;
+  jaNaFila: number;
+  excluidos: number;
+  erros: number;
+};
+
+/** Roda um lote agora (o agendador chama uma vez por dia; a gestão pode adiantar). */
+export async function rodarVarredura(): Promise<ResumoDaVarredura> {
+  if (!fontesDaProspeccao().maps) {
+    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A varredura ainda não está configurada: falta a chave do Google Maps no servidor.');
+  }
+  const organizacaoId = organizacaoAtual();
+  const estado = await prisma.prospeccaoVarredura.upsert({
+    where: { organizacaoId },
+    create: {},
+    update: {},
+    select: { cursor: true, termoIdx: true },
+  });
+  const { lote, termo, novoCursor, novoTermoIdx } = loteDaVarredura(ALVOS, estado.cursor, estado.termoIdx);
+
+  const indice = await indiceDaBase();
+  const achados = new Map<string, Candidato>();
+  let jaNaBase = 0;
+  let excluidos = 0;
+  let erros = 0;
+  for (const alvo of lote) {
+    let candidatos: Candidato[];
+    try {
+      candidatos = await buscarNoMaps(montarConsulta({ termo, cidade: alvo.municipio, uf: alvo.uf }));
+    } catch {
+      erros += 1;
+      continue;
+    }
+    for (const bruto of candidatos) {
+      if (!bruto.nome) continue;
+      if (nomeBloqueado(bruto.nome)) {
+        excluidos += 1;
+        continue;
+      }
+      if (bruto.uf && bruto.uf !== alvo.uf) continue;
+      const c = { ...bruto, cidade: bruto.cidade || alvo.municipio, uf: bruto.uf || alvo.uf };
+      if (marcarJaNaBase([c], indice)[0]!.jaNaBase) {
+        jaNaBase += 1;
+        continue;
+      }
+      const chave = chaveDoPendente(c.nome, c.cidade, c.telefone);
+      if (!achados.has(chave)) achados.set(chave, c);
+    }
+  }
+
+  const linhas: Prisma.ProspeccaoPendenteCreateManyInput[] = [...achados].map(([chave, c]) => ({
+    chave,
+    nome: c.nome,
+    tipo: c.tipo,
+    endereco: c.endereco,
+    cidade: c.cidade,
+    uf: c.uf,
+    telefone: c.telefone,
+    whatsapp: c.whatsapp,
+    site: c.site,
+    fonte: c.fonte,
+    rede: c.rede,
+    lat: c.lat,
+    lng: c.lng,
+    perfil: c.perfil,
+    origem: 'VARREDURA',
+    termo,
+  }));
+  // Já na fila (ou descartado antes): o índice único por chave ignora.
+  const { count: novos } = linhas.length ? await prisma.prospeccaoPendente.createMany({ data: linhas, skipDuplicates: true }) : { count: 0 };
+
+  const resumo: ResumoDaVarredura = {
+    data: new Date().toISOString(),
+    termo,
+    cidades: lote.map((a) => `${a.municipio}/${a.uf}`),
+    buscas: lote.length,
+    novos,
+    jaNaBase,
+    jaNaFila: linhas.length - novos,
+    excluidos,
+    erros,
+  };
+  await prisma.prospeccaoVarredura.update({
+    where: { organizacaoId },
+    data: { cursor: novoCursor, termoIdx: novoTermoIdx, ultimaEm: new Date(), ultimoResumo: resumo as unknown as Prisma.InputJsonValue },
+  });
+  if (erros) log.warn('prospeccao', 'varredura com cidades sem resposta', { erros, buscas: lote.length });
+  return resumo;
+}
+
+export type EstadoDaVarredura = {
+  configurada: boolean;
+  cidadesPorDia: number;
+  totalCidades: number;
+  /** Cidades já pesquisadas na volta atual (o cursor). */
+  cobertura: number;
+  ultimaEm: string | null;
+  ultimoResumo: ResumoDaVarredura | null;
+  pendentes: number;
+};
+
+export async function estadoDaVarredura(): Promise<EstadoDaVarredura> {
+  const [estado, pendentes] = await Promise.all([
+    prisma.prospeccaoVarredura.findFirst({ select: { cursor: true, ultimaEm: true, ultimoResumo: true } }),
+    prisma.prospeccaoPendente.count({ where: { aprovadoEm: null, descartadoEm: null } }),
+  ]);
+  return {
+    configurada: !!fontesDaProspeccao().maps,
+    cidadesPorDia: CIDADES_POR_DIA,
+    totalCidades: ALVOS.length,
+    cobertura: estado?.cursor ?? 0,
+    ultimaEm: estado?.ultimaEm?.toISOString() ?? null,
+    ultimoResumo: (estado?.ultimoResumo as ResumoDaVarredura | null | undefined) ?? null,
+    pendentes,
+  };
+}
+
+export type Pendente = {
+  id: string;
+  nome: string;
+  tipo: string;
+  endereco: string;
+  cidade: string;
+  uf: string;
+  telefone: string;
+  whatsapp: boolean;
+  site: string;
+  fonte: string;
+  rede: string | null;
+  perfil: string;
+  origem: string;
+  termo: string;
+  encontradoEm: string;
+  /** Entrou na base por outro caminho depois de achado. */
+  jaNaBase: boolean;
+};
+
+export async function listarPendentes(): Promise<Pendente[]> {
+  const linhas = await prisma.prospeccaoPendente.findMany({
+    where: { aprovadoEm: null, descartadoEm: null },
+    orderBy: [{ encontradoEm: 'desc' }, { nome: 'asc' }],
+    take: 1000,
+  });
+  const indice = await indiceDaBase();
+  return linhas.map((l) => {
+    const [marcado] = marcarJaNaBase([{ nome: l.nome, cidade: l.cidade, telefone: l.telefone } as Candidato], indice);
+    return {
+      id: l.id, nome: l.nome, tipo: l.tipo, endereco: l.endereco, cidade: l.cidade, uf: l.uf, telefone: l.telefone,
+      whatsapp: l.whatsapp, site: l.site, fonte: l.fonte, rede: l.rede, perfil: l.perfil, origem: l.origem, termo: l.termo,
+      encontradoEm: l.encontradoEm.toISOString(), jaNaBase: marcado!.jaNaBase,
+    };
+  });
+}
+
+/** Vira parceiro na carteira de quem aprovou. A reserva evita dois cartões num clique duplo. */
+export async function aprovarPendente(id: string): Promise<{ vinculoId: string }> {
+  const reserva = await prisma.prospeccaoPendente.updateMany({
+    where: { id, aprovadoEm: null, descartadoEm: null },
+    data: { aprovadoEm: new Date() },
+  });
+  if (reserva.count === 0) throw new AppError(409, 'PENDENTE_JA_REVISADO', 'Este achado já foi aprovado ou descartado.');
+  const p = await prisma.prospeccaoPendente.findFirst({ where: { id } });
+  try {
+    if (!p) throw new AppError(404, 'NOT_FOUND', 'Achado não encontrado');
+    const quando = p.encontradoEm.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const r = await cadastrarAchado({
+      nome: p.nome,
+      telefone: p.telefone || undefined,
+      cidade: p.cidade || undefined,
+      uf: p.uf || undefined,
+      fonte: p.fonte || undefined,
+      site: p.site || undefined,
+      tipo: p.tipo || undefined,
+      perfil: p.perfil || undefined,
+      detalhe: p.origem === 'SITE_ANTIGO' ? `Achado pela varredura do site de prospecção em ${quando}.` : `Achado pela varredura automática em ${quando}.`,
+    });
+    await prisma.prospeccaoPendente.update({ where: { id }, data: { vinculoId: r.vinculoId } });
+    return r;
+  } catch (e) {
+    await prisma.prospeccaoPendente.update({ where: { id }, data: { aprovadoEm: null } }).catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Fica gravado como descartado: a varredura não traz a mesma empresa de novo. */
+export async function descartarPendentes(ids: string[]): Promise<{ descartados: number }> {
+  const r = await prisma.prospeccaoPendente.updateMany({
+    where: { id: { in: ids }, aprovadoEm: null, descartadoEm: null },
+    data: { descartadoEm: new Date(), descartadoPor: usuarioAtual().id },
+  });
+  return { descartados: r.count };
+}
+
+export type PendenteImportado = {
+  nome: string;
+  tipo?: string | undefined;
+  endereco?: string | undefined;
+  cidade?: string | undefined;
+  uf?: string | undefined;
+  telefone?: string | undefined;
+  whatsapp?: string | boolean | undefined;
+  site?: string | undefined;
+  fonte?: string | undefined;
+  lat?: number | null | undefined;
+  lng?: number | null | undefined;
+  encontradoEm?: string | undefined;
+};
+
+/** Fila de pendentes do site de prospecção, trazida uma vez (origem SITE_ANTIGO, data original). */
+export async function importarPendentes(lista: PendenteImportado[]) {
+  const indice = await indiceDaBase();
+  const linhas = new Map<string, Prisma.ProspeccaoPendenteCreateManyInput>();
+  let jaNaBase = 0;
+  for (const p of lista) {
+    const nome = p.nome.trim();
+    const cidade = (p.cidade ?? '').trim();
+    const uf = (p.uf ?? '').trim().toUpperCase().slice(0, 2);
+    const telefone = (p.telefone ?? '').trim();
+    if (marcarJaNaBase([{ nome, cidade, telefone } as Candidato], indice)[0]!.jaNaBase) {
+      jaNaBase += 1;
+      continue;
+    }
+    const chave = chaveDoPendente(nome, cidade, telefone);
+    if (linhas.has(chave)) continue;
+    const quando = p.encontradoEm ? new Date(p.encontradoEm) : null;
+    const tipo = (p.tipo ?? '').trim();
+    const rede = tipo === 'Instagram' || tipo === 'Facebook' ? tipo : null;
+    linhas.set(chave, {
+      chave, nome, tipo, cidade, uf, telefone, rede,
+      endereco: (p.endereco ?? '').trim(),
+      whatsapp: typeof p.whatsapp === 'boolean' ? p.whatsapp : !!String(p.whatsapp ?? '').trim(),
+      site: linkSeguro(p.site),
+      fonte: linkSeguro(p.fonte),
+      lat: typeof p.lat === 'number' ? p.lat : null,
+      lng: typeof p.lng === 'number' ? p.lng : null,
+      perfil: perfilProvavel(nome, tipo),
+      origem: 'SITE_ANTIGO',
+      ...(quando && !Number.isNaN(quando.getTime()) ? { encontradoEm: quando } : {}),
+    });
+  }
+  const dados = [...linhas.values()];
+  const { count } = dados.length ? await prisma.prospeccaoPendente.createMany({ data: dados, skipDuplicates: true }) : { count: 0 };
+  return { recebidos: lista.length, importados: count, jaNaBase, repetidos: lista.length - jaNaBase - count };
+}

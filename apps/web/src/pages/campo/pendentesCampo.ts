@@ -1,0 +1,73 @@
+/** Varredura automática e fila de pendentes da Prospecção (espelho de `campo/prospeccao/varredura.service` na API). */
+
+export type ResumoDaVarredura = {
+  data: string;
+  termo: string;
+  cidades: string[];
+  buscas: number;
+  novos: number;
+  jaNaBase: number;
+  jaNaFila: number;
+  excluidos: number;
+  erros: number;
+};
+
+export type EstadoDaVarredura = {
+  configurada: boolean;
+  cidadesPorDia: number;
+  totalCidades: number;
+  cobertura: number;
+  ultimaEm: string | null;
+  ultimoResumo: ResumoDaVarredura | null;
+  pendentes: number;
+};
+
+export type Pendente = {
+  id: string;
+  nome: string;
+  tipo: string;
+  endereco: string;
+  cidade: string;
+  uf: string;
+  telefone: string;
+  whatsapp: boolean;
+  site: string;
+  fonte: string;
+  rede: string | null;
+  perfil: string;
+  origem: 'VARREDURA' | 'SITE_ANTIGO' | string;
+  termo: string;
+  encontradoEm: string;
+  jaNaBase: boolean;
+};
+
+function semAcento(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+export function filtrarPendentes(lista: Pendente[], f: { uf: string; busca: string }): Pendente[] {
+  const termo = semAcento(f.busca.trim());
+  return lista.filter((p) => (!f.uf || p.uf === f.uf) && (!termo || semAcento(`${p.nome} ${p.cidade}`).includes(termo)));
+}
+
+function dataHora(iso: string): string {
+  const d = new Date(iso);
+  const dia = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const hora = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  return `${dia} ${hora}`;
+}
+
+/** "Varredura automática diária (10 cidades/dia) · última: … · 7 novo(s) · cobertura: 350/745 cidades". */
+export function linhaDaVarredura(e: EstadoDaVarredura): string {
+  if (!e.configurada) return 'Varredura automática parada: falta a chave do Google Maps no servidor';
+  const partes = [`Varredura automática diária (${e.cidadesPorDia} cidades/dia)`];
+  if (e.ultimaEm) {
+    partes.push(`última: ${dataHora(e.ultimaEm)}`);
+    const r = e.ultimoResumo;
+    if (r) partes.push(`${r.novos} novo(s), ${r.jaNaBase} já na base${r.erros ? `, ${r.erros} cidade(s) sem resposta` : ''}`);
+  } else {
+    partes.push('ainda não rodou');
+  }
+  partes.push(`cobertura: ${e.cobertura}/${e.totalCidades} cidades`);
+  return partes.join(' · ');
+}

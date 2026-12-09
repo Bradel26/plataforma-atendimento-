@@ -38,7 +38,7 @@ export function CampoPage() {
           <Tabs itens={abas} ativo={aba} aoSelecionar={(a) => navigate({ search: `?aba=${a}` })} />
           {aba === 'mapa' && <MapaView podeAbrirCartao={temModulo('esteira')} />}
           {aba === 'conciliacao' && <ConciliacaoView />}
-          {aba === 'prospeccao' && <ProspeccaoView podeCadastrar={operacoes.STARLINK === 'EDICAO'} />}
+          {aba === 'prospeccao' && <ProspeccaoView podeCadastrar={operacoes.STARLINK === 'EDICAO'} podeGerir={podeConciliar} />}
         </>
       )}
     </div>

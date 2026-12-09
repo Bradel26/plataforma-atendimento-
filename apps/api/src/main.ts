@@ -13,6 +13,7 @@ import { agendarExpurgo } from './modules/lgpd/agendador';
 import { agendarCampanhas } from './modules/campaigns/agendador';
 import { agendarEncerramentoDePresenca } from './modules/users/presenca.agendador';
 import { agendarCicloParceiro } from './modules/crm/cicloParceiro.agendador';
+import { agendarVarreduraProspeccao } from './modules/campo/prospeccao/varredura.agendador';
 import { agendarReativacao } from './modules/crm/reativacao.agendador';
 import { agendarExpansaoDeSeries } from './modules/crm/seriesAtividades.agendador';
 import { criarServidorRealtime } from './realtime/server';
@@ -29,7 +30,7 @@ avisarChaveDerivada();
 // desligado, quem consome a fila e dist/src/worker.js, e o expurgo da LGPD vai
 // com ele — sao os dois trabalhos de fundo.
 const pararWorker = env.WORKER_EMBUTIDO
-  ? (agendarExpurgo(), agendarCampanhas(), agendarEncerramentoDePresenca(), agendarCicloParceiro(), agendarReativacao(), agendarExpansaoDeSeries(), iniciarWorker())
+  ? (agendarExpurgo(), agendarCampanhas(), agendarEncerramentoDePresenca(), agendarCicloParceiro(), agendarVarreduraProspeccao(), agendarReativacao(), agendarExpansaoDeSeries(), iniciarWorker())
   : async () => {};
 
 if (!env.WORKER_EMBUTIDO) console.log('Worker embutido desligado: suba o processo do worker separadamente.');
