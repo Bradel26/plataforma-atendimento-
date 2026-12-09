@@ -19,7 +19,7 @@
  */
 import { createReadStream, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { lerEstabelecimento, type EmpresaReceita } from '../modules/campo/prospeccao/receita';
+import { consertarAcentos, lerEstabelecimento, type EmpresaReceita } from '../modules/campo/prospeccao/receita';
 
 /** Uma linha do CSV da Receita: campos entre aspas, separados por ";", aspas dobradas por dentro. */
 export function camposDaLinha(linha: string): string[] {
@@ -77,7 +77,7 @@ async function empresas(arquivoEstab: string) {
     if (!basicos.has(basico)) continue;
     const c = camposDaLinha(l);
     achadas++;
-    process.stdout.write(`${JSON.stringify({ basico: c[0], razaoSocial: (c[1] ?? '').trim() })}\n`);
+    process.stdout.write(`${JSON.stringify({ basico: c[0], razaoSocial: consertarAcentos((c[1] ?? '').trim()) })}\n`);
   }
   process.stderr.write(`empresas: ${achadas} razões sociais\n`);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { candidatoDaReceita, chaveDaCidade, escolherDaCidade, gruposDoTermo, lerEstabelecimento, type EmpresaReceita } from './receita';
+import { candidatoDaReceita, chaveDaCidade, consertarAcentos, escolherDaCidade, gruposDoTermo, lerEstabelecimento, type EmpresaReceita } from './receita';
 
 /** Linha do arquivo Estabelecimentos da Receita (30 colunas, separadas por ";"). */
 function linha(n: Partial<Record<number, string>>): string[] {
@@ -107,5 +107,19 @@ describe('chaveDaCidade', () => {
     // a Receita escreve diferente do mapa
     expect(chaveDaCidade('TO', 'COUTO DE MAGALHAES')).toBe('TO|couto magalhaes');
     expect(chaveDaCidade('MA', 'PINDARE MIRIM')).toBe('MA|pindare-mirim');
+  });
+});
+
+describe('consertarAcentos', () => {
+  it('desfaz o acento codificado duas vezes que vem no arquivo da Receita; o resto fica igual', () => {
+    expect(consertarAcentos('SÃ\u0083O FRANCISCO')).toBe('SÃO FRANCISCO');
+    expect(consertarAcentos('CENTRO DE CONVENÃ\u0087Ã\u0095ES')).toBe('CENTRO DE CONVENÇÕES');
+    expect(consertarAcentos('SÃO PAULO')).toBe('SÃO PAULO');
+    expect(consertarAcentos('RUA A')).toBe('RUA A');
+  });
+
+  it('é aplicado ao ler o estabelecimento', () => {
+    const e = lerEstabelecimento(linha({ 17: 'FÃ\u0081TIMA', 4: 'JOÃ\u0083O SAT' }), municipios);
+    expect(e).toMatchObject({ nomeFantasia: 'JOÃO SAT', endereco: 'RUA DAS FLORES, 10 - FÁTIMA' });
   });
 });

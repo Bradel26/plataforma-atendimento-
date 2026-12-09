@@ -49,6 +49,18 @@ export type EmpresaReceita = {
   inicioAtividade: string;
 };
 
+const ACENTO_DUPLO = /[\u00c2\u00c3][\u0080-\u00bf]/;
+
+/**
+ * O arquivo da Receita vem em latin1, mas parte dos endereços e nomes foi
+ * gravada lá já em UTF-8 ("SÃ\u0083O" em vez de "SÃO"). Desfaz só esses.
+ */
+export function consertarAcentos(s: string): string {
+  if (!ACENTO_DUPLO.test(s)) return s;
+  const consertado = Buffer.from(s, 'latin1').toString('utf8');
+  return consertado.includes('\ufffd') ? s : consertado;
+}
+
 function formatarTelefone(ddd: string, numero: string): string {
   const d = ddd.replace(/\D/g, '').replace(/^0+/, '');
   const n = numero.replace(/\D/g, '');
@@ -62,7 +74,8 @@ const ehCelular = (tel: string) => /^\(\d{2}\) 9\d{4}-\d{4}$/.test(tel);
  * Linha do arquivo Estabelecimentos (layout da Receita): nula quando não interessa.
  * A razão social vem de outro arquivo (Empresas) e é juntada depois.
  */
-export function lerEstabelecimento(c: string[], municipios: ReadonlyMap<string, string>): Omit<EmpresaReceita, 'razaoSocial'> | null {
+export function lerEstabelecimento(bruta: string[], municipios: ReadonlyMap<string, string>): Omit<EmpresaReceita, 'razaoSocial'> | null {
+  const c = bruta.map(consertarAcentos);
   if (c[5] !== '02') return null; // só situação cadastral ATIVA
   const uf = (c[19] ?? '').trim().toUpperCase();
   if (!UFS_DA_RECEITA.has(uf)) return null;

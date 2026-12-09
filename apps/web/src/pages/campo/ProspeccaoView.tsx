@@ -256,7 +256,11 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
                       {c.email ? ` · ${c.email}` : ''}
                     </span>
                   )}
-                  {c.perfil && <span className="text-xs text-amber-700">Perfil provável (a confirmar): {c.perfil}</span>}
+                  {c.perfil && (
+                    <span className="text-xs text-amber-700">
+                      {c.origem === 'RECEITA' ? `Ramo (CNAE): ${c.perfil}` : `Perfil provável (a confirmar): ${c.perfil}`}
+                    </span>
+                  )}
                   <span className="text-slate-600">
                     {[c.endereco || [c.cidade, c.uf].filter(Boolean).join('/'), c.telefone && `${c.telefone}${c.whatsapp ? ' (WhatsApp)' : ''}`, c.handle]
                       .filter(Boolean)
