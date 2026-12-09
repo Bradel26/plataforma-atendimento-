@@ -1,0 +1,224 @@
+/**
+ * Conciliação do Campo Starlink: lista os pares de cartões parecidos que o
+ * usuário enxerga (mesma carteira e operações da esteira), funde e recusa.
+ *
+ * Fundir não apaga nada: o cartão absorvido é ARQUIVADO (sai da esteira e do
+ * mapa), suas notas e contatos do follow-up passam para o principal, e os campos
+ * Starlink que o principal tem vazios são completados pelo caminho normal de
+ * edição (trilho de etapas + auditoria). Os contatos e a empresa continuam no CRM.
+ */
+import { Prisma } from '@prisma/client';
+import { AppError, badRequest, notFound } from '../../../lib/errors';
+import { prisma } from '../../../lib/prisma';
+import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
+import { invalidarCachesDaEsteira } from '../../esteira/cachesDaEsteira';
+import { whereDaConsulta } from '../../esteira/consultas.service';
+import { camposStarlinkDe } from '../../esteira/etapaDoVinculo';
+import { parseFiltros } from '../../esteira/filtros';
+import { editarCampos } from '../../esteira/vinculos.service';
+import {
+  camposParaCompletar,
+  chaveDoPar,
+  encontrarPares,
+  type FichaConciliacao,
+  type ParConciliacao,
+} from './conciliacao';
+
+const selecao = {
+  id: true,
+  contatoId: true,
+  contaId: true,
+  responsavelId: true,
+  proximaAcao: true,
+  proximaAcaoEm: true,
+  ultimoContatoEm: true,
+  ultimaInteracaoEm: true,
+  criadoEm: true,
+  estagio: { select: { nome: true, ordem: true, tipoEtapa: true } },
+  responsavel: { select: { nome: true } },
+  contato: { select: { nome: true, telefone: true, cpf: true, email: true, cidade: true, uf: true, contaId: true } },
+  conta: { select: { nome: true, razaoSocial: true, nomeFantasia: true, cnpj: true, telefone: true, email: true, cidade: true, uf: true } },
+  starlink: true,
+} satisfies Prisma.CredenciamentoSelect;
+
+type CartaoDb = Prisma.CredenciamentoGetPayload<{ select: typeof selecao }>;
+
+export type CartaoConciliacao = {
+  id: string;
+  nome: string;
+  contato: string;
+  cnpj: string | null;
+  telefone: string | null;
+  email: string | null;
+  cidade: string | null;
+  uf: string | null;
+  etapa: string;
+  responsavel: string | null;
+  origem: string | null;
+  criadoEm: string;
+  ultimaInteracaoEm: string;
+  /** Quantos campos Starlink estão preenchidos (ajuda a ver qual cadastro é mais completo). */
+  camposPreenchidos: number;
+};
+
+export type ParDaTela = Omit<ParConciliacao, 'a' | 'b'> & { a: CartaoConciliacao; b: CartaoConciliacao };
+export type RespostaConciliacao = { pares: ParDaTela[]; avaliados: number };
+
+function ficha(v: CartaoDb): FichaConciliacao {
+  const nomes = [v.conta?.nome, v.conta?.razaoSocial, v.conta?.nomeFantasia, v.contato.nome].filter((n): n is string => !!n?.trim());
+  return {
+    id: v.id,
+    contatoId: v.contatoId,
+    cpf: v.contato.cpf,
+    nomes,
+    fantasia: v.conta?.nomeFantasia ?? null,
+    telefones: [v.contato.telefone, v.conta?.telefone].filter((t): t is string => !!t),
+    email: v.contato.email ?? v.conta?.email ?? null,
+    cidade: v.contato.cidade ?? v.conta?.cidade ?? null,
+    uf: v.contato.uf ?? v.conta?.uf ?? null,
+    etapaOrdem: v.estagio.ordem,
+    etapaSaida: v.estagio.tipoEtapa === 'SAIDA',
+    ultimaInteracaoEm: v.ultimaInteracaoEm,
+  };
+}
+
+function cartao(v: CartaoDb): CartaoConciliacao {
+  const campos = camposStarlinkDe(v.starlink);
+  return {
+    id: v.id,
+    nome: v.conta?.nome ?? v.contato.nome,
+    contato: v.contato.nome,
+    cnpj: v.conta?.cnpj ?? null,
+    telefone: v.contato.telefone ?? v.conta?.telefone ?? null,
+    email: v.contato.email ?? v.conta?.email ?? null,
+    cidade: v.contato.cidade ?? v.conta?.cidade ?? null,
+    uf: v.contato.uf ?? v.conta?.uf ?? null,
+    etapa: v.estagio.nome,
+    responsavel: v.responsavel?.nome ?? null,
+    origem: campos.origemLead,
+    criadoEm: v.criadoEm.toISOString(),
+    ultimaInteracaoEm: v.ultimaInteracaoEm.toISOString(),
+    camposPreenchidos: Object.values(campos).filter((x) => x != null).length,
+  };
+}
+
+async function cartoesVisiveis(ids?: string[]): Promise<CartaoDb[]> {
+  const where = await whereDaConsulta('STARLINK', parseFiltros({}), new Date());
+  return prisma.credenciamento.findMany({
+    where: ids ? { AND: [where, { id: { in: ids } }] } : where,
+    select: selecao,
+  });
+}
+
+export async function listarConciliacao(): Promise<RespostaConciliacao> {
+  const [cartoes, recusas] = await Promise.all([
+    cartoesVisiveis(),
+    prisma.conciliacaoDecisao.findMany({ where: { decisao: 'RECUSADO' }, select: { vinculoA: true, vinculoB: true } }),
+  ]);
+  const recusados = new Set(recusas.map((r) => chaveDoPar(r.vinculoA, r.vinculoB)));
+  const porId = new Map(cartoes.map((c) => [c.id, c]));
+  const pares = encontrarPares(cartoes.map(ficha), recusados);
+  return {
+    avaliados: cartoes.length,
+    pares: pares.map((p) => ({ ...p, a: cartao(porId.get(p.a)!), b: cartao(porId.get(p.b)!) })),
+  };
+}
+
+async function carregarPar(principalId: string, absorvidoId: string): Promise<[CartaoDb, CartaoDb]> {
+  if (principalId === absorvidoId) throw badRequest('Escolha dois cartões diferentes');
+  const achados = await cartoesVisiveis([principalId, absorvidoId]);
+  const principal = achados.find((c) => c.id === principalId);
+  const absorvido = achados.find((c) => c.id === absorvidoId);
+  if (!principal || !absorvido) throw notFound('Cartão não encontrado (já fundido, arquivado ou fora da sua carteira)');
+  return [principal, absorvido];
+}
+
+function diaIso(d: Date | null): string | null {
+  return d ? d.toISOString().slice(0, 10) : null;
+}
+
+export async function fundirCartoes(principalId: string, absorvidoId: string, observacao: string | null): Promise<{ principalId: string }> {
+  const [principal, absorvido] = await carregarPar(principalId, absorvidoId);
+  const usuario = usuarioAtual();
+
+  // 1) Completa o principal pelo caminho normal de edição (etapa derivada + auditoria).
+  //    Se a edição for recusada, nada foi arquivado ainda.
+  const campos = camposParaCompletar(camposStarlinkDe(principal.starlink), camposStarlinkDe(absorvido.starlink));
+  const herdaResponsavel = !principal.responsavelId && absorvido.responsavelId ? absorvido.responsavelId : undefined;
+  const herdaAcao = !principal.proximaAcao && !principal.proximaAcaoEm && absorvido.proximaAcao && absorvido.proximaAcaoEm;
+  if (Object.keys(campos).length > 0 || herdaResponsavel || herdaAcao) {
+    try {
+      await editarCampos('STARLINK', principal.id, {
+        campos,
+        ...(herdaResponsavel ? { responsavelId: herdaResponsavel } : {}),
+        ...(herdaAcao ? { proximaAcao: absorvido.proximaAcao, proximaAcaoEm: diaIso(absorvido.proximaAcaoEm) } : {}),
+        justificativa: 'Conciliação: dados completados pelo cadastro duplicado',
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new AppError(409, 'CONCILIACAO_CAMPOS', `Não deu para completar os campos do cartão principal: ${msg}`);
+    }
+  }
+
+  // 2) Move o histórico de conversa do absorvido, arquiva e registra a decisão.
+  const agora = new Date();
+  const [vinculoA, vinculoB] = principal.id < absorvido.id ? [principal.id, absorvido.id] : [absorvido.id, principal.id];
+  const local = [absorvido.contato.cidade ?? absorvido.conta?.cidade, absorvido.contato.uf ?? absorvido.conta?.uf].filter(Boolean).join('/');
+  const descricao = [
+    absorvido.conta?.nome ?? absorvido.contato.nome,
+    absorvido.conta?.nome ? `contato ${absorvido.contato.nome}` : null,
+    absorvido.contato.telefone ? `tel. ${absorvido.contato.telefone}` : null,
+    local || null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  await prisma.$transaction(async (tx) => {
+    await tx.credenciamentoNota.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
+    await tx.credenciamentoContato.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
+    if (absorvido.ultimoContatoEm && (!principal.ultimoContatoEm || absorvido.ultimoContatoEm > principal.ultimoContatoEm)) {
+      await tx.credenciamento.update({ where: { id: principal.id }, data: { ultimoContatoEm: absorvido.ultimoContatoEm } });
+    }
+    // A pessoa do cadastro duplicado sem empresa passa a constar na empresa do principal.
+    if (!absorvido.contato.contaId && principal.contaId) {
+      await tx.contact.update({ where: { id: absorvido.contatoId }, data: { contaId: principal.contaId } });
+    }
+    await tx.credenciamento.update({
+      where: { id: absorvido.id },
+      data: { arquivadoEm: agora, motivoSituacao: `Cadastro duplicado: fundido em ${principal.conta?.nome ?? principal.contato.nome}` },
+    });
+    await tx.credenciamentoAuditoria.createMany({
+      data: [
+        { credenciamentoId: principal.id, operacao: 'STARLINK', campo: 'conciliacao', de: Prisma.DbNull, para: { absorvido: absorvido.id, descricao }, usuarioId: usuario.id },
+        { credenciamentoId: absorvido.id, operacao: 'STARLINK', campo: 'conciliacao', de: Prisma.DbNull, para: { fundidoEm: principal.id }, usuarioId: usuario.id },
+      ],
+    });
+    await tx.credenciamentoNota.create({
+      data: {
+        credenciamentoId: principal.id,
+        autorId: usuario.id,
+        texto:
+          `Cadastro duplicado fundido pela conciliação: ${descricao}. As notas e contatos do follow-up dele vieram para este cartão.` +
+          (observacao ? ` Obs.: ${observacao}` : ''),
+      },
+    });
+    await tx.conciliacaoDecisao.upsert({
+      where: { organizacaoId_vinculoA_vinculoB: { organizacaoId: organizacaoAtual(), vinculoA, vinculoB } },
+      create: { vinculoA, vinculoB, decisao: 'FUNDIDO', principalId: principal.id, usuarioId: usuario.id, observacao },
+      update: { decisao: 'FUNDIDO', principalId: principal.id, usuarioId: usuario.id, observacao, criadoEm: agora },
+    });
+  });
+  invalidarCachesDaEsteira();
+  return { principalId: principal.id };
+}
+
+export async function recusarPar(aId: string, bId: string, observacao: string | null): Promise<void> {
+  await carregarPar(aId, bId);
+  const usuario = usuarioAtual();
+  const [vinculoA, vinculoB] = aId < bId ? [aId, bId] : [bId, aId];
+  await prisma.conciliacaoDecisao.upsert({
+    where: { organizacaoId_vinculoA_vinculoB: { organizacaoId: organizacaoAtual(), vinculoA, vinculoB } },
+    create: { vinculoA, vinculoB, decisao: 'RECUSADO', usuarioId: usuario.id, observacao },
+    update: { decisao: 'RECUSADO', usuarioId: usuario.id, observacao },
+  });
+}

@@ -72,6 +72,8 @@ const COM_ORGANIZACAO = new Set([
   'RegistroEsteira',
   // Resumo de 2 em 2 horas da conversa: tabela raiz, com organizacao e CHECK proprio.
   'ResumoConversa',
+  // Conciliação do Campo Starlink: tabela raiz, com organizacao e CHECK proprio.
+  'ConciliacaoDecisao',
 ]);
 
 /** Operacoes que leem ou alteram por filtro: ganham `where`. */

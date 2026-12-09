@@ -1,0 +1,211 @@
+/**
+ * Conciliação do Campo Starlink: pares de cartões que provavelmente são o mesmo
+ * parceiro. Mesma regra do site de prospecção: chave decisiva (aqui, mesmo
+ * contato ou mesmo CPF; CNPJ já é único por conta na plataforma) é certeza;
+ * sem ela, soma sinais fracos e nome sozinho nunca basta.
+ */
+import type { CamposStarlink } from '../../esteira/starlink';
+
+export type FichaConciliacao = {
+  id: string;
+  contatoId: string;
+  cpf: string | null;
+  /** Nome da conta, razão social, nome fantasia e nome do contato (os que existirem). */
+  nomes: string[];
+  fantasia: string | null;
+  /** Telefones crus (contato e conta). */
+  telefones: string[];
+  email: string | null;
+  cidade: string | null;
+  uf: string | null;
+  etapaOrdem: number;
+  /** Etapa de saída (perdido/desistiu). */
+  etapaSaida: boolean;
+  ultimaInteracaoEm: Date;
+};
+
+export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email';
+export type Pontuacao = { score: number; sinais: Partial<Record<SinalConciliacao, true>>; decisivo: boolean };
+export type Confianca = 'CERTEZA' | 'PROVAVEL' | 'POSSIVEL';
+export type ParConciliacao = Pontuacao & { chave: string; a: string; b: string; confianca: Confianca; principal: string };
+
+/** Pesos do site dela (somam 100 no caso ideal sem chave). */
+const PESO = { nome: 34, nomeFantasia: 10, telefone: 30, cidade: 14, uf: 6, email: 20 } as const;
+/** Abaixo disso a semelhança é fraca demais para virar par. */
+export const CONCILIACAO_MINIMO = 45;
+/** A partir daqui o par é "provável"; entre o mínimo e isto, "possível". */
+const PROVAVEL_MINIMO = 70;
+/** Palavra de nome presente em mais fichas que isto (na mesma UF) não serve para aproximar. */
+const BALDE_NOME_MAX = 150;
+
+const STOP = new Set([
+  'ltda', 'me', 'epp', 'eireli', 'sa', 's', 'a', 'cia', 'mei', 'eir',
+  'comercio', 'comercial', 'servicos', 'servico', 'e', 'de', 'da', 'do', 'dos', 'das',
+]);
+
+function normalizar(s: string | null | undefined): string {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function digitos(s: string | null | undefined): string {
+  return String(s ?? '').replace(/\D/g, '');
+}
+
+/** DDD + 8 últimos dígitos: casa celular com e sem o nono dígito, com e sem o 55. */
+export function chaveDoTelefone(tel: string | null | undefined): string | null {
+  let d = digitos(tel);
+  if (d.length >= 12 && d.startsWith('55')) d = d.slice(2);
+  if (d.length < 10 || d.length > 11) return null;
+  return d.slice(0, 2) + d.slice(-8);
+}
+
+function palavras(s: string | null | undefined): Set<string> {
+  const base = normalizar(s).replace(/[^a-z0-9 ]+/g, ' ');
+  return new Set(base.split(' ').filter((t) => t.length >= 2 && !STOP.has(t)));
+}
+
+/** Jaccard das palavras significativas (0..1). */
+export function similaridadeDeNome(a: string | null | undefined, b: string | null | undefined): number {
+  const pa = palavras(a);
+  const pb = palavras(b);
+  if (!pa.size || !pb.size) return 0;
+  let comuns = 0;
+  for (const t of pa) if (pb.has(t)) comuns += 1;
+  return comuns / (pa.size + pb.size - comuns);
+}
+
+export function chaveDoPar(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function telefonesDe(f: FichaConciliacao): Set<string> {
+  const s = new Set<string>();
+  for (const t of f.telefones) {
+    const k = chaveDoTelefone(t);
+    if (k) s.add(k);
+  }
+  return s;
+}
+
+export function pontuar(a: FichaConciliacao, b: FichaConciliacao): Pontuacao {
+  if (a.contatoId === b.contatoId) return { score: 100, sinais: { contato: true }, decisivo: true };
+  const cpfA = digitos(a.cpf);
+  if (cpfA.length === 11 && cpfA === digitos(b.cpf)) return { score: 100, sinais: { cpf: true }, decisivo: true };
+
+  const sinais: Pontuacao['sinais'] = {};
+  let score = 0;
+
+  let simNome = 0;
+  for (const na of a.nomes) for (const nb of b.nomes) simNome = Math.max(simNome, similaridadeDeNome(na, nb));
+  if (simNome >= 0.6) {
+    sinais.nome = true;
+    score += PESO.nome * Math.min(1, simNome);
+  }
+
+  const fa = normalizar(a.fantasia);
+  if (fa && fa === normalizar(b.fantasia)) {
+    sinais.nomeFantasia = true;
+    score += PESO.nomeFantasia;
+  }
+
+  const telB = telefonesDe(b);
+  for (const t of telefonesDe(a)) {
+    if (telB.has(t)) {
+      sinais.telefone = true;
+      score += PESO.telefone;
+      break;
+    }
+  }
+
+  const ca = normalizar(a.cidade);
+  if (ca && ca === normalizar(b.cidade)) {
+    sinais.cidade = true;
+    score += PESO.cidade;
+  }
+
+  const ua = normalizar(a.uf);
+  const ub = normalizar(b.uf);
+  if (ua && ub) {
+    if (ua === ub) {
+      sinais.uf = true;
+      score += PESO.uf;
+    } else score -= PESO.uf * 2;
+  }
+
+  const ea = normalizar(a.email);
+  if (ea && ea === normalizar(b.email)) {
+    sinais.email = true;
+    score += PESO.email;
+  }
+
+  return { score: Math.max(0, Math.round(score)), sinais, decisivo: false };
+}
+
+/** Fica o mais avançado: etapa viva antes de saída, depois ordem maior, depois interação mais recente. */
+export function escolherPrincipal(a: FichaConciliacao, b: FichaConciliacao): string {
+  if (a.etapaSaida !== b.etapaSaida) return a.etapaSaida ? b.id : a.id;
+  if (a.etapaOrdem !== b.etapaOrdem) return a.etapaOrdem > b.etapaOrdem ? a.id : b.id;
+  return a.ultimaInteracaoEm.getTime() >= b.ultimaInteracaoEm.getTime() ? a.id : b.id;
+}
+
+/**
+ * Compara só fichas que dividem algum sinal (contato, CPF, telefone ou uma
+ * palavra do nome na mesma UF) — não todas contra todas.
+ */
+export function encontrarPares(fichas: FichaConciliacao[], recusados: ReadonlySet<string>): ParConciliacao[] {
+  const baldes = new Map<string, FichaConciliacao[]>();
+  const porNoBalde = (k: string, f: FichaConciliacao) => {
+    const g = baldes.get(k);
+    if (g) g.push(f);
+    else baldes.set(k, [f]);
+  };
+  for (const f of fichas) {
+    porNoBalde(`p:${f.contatoId}`, f);
+    const cpf = digitos(f.cpf);
+    if (cpf.length === 11) porNoBalde(`c:${cpf}`, f);
+    for (const t of telefonesDe(f)) porNoBalde(`t:${t}`, f);
+    const uf = normalizar(f.uf);
+    const ps = new Set<string>();
+    for (const n of f.nomes) for (const p of palavras(n)) ps.add(p);
+    for (const p of ps) porNoBalde(`n:${p}|${uf}`, f);
+  }
+
+  const vistos = new Set<string>();
+  const pares: ParConciliacao[] = [];
+  for (const [k, grupo] of baldes) {
+    if (grupo.length < 2) continue;
+    if (k.startsWith('n:') && grupo.length > BALDE_NOME_MAX) continue;
+    for (let i = 0; i < grupo.length; i++) {
+      for (let j = i + 1; j < grupo.length; j++) {
+        const a = grupo[i]!;
+        const b = grupo[j]!;
+        if (a.id === b.id) continue;
+        const chave = chaveDoPar(a.id, b.id);
+        if (vistos.has(chave)) continue;
+        vistos.add(chave);
+        if (recusados.has(chave)) continue;
+        const p = pontuar(a, b);
+        if (!p.decisivo && p.score < CONCILIACAO_MINIMO) continue;
+        const confianca: Confianca = p.decisivo ? 'CERTEZA' : p.score >= PROVAVEL_MINIMO ? 'PROVAVEL' : 'POSSIVEL';
+        const [x, y] = a.id < b.id ? [a, b] : [b, a];
+        pares.push({ ...p, chave, a: x.id, b: y.id, confianca, principal: escolherPrincipal(x, y) });
+      }
+    }
+  }
+  const peso: Record<Confianca, number> = { CERTEZA: 0, PROVAVEL: 1, POSSIVEL: 2 };
+  return pares.sort((p, q) => peso[p.confianca] - peso[q.confianca] || q.score - p.score || p.chave.localeCompare(q.chave));
+}
+
+/** Campos Starlink que o principal tem vazios (null) e o absorvido tem preenchidos. Não sobrescreve nada. */
+export function camposParaCompletar(principal: CamposStarlink, absorvido: CamposStarlink): Partial<CamposStarlink> {
+  const saida: Record<string, unknown> = {};
+  for (const k of Object.keys(absorvido) as (keyof CamposStarlink)[]) {
+    if (principal[k] == null && absorvido[k] != null) saida[k] = absorvido[k];
+  }
+  return saida as Partial<CamposStarlink>;
+}

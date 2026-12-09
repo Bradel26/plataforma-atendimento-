@@ -3,34 +3,40 @@ import { EmptyState } from '../../components/ui';
 import { CabecalhoPagina } from '../../components/ui/Pagina';
 import { Tabs } from '../../components/ui/Tabs';
 import { useAuth } from '../../features/auth/AuthProvider';
+import { ConciliacaoView } from './ConciliacaoView';
 import { MapaView } from './MapaView';
 
 const ABAS = [
   { chave: 'mapa', rotulo: 'Mapa' },
   { chave: 'prospeccao', rotulo: 'Prospecção' },
+  { chave: 'conciliacao', rotulo: 'Conciliação' },
 ] as const;
 type Aba = (typeof ABAS)[number]['chave'];
 
 /**
- * Campo Starlink: mapa e prospecção da operação, separado da Esteira. Os
- * parceiros são os mesmos da esteira Starlink, na carteira de cada um.
+ * Campo Starlink: mapa, prospecção e conciliação da operação, separado da
+ * Esteira. Os parceiros são os mesmos da esteira Starlink, na carteira de cada
+ * um. Conciliação só para gestão (ADMIN, SUPERVISOR, GESTOR) com edição na Starlink.
  */
 export function CampoPage() {
-  const { operacoes, temModulo } = useAuth();
+  const { operacoes, temModulo, temPerfil } = useAuth();
   const { search } = useLocation();
   const navigate = useNavigate();
+  const podeConciliar = temPerfil('ADMIN', 'SUPERVISOR', 'GESTOR') && operacoes.STARLINK === 'EDICAO';
+  const abas = ABAS.filter((a) => a.chave !== 'conciliacao' || podeConciliar);
   const pedida = new URLSearchParams(search).get('aba');
-  const aba: Aba = ABAS.some((a) => a.chave === pedida) ? (pedida as Aba) : 'mapa';
+  const aba: Aba = abas.some((a) => a.chave === pedida) ? (pedida as Aba) : 'mapa';
 
   return (
     <div className="flex flex-col gap-4">
-      <CabecalhoPagina titulo="Campo Starlink" descricao="Mapa dos parceiros e prospecção de novos parceiros para a operação Starlink." />
+      <CabecalhoPagina titulo="Campo Starlink" descricao="Mapa dos parceiros, prospecção de novos parceiros e conciliação de cadastros duplicados da operação Starlink." />
       {!operacoes.STARLINK ? (
         <EmptyState titulo="Você não tem acesso à operação Starlink" descricao="Peça a um administrador para liberar a Starlink no seu usuário." />
       ) : (
         <>
-          <Tabs itens={[...ABAS]} ativo={aba} aoSelecionar={(a) => navigate({ search: `?aba=${a}` })} />
+          <Tabs itens={abas} ativo={aba} aoSelecionar={(a) => navigate({ search: `?aba=${a}` })} />
           {aba === 'mapa' && <MapaView podeAbrirCartao={temModulo('esteira')} />}
+          {aba === 'conciliacao' && <ConciliacaoView />}
           {aba === 'prospeccao' && (
             <div className="flex flex-col gap-4">
               <EmptyState

@@ -112,6 +112,7 @@ model Organizacao {
   permissoesModulo            ModulePermission[]
   registrosEsteira            RegistroEsteira[]
   resumosConversa             ResumoConversa[]
+  decisoesConciliacao         ConciliacaoDecisao[]
   filiais                     Filial[]
   camposCustomizados          CampoCustomizado[]
   mensagensRapidas            MensagemRapida[]
@@ -3142,4 +3143,26 @@ model PreferenciaUsuario {
 
   @@unique([usuarioId, chave])
   @@map("preferencias_usuario")
+}
+
+/// Conciliação do Campo Starlink: o que a gestão decidiu sobre um par de cartões
+/// parecidos. RECUSADO = não são o mesmo parceiro (o par não volta à lista);
+/// FUNDIDO = o cartão absorvido foi arquivado dentro do principal.
+/// Sem FK para os cartões: a decisão é registro e sobrevive ao cartão.
+model ConciliacaoDecisao {
+  id            String   @id @default(uuid())
+  organizacaoId String   @default("") @map("organizacao_id")
+  /// Ids dos dois cartões, em ordem (o menor em `vinculoA`).
+  vinculoA      String   @map("vinculo_a")
+  vinculoB      String   @map("vinculo_b")
+  decisao       String
+  principalId   String?  @map("principal_id")
+  usuarioId     String?  @map("usuario_id")
+  observacao    String?
+  criadoEm      DateTime @default(now()) @map("criado_em")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, vinculoA, vinculoB])
+  @@map("conciliacao_decisoes")
 }
