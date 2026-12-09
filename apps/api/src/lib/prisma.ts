@@ -79,6 +79,9 @@ const COM_ORGANIZACAO = new Set([
   'ProspeccaoPendente',
   'ProspeccaoVarredura',
   'ProspeccaoEmpresaReceita',
+  // Espelho do site de prospecção: tabelas raiz, com organizacao e CHECK proprio.
+  'EspelhoVinculo',
+  'EspelhoExecucao',
 ]);
 
 /** Operacoes que leem ou alteram por filtro: ganham `where`. */

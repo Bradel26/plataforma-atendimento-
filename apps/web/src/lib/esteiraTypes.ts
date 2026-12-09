@@ -265,8 +265,9 @@ export type ContatoVinculo = {
   tipo: string;
   data: string;
   resumo: string;
-  proximaAcao: string;
-  proximaAcaoEm: string;
+  /** Nulos em contato vindo do site de prospecção sem próxima ação. */
+  proximaAcao: string | null;
+  proximaAcaoEm: string | null;
   autorId: string | null;
   criadoEm: string;
 };

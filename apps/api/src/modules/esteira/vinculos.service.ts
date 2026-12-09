@@ -144,7 +144,7 @@ export type VinculoDetalhe = VinculoResumo & {
   campos: CamposTim | CamposStarlink;
   vendedores?: Array<{ id: string; nome: string; cpf: string | null; telefone: string | null; status: string; criadoEm: Date; atualizadoEm: Date }>;
   notas: Array<{ id: string; texto: string; autorId: string | null; criadoEm: Date }>;
-  contatos: Array<{ id: string; tipo: string; data: string; resumo: string; proximaAcao: string; proximaAcaoEm: string; autorId: string | null; criadoEm: Date }>;
+  contatos: Array<{ id: string; tipo: string; data: string; resumo: string; proximaAcao: string | null; proximaAcaoEm: string | null; autorId: string | null; criadoEm: Date }>;
   historico: Array<{
     id: string;
     tipo: TipoHistoricoEsteira;
@@ -306,7 +306,7 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
       data: diaDaData(c.data)!,
       resumo: c.resumo,
       proximaAcao: c.proximaAcao,
-      proximaAcaoEm: diaDaData(c.proximaAcaoEm)!,
+      proximaAcaoEm: diaDaData(c.proximaAcaoEm),
       autorId: c.autorId,
       criadoEm: c.criadoEm,
     })),

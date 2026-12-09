@@ -268,9 +268,12 @@ export function ContatosVinculo({
                 )}
               </div>
               <div className="whitespace-pre-wrap">{c.resumo}</div>
-              <div className="text-xs text-slate-500">
-                ▸ {c.proximaAcao} · {dataBr(c.proximaAcaoEm)}
-              </div>
+              {c.proximaAcao && (
+                <div className="text-xs text-slate-500">
+                  ▸ {c.proximaAcao}
+                  {c.proximaAcaoEm ? ` · ${dataBr(c.proximaAcaoEm)}` : ''}
+                </div>
+              )}
             </li>
           ))}
         </ul>

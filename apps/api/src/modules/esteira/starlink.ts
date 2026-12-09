@@ -91,7 +91,49 @@ export const CAMPOS_STARLINK_VAZIO: CamposStarlink = {
   situacaoCadastro: null,
   situacaoCadastroObs: null,
   trabalhaTelecom: null,
+  ...camposDoSiteVazios(),
 };
+
+/** Campos que vêm do site de prospecção (espelho): todos vazios num cartão novo. */
+function camposDoSiteVazios() {
+  return {
+    statusComercial: null,
+    statusVsm: null,
+    pendenciaVsm: null,
+    canal: null,
+    idVsm: null,
+    codigoRev: null,
+    prioridade: null,
+    interesseParceiro: null,
+    capacidadeVendasMes: null,
+    jaStarlink: null,
+    expAntenas: null,
+    equipeTecnica: null,
+    lojaFisica: null,
+    qtdFiliais: null,
+    possuiEstoque: null,
+    produtos: null,
+    microrregiao: null,
+    siteInstagram: null,
+    inscricaoEstadual: null,
+    respNome: null,
+    respCargo: null,
+    respTelefone: null,
+    respWhatsapp: null,
+    respEmail: null,
+    responsavelTexto: null,
+    dataLead: null,
+    dataApresentacao: null,
+    dataInteresse: null,
+    dataCadastro: null,
+    dataInicioCred: null,
+    dataCred: null,
+    dataPrimeiraVenda: null,
+    dataUltimaVenda: null,
+    ativacoesMes: null,
+    ativacoesAcum: null,
+  } satisfies Partial<CamposStarlink>;
+}
 
 type CampoTriEstado = 'cnpjApto' | 'mei' | 'altCnae' | 'vsm' | 'treinamento' | 'parceiro' | 'contrato' | 'prontoVenda';
 type CampoTrilho = 'primeiroContatoEm' | 'cnpjApto' | 'treinamento' | 'parceiro' | 'contrato' | 'prontoVenda';

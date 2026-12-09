@@ -117,6 +117,8 @@ model Organizacao {
   pendentesProspeccao         ProspeccaoPendente[]
   varreduraProspeccao         ProspeccaoVarredura?
   empresasReceita             ProspeccaoEmpresaReceita[]
+  espelhoVinculos             EspelhoVinculo[]
+  espelhoExecucoes            EspelhoExecucao[]
   filiais                     Filial[]
   camposCustomizados          CampoCustomizado[]
   mensagensRapidas            MensagemRapida[]
@@ -1940,6 +1942,7 @@ model Credenciamento {
   contatos            CredenciamentoContato[]
   auditoria           CredenciamentoAuditoria[]
   cicloParceiro       CicloParceiro?
+  espelhoVinculos     EspelhoVinculo[]
   contato             Contact                   @relation(fields: [contatoId], references: [id], onDelete: Cascade)
   conta               Account?                  @relation(fields: [contaId], references: [id], onDelete: SetNull)
   funil               Funnel                    @relation(fields: [funilId], references: [id], onDelete: Cascade)
@@ -3068,6 +3071,46 @@ model CredenciamentoStarlink {
   /// Trabalha com internet/telecom/tecnologia (perfil mais aderente). Fora do trilho.
   trabalhaTelecom     Boolean?                  @map("trabalha_telecom")
 
+  // --- Campos do site de prospecção (espelho; spec 2026-12-09). Fora do trilho. ---
+  /// Status comercial dela: Aguardando contato | Em atendimento | Pronto para venda | Não interessado | Sem retorno.
+  statusComercial     String?   @map("status_comercial")
+  /// status_vivensis dela, em texto (Aprovado, Reprovado, Impossibilitado..., Pendente, Não cadastrado ainda).
+  statusVsm           String?   @map("status_vsm")
+  pendenciaVsm        String?   @map("pendencia_vsm")
+  canal               String?
+  idVsm               String?   @map("id_vsm")
+  codigoRev           String?   @map("codigo_rev")
+  prioridade          String?
+  interesseParceiro   String?   @map("interesse_parceiro")
+  capacidadeVendasMes Int?      @map("capacidade_vendas_mes")
+  jaStarlink          Boolean?  @map("ja_starlink")
+  expAntenas          Boolean?  @map("exp_antenas")
+  equipeTecnica       Boolean?  @map("equipe_tecnica")
+  lojaFisica          Boolean?  @map("loja_fisica")
+  qtdFiliais          Int?      @map("qtd_filiais")
+  possuiEstoque       Boolean?  @map("possui_estoque")
+  produtos            String?
+  microrregiao        String?
+  siteInstagram       String?   @map("site_instagram")
+  inscricaoEstadual   String?   @map("inscricao_estadual")
+  respNome            String?   @map("resp_nome")
+  respCargo           String?   @map("resp_cargo")
+  respTelefone        String?   @map("resp_telefone")
+  respWhatsapp        String?   @map("resp_whatsapp")
+  respEmail           String?   @map("resp_email")
+  /// Nome do responsável no site dela (quando não casa com usuário da plataforma).
+  responsavelTexto    String?   @map("responsavel_texto")
+  dataLead            DateTime? @map("data_lead") @db.Date
+  dataApresentacao    DateTime? @map("data_apresentacao") @db.Date
+  dataInteresse       DateTime? @map("data_interesse") @db.Date
+  dataCadastro        DateTime? @map("data_cadastro") @db.Date
+  dataInicioCred      DateTime? @map("data_inicio_cred") @db.Date
+  dataCred            DateTime? @map("data_cred") @db.Date
+  dataPrimeiraVenda   DateTime? @map("data_primeira_venda") @db.Date
+  dataUltimaVenda     DateTime? @map("data_ultima_venda") @db.Date
+  ativacoesMes        Int?      @map("ativacoes_mes")
+  ativacoesAcum       Int?      @map("ativacoes_acum")
+
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
 
   @@map("credenciamentos_starlink")
@@ -3094,13 +3137,17 @@ model CredenciamentoContato {
   tipo             String
   data             DateTime @db.Date
   resumo           String
-  proximaAcao      String   @map("proxima_acao")
-  proximaAcaoEm    DateTime @map("proxima_acao_em") @db.Date
-  autorId          String?  @map("autor_id")
-  criadoEm         DateTime @default(now()) @map("criado_em")
+  /// Nulo só em contato vindo do espelho do site de prospecção (lá a próxima ação é opcional).
+  proximaAcao      String?   @map("proxima_acao")
+  proximaAcaoEm    DateTime? @map("proxima_acao_em") @db.Date
+  autorId          String?   @map("autor_id")
+  criadoEm         DateTime  @default(now()) @map("criado_em")
+  /// Id do contato no site de prospecção (espelho). Nulo nos registrados na plataforma.
+  idSiteAntigo     Int?      @map("id_site_antigo")
 
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
 
+  @@unique([credenciamentoId, idSiteAntigo])
   @@index([credenciamentoId, data])
   @@map("credenciamento_contatos")
 }
@@ -3286,4 +3333,49 @@ model ProspeccaoVarredura {
 
   @@unique([organizacaoId])
   @@map("prospeccao_varreduras")
+}
+
+/// Empresa do site de prospecção <-> cartão da plataforma. Vários ids dela podem
+/// apontar para o mesmo cartão (cartões fundidos na Conciliação).
+model EspelhoVinculo {
+  id               String   @id @default(uuid())
+  organizacaoId    String   @default("") @map("organizacao_id")
+  idSiteAntigo     Int      @map("id_site_antigo")
+  credenciamentoId String   @map("credenciamento_id")
+  /// `atualizado_em` dela na última cópia: igual = nada a regravar.
+  atualizadoEmDela String?  @map("atualizado_em_dela")
+  criadoEm         DateTime @default(now()) @map("criado_em")
+
+  organizacao    Organizacao    @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, idSiteAntigo])
+  @@index([credenciamentoId])
+  @@map("espelho_vinculos")
+}
+
+/// Uma rodada do espelho do site de prospecção (simulada ou gravada).
+model EspelhoExecucao {
+  id                 String    @id @default(uuid())
+  organizacaoId      String    @default("") @map("organizacao_id")
+  iniciadaEm         DateTime  @default(now()) @map("iniciada_em")
+  terminadaEm        DateTime? @map("terminada_em")
+  simulacao          Boolean
+  empresasDela       Int       @default(0) @map("empresas_dela")
+  criados            Int       @default(0)
+  atualizados        Int       @default(0)
+  arquivados         Int       @default(0)
+  contatosNovos      Int       @default(0) @map("contatos_novos")
+  pendentesNovos     Int       @default(0) @map("pendentes_novos")
+  pendentesRemovidos Int       @default(0) @map("pendentes_removidos")
+  /// [{ idDela, nome, candidatos }]
+  ambiguos           Json      @default("[]")
+  /// Nomes de responsável dela sem usuário na plataforma.
+  semResponsavel     Json      @default("[]") @map("sem_responsavel")
+  erro               String?
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@index([organizacaoId, iniciadaEm])
+  @@map("espelho_execucoes")
 }
