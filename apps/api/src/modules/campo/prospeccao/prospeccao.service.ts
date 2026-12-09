@@ -146,11 +146,12 @@ export async function buscar(p: PedidoDeBusca): Promise<ResultadoDaBusca> {
     novos,
     excluidos,
     resultados: resultados as unknown as Prisma.InputJsonValue,
-    usuarioId: usuarioAtual().id,
   };
+  // O autor é quem fez a busca primeiro: repetir a de outra pessoa atualiza os
+  // resultados sem tomar a autoria (que decide quem pode excluir).
   const salva = await prisma.prospeccaoPesquisa.upsert({
     where: { organizacaoId_chave: { organizacaoId: organizacaoAtual(), chave } },
-    create: { chave, ...dados },
+    create: { chave, ...dados, usuarioId: usuarioAtual().id },
     update: dados,
     select: { id: true },
   });

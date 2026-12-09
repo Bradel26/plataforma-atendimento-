@@ -79,6 +79,11 @@ describe('buscar', () => {
     ]);
     expect(r).toMatchObject({ total: 3, novos: 1, pesquisaId: 'pesquisa-1' });
     expect(upsert).toHaveBeenCalledTimes(1);
+    // Repetir a busca de outra pessoa atualiza os resultados, mas não troca o autor
+    // (o autor decide quem pode excluir a pesquisa).
+    const args = (upsert.mock.calls[0] as unknown as [{ create: Record<string, unknown>; update: Record<string, unknown> }])[0];
+    expect(args.create.usuarioId).toBe('u-1');
+    expect(args.update).not.toHaveProperty('usuarioId');
   });
 
   it('a web recusando a chave vira 502 sem vazar a chave', async () => {
