@@ -46,8 +46,11 @@ import {
 import { ETAPAS, MOTIVOS_PERDA, chaveConhecida, etapa, type ChaveEtapa, type ChaveStarlink, type ChaveTim } from './catalogo';
 import type { CriarVinculoInput } from './esteiras.schemas';
 import {
+  MOTIVO_ESPELHO,
   MOTIVO_IMPORTACAO,
+  planejarEspelho,
   planejarImportacao,
+  type EntradaDoEspelho,
   type EntradaDeImportacao,
   type PlanoDeImportacao,
   type PontoDePartida,
@@ -1314,4 +1317,87 @@ export async function importarVinculo(ctx: ContextoDeImportacao, entrada: Entrad
   });
   if (planoInicial.movimento && estagioIniciaCiclo(planoInicial.movimento.para)) await iniciarCicloSemFalhar(id);
   return 'CRIADO';
+}
+
+// ---------------------------------------------------------------------------
+// Espelho do site de prospecção (spec 2026-12-09)
+// ---------------------------------------------------------------------------
+
+export type CartaoDoEspelho = EntradaDoEspelho & {
+  parceiro: { nome: string; empresa: string | null; cnpj?: string; telefone?: string; email?: string; cidade?: string; uf?: string };
+};
+export type ResultadoDoEspelho = { id: string; resultado: 'CRIADO' | 'ATUALIZADO' | 'SEM_MUDANCA' };
+
+/**
+ * Grava um cartão Starlink como cópia fiel da ficha do site de prospecção
+ * (`planejarEspelho`). Com `alvo`, atualiza aquele cartão (e o reativa se
+ * estava arquivado); sem, cria conta/contato/cartão como a importação. Nada a
+ * mudar → `SEM_MUDANCA`, sem gravar. Roda no contexto do usuário técnico do
+ * espelho (ver `modules/campo/espelho`).
+ */
+export async function espelharVinculo(alvo: { credenciamentoId: string } | null, cartao: CartaoDoEspelho, responsavelId: string | null): Promise<ResultadoDoEspelho> {
+  const agora = new Date();
+  const usuarioId = usuarioAtualOuNulo()?.id ?? null;
+  const gravacaoDe = (v: VinculoDb): Gravacao => {
+    const plano = planejarEspelho(pontoDoVinculo(v), cartao, responsavelId);
+    return {
+      usuarioId,
+      movimento: plano.movimento
+        ? {
+            para: plano.movimento.para,
+            tipo: 'IMPORTACAO',
+            motivo: MOTIVO_ESPELHO,
+            observacao: plano.movimento.motivoSituacao,
+            motivoSituacao: plano.movimento.motivoSituacao,
+            classeMotivo: plano.movimento.classeMotivo,
+          }
+        : null,
+      starlink: plano.starlink,
+      vinculo: plano.vinculo,
+    };
+  };
+
+  if (alvo) {
+    const v = await prisma.credenciamento.findFirst({ where: { id: alvo.credenciamentoId, operacao: 'STARLINK' }, include: inclusao });
+    if (!v) throw notFound('Cartão do espelho não encontrado');
+    const g = gravacaoDe(v);
+    const reativar = v.arquivadoEm != null;
+    if (!g.movimento && auditoriaDaGravacao(v, g).length === 0 && !reativar) return { id: v.id, resultado: 'SEM_MUDANCA' };
+    await prisma.$transaction(async (tx) => {
+      await gravar(tx, v, g, agora);
+      if (reativar) await tx.credenciamento.update({ where: { id: v.id }, data: { arquivadoEm: null } });
+    });
+    if (g.movimento && estagioIniciaCiclo(g.movimento.para)) await iniciarCicloSemFalhar(v.id);
+    return { id: v.id, resultado: 'ATUALIZADO' };
+  }
+
+  const funil = await funilDaOperacao('STARLINK');
+  const primeira = etapaInicial('STARLINK', funil);
+  const p = cartao.parceiro;
+  const input: CriarVinculoInput = {
+    nome: p.nome,
+    empresa: p.cnpj ? (p.empresa ?? p.nome) : undefined,
+    cnpj: p.cnpj,
+    telefone: p.telefone,
+    email: p.email,
+    cidade: p.cidade,
+    uf: p.uf,
+    ...(responsavelId ? { responsavelId } : {}),
+  };
+  const plano = await planejarParceiro(input);
+  await conferirSemVinculo('STARLINK', plano);
+  let destino: EstagioDb | null = null;
+  const id = await criarComPlano('STARLINK', funil.id, primeira.id, plano, input, {
+    tipoHistorico: 'IMPORTACAO',
+    origemTim: 'PLANILHA',
+    depoisDeCriar: async (tx, novoId) => {
+      // findFirst, não findUnique: a extensão de isolamento desvia o findUnique para fora da transação.
+      const criado = await tx.credenciamento.findFirstOrThrow({ where: { id: novoId }, include: inclusao });
+      const g = gravacaoDe(criado);
+      destino = g.movimento?.para ?? null;
+      await gravar(tx, criado, g, agora);
+    },
+  });
+  if (destino && estagioIniciaCiclo(destino)) await iniciarCicloSemFalhar(id);
+  return { id, resultado: 'CRIADO' };
 }

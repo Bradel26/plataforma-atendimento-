@@ -105,3 +105,57 @@ export function planejarImportacao<E extends EstagioDoPlano>(
     vinculo: trocouMotivo ? { ...vinculo, motivoSituacao, classeMotivo } : vinculo,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Espelho do site de prospecção (spec 2026-12-09)
+// ---------------------------------------------------------------------------
+
+export const MOTIVO_ESPELHO = 'Espelho do site de prospecção';
+
+/** O que o espelho entrega de um cartão (ver `modules/campo/espelho/mapear.ts`). */
+export type EntradaDoEspelho = {
+  campos: Partial<CamposStarlink>;
+  vinculo: { observacoes: string | null; proximaAcao: string | null; proximaAcaoEm: Date | null; ultimoContatoEm: Date | null };
+  responsavelNome: string | null;
+};
+
+export type PlanoDeEspelho<E extends EstagioDoPlano> = {
+  movimento: { para: E; motivoSituacao: string | null; classeMotivo: ClasseMotivo | null } | null;
+  starlink: CamposStarlink;
+  vinculo: {
+    responsavelId?: string;
+    observacoes: string | null;
+    proximaAcao: string | null;
+    proximaAcaoEm: Date | null;
+    ultimoContatoEm: Date | null;
+    motivoSituacao?: string | null;
+    classeMotivo?: ClasseMotivo | null;
+  };
+};
+
+/**
+ * Cópia fiel: os campos do site substituem os da plataforma SEM `aplicarTravas`
+ * (lá o parceiro pode voltar atrás — perdido que volta a negociar, contrato que
+ * deixa de estar assinado). A etapa é a derivada dos campos; o responsável só
+ * muda quando o nome dela casou com um usuário (`responsavelId`).
+ */
+export function planejarEspelho<E extends EstagioDoPlano>(p: PontoDePartida<E>, entrada: EntradaDoEspelho, responsavelId: string | null): PlanoDeEspelho<E> {
+  const depois: CamposStarlink = { ...p.starlink, ...semIndefinidos(entrada.campos), responsavelTexto: entrada.responsavelNome };
+  const destino = derivarEtapaStarlink(depois);
+  const para = p.estagios.find((e) => e.chave === destino);
+  if (!para) throw proibido(`A etapa ${etapa(destino).nome} não está configurada nesta esteira`);
+  const perdido = depois.perdido === true && depois.motivoPerda != null;
+  const motivoSituacao = perdido ? MOTIVOS_PERDA[depois.motivoPerda!].rotulo : null;
+  const classeMotivo = perdido ? MOTIVOS_PERDA[depois.motivoPerda!].classe : null;
+  const muda = para.id !== p.estagioId;
+  const trocouMotivo = !muda && motivoSituacao != null && depois.motivoPerda !== p.starlink.motivoPerda;
+  return {
+    movimento: muda ? { para, motivoSituacao, classeMotivo } : null,
+    starlink: depois,
+    vinculo: {
+      ...entrada.vinculo,
+      ...(responsavelId ? { responsavelId } : {}),
+      ...(trocouMotivo ? { motivoSituacao, classeMotivo } : {}),
+    },
+  };
+}
