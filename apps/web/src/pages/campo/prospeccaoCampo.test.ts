@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { descricaoDaPesquisa, linkSeguro, marcarCadastrado, type Candidato } from './prospeccaoCampo';
+import { descricaoDaPesquisa, formatarCnpj, linkSeguro, marcarCadastrado, type Candidato } from './prospeccaoCampo';
 
 const c = (n: Partial<Candidato>): Candidato => ({
   nome: 'X', tipo: '', endereco: '', cidade: '', uf: '', telefone: '', whatsapp: false, site: '', fonte: '',
@@ -30,5 +30,13 @@ describe('linkSeguro', () => {
     expect(linkSeguro(' JavaScript:alert(1)')).toBeNull();
     expect(linkSeguro('data:text/html,x')).toBeNull();
     expect(linkSeguro('')).toBeNull();
+  });
+});
+
+describe('formatarCnpj', () => {
+  it('formata 14 dígitos; o resto vira vazio', () => {
+    expect(formatarCnpj('12345678000195')).toBe('12.345.678/0001-95');
+    expect(formatarCnpj('123')).toBe('');
+    expect(formatarCnpj(null)).toBe('');
   });
 });

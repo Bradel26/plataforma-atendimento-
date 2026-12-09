@@ -9,6 +9,7 @@ import {
   SUGESTOES,
   UFS_DA_PROSPECCAO,
   descricaoDaPesquisa,
+  formatarCnpj,
   linkSeguro,
   marcarCadastrado,
   type Candidato,
@@ -27,7 +28,7 @@ import { PendentesView } from './PendentesView';
 export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: boolean; podeGerir: boolean }) {
   const mostrar = useToast();
   const confirmar = useConfirm();
-  const [fontes, setFontes] = useState<{ configurada: boolean; maps: boolean; redes: boolean } | null>(null);
+  const [fontes, setFontes] = useState<{ configurada: boolean; maps: boolean; redes: boolean; receita: number } | null>(null);
   const configurada = fontes?.configurada ?? null;
   const [termo, setTermo] = useState('');
   const [uf, setUf] = useState('PA');
@@ -48,12 +49,13 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
 
   useEffect(() => {
     api
-      .get<{ configurada: boolean; maps: boolean; redes: boolean }>('/campo/prospeccao/status')
+      .get<{ configurada: boolean; maps: boolean; redes: boolean; receita: number }>('/campo/prospeccao/status')
       .then((r) => {
         setFontes(r);
-        if (!r.redes) setEscopo('MAPS');
+        if (!r.maps && r.receita > 0) setEscopo('RECEITA');
+        else if (!r.redes) setEscopo('MAPS');
       })
-      .catch(() => setFontes({ configurada: false, maps: false, redes: false }));
+      .catch(() => setFontes({ configurada: false, maps: false, redes: false, receita: 0 }));
     carregarHistorico();
   }, [carregarHistorico]);
 
@@ -75,9 +77,12 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
     void executar({ termo, uf, cidade, escopo });
   };
 
+  const escopoDisponivel = (k: Escopo) =>
+    !fontes ? true : k === 'RECEITA' ? fontes.receita > 0 : k === 'MAPS' ? fontes.maps : k === 'SOCIAL' ? fontes.redes : fontes.maps && fontes.redes;
+
   const usarSugestao = (s: { termo: string; escopo?: Escopo }) => {
     setTermo(s.termo);
-    if (s.escopo && (fontes?.redes || s.escopo === 'MAPS')) setEscopo(s.escopo);
+    if (s.escopo && escopoDisponivel(s.escopo)) setEscopo(s.escopo);
   };
 
   const consultar = async (id: string) => {
@@ -112,7 +117,7 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
     });
 
   const cadastrar = async (c: Candidato) => {
-    const chave = `${c.nome}|${c.fonte}`;
+    const chave = `${c.nome}|${c.fonte}|${c.cnpj ?? ''}`;
     setCadastrando(chave);
     try {
       await api.post('/campo/prospeccao/cadastrar', {
@@ -124,6 +129,9 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
         site: c.site || undefined,
         tipo: c.tipo || undefined,
         perfil: c.perfil || undefined,
+        cnpj: c.cnpj || undefined,
+        razaoSocial: c.razaoSocial || undefined,
+        email: c.email || undefined,
       });
       setResultado((r) => (r ? { ...r, resultados: marcarCadastrado(r.resultados, c), novos: Math.max(0, r.novos - 1) } : r));
       mostrar('sucesso', `"${c.nome}" entrou na esteira Starlink, na sua carteira`);
@@ -138,8 +146,8 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
     <div className="flex flex-col gap-4">
       {configurada === false && (
         <Alerta tipo="aviso">
-          <strong>Busca aguardando a chave do Google Maps.</strong> O formulário, o histórico e a fila de pendentes já funcionam; a
-          busca e a varredura diária passam a responder assim que a chave for configurada no servidor. Enquanto isso, dá para{' '}
+          <strong>Busca aguardando a base da Receita Federal.</strong> O formulário, o histórico e a fila de pendentes já funcionam; a
+          busca e a varredura diária passam a responder assim que a base de CNPJs for importada. Enquanto isso, dá para{' '}
           <Link className="font-medium underline" to="/esteira/starlink?acao=novo">
             cadastrar um parceiro manualmente
           </Link>
@@ -178,9 +186,9 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
             Onde buscar
             <Select value={escopo} onChange={(e) => setEscopo(e.target.value as Escopo)}>
               {(Object.keys(ROTULO_DO_ESCOPO) as Escopo[]).map((k) => (
-                <option key={k} value={k} disabled={!!fontes && !fontes.redes && k !== 'MAPS'}>
+                <option key={k} value={k} disabled={!!fontes && !escopoDisponivel(k)}>
                   {ROTULO_DO_ESCOPO[k]}
-                  {!!fontes && !fontes.redes && k !== 'MAPS' ? ' (indisponível)' : ''}
+                  {!!fontes && !escopoDisponivel(k) ? ' (indisponível)' : ''}
                 </option>
               ))}
             </Select>
@@ -230,7 +238,7 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
         ) : (
           <ul className="grid gap-3 md:grid-cols-2">
             {resultado.resultados.map((c) => {
-              const chave = `${c.nome}|${c.fonte}`;
+              const chave = `${c.nome}|${c.fonte}|${c.cnpj ?? ''}`;
               const fonte = linkSeguro(c.fonte);
               const site = linkSeguro(c.site);
               return (
@@ -241,6 +249,13 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
                     {c.rede && <Badge>{c.rede}</Badge>}
                   </div>
                   {c.tipo && !c.rede && <span className="text-slate-500">{c.tipo}</span>}
+                  {c.cnpj && (
+                    <span className="text-xs text-slate-500">
+                      CNPJ {formatarCnpj(c.cnpj)}
+                      {c.razaoSocial ? ` · ${c.razaoSocial}` : ''}
+                      {c.email ? ` · ${c.email}` : ''}
+                    </span>
+                  )}
                   {c.perfil && <span className="text-xs text-amber-700">Perfil provável (a confirmar): {c.perfil}</span>}
                   <span className="text-slate-600">
                     {[c.endereco || [c.cidade, c.uf].filter(Boolean).join('/'), c.telefone && `${c.telefone}${c.whatsapp ? ' (WhatsApp)' : ''}`, c.handle]

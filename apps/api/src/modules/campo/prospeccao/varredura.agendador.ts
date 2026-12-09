@@ -2,9 +2,8 @@ import { prismaSemIsolamento } from '../../../lib/prisma';
 import { redis } from '../../../lib/redis';
 import { comOrganizacao, semOrganizacao } from '../../../lib/tenant';
 import { registrarErro } from '../../../lib/redacao';
-import { fontesDaProspeccao } from './prospeccao.service';
 import { horaDaVarredura } from './varredura';
-import { rodarVarredura, travaDaVarredura } from './varredura.service';
+import { fontesDaVarredura, rodarVarredura, travaDaVarredura } from './varredura.service';
 
 const MEIA_HORA = 30 * 60 * 1000;
 
@@ -15,11 +14,10 @@ const MEIA_HORA = 30 * 60 * 1000;
  * tem gente na esteira Starlink. Um reinício da API não repete a rodada (a data
  * da última fica no banco, também quando falha) e a trava no Redis, a mesma do
  * "Rodar agora", impede duas rodadas juntas.
- * Sem a chave do Google Maps não faz nada.
+ * Sem fonte (nem a base da Receita importada, nem a chave do Google Maps) não faz nada.
  */
 export function agendarVarreduraProspeccao() {
   const rodar = async () => {
-    if (!fontesDaProspeccao().maps) return;
     try {
       const organizacoes = await semOrganizacao('varredura da prospecção: organizações com a esteira Starlink', () =>
         prismaSemIsolamento.organizacao.findMany({
@@ -33,6 +31,8 @@ export function agendarVarreduraProspeccao() {
             (await prismaSemIsolamento.prospeccaoVarredura.findUnique({ where: { organizacaoId: org.id }, select: { ultimaEm: true } }))
               ?.ultimaEm ?? null;
           if (!horaDaVarredura(new Date(), await ultimaEm())) return;
+          const fontes = await fontesDaVarredura();
+          if (!fontes.maps && !fontes.receita) return;
           // Mesma trava do "Rodar agora". Sem Redis não roda: duas instâncias gastariam a cota em dobro.
           const trava = travaDaVarredura(org.id);
           const dono = await redis.set(trava, String(process.pid), 'EX', 600, 'NX').catch(() => null);

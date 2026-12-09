@@ -4,7 +4,7 @@ import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
 import { filtrarPendentes, linhaDaVarredura, type EstadoDaVarredura, type Pendente, type ResumoDaVarredura } from './pendentesCampo';
-import { linkSeguro } from './prospeccaoCampo';
+import { formatarCnpj, linkSeguro } from './prospeccaoCampo';
 
 const UFS = ['PA', 'TO', 'MA', 'GO'];
 
@@ -151,7 +151,7 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
         <p className="text-sm text-slate-500">Carregando…</p>
       ) : visiveis.length === 0 ? (
         <p className="text-sm text-slate-500">
-          {pendentes.length === 0 ? 'Nenhum achado esperando revisão. A varredura de amanhã traz mais.' : 'Nenhum achado com esses filtros.'}
+          {pendentes.length === 0 ? 'Nenhum achado esperando revisão. A próxima varredura traz mais.' : 'Nenhum achado com esses filtros.'}
         </p>
       ) : (
         <ul className="divide-y divide-slate-100">
@@ -175,6 +175,7 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
                     {p.jaNaBase && <Badge tom="sucesso">Já na base</Badge>}
                     {p.rede && <Badge>{p.rede}</Badge>}
                     {p.origem === 'SITE_ANTIGO' && <Badge>Site de prospecção</Badge>}
+                    {p.origem === 'RECEITA' && <Badge>Receita Federal</Badge>}
                   </div>
                   <span className="text-slate-600">
                     {[
@@ -185,7 +186,18 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
-                  {p.perfil && <span className="text-xs text-amber-700">Perfil provável (a confirmar): {p.perfil}</span>}
+                  {p.cnpj && (
+                    <span className="text-xs text-slate-500">
+                      CNPJ {formatarCnpj(p.cnpj)}
+                      {p.razaoSocial ? ` · ${p.razaoSocial}` : ''}
+                      {p.email ? ` · ${p.email}` : ''}
+                    </span>
+                  )}
+                  {p.perfil && (
+                    <span className="text-xs text-amber-700">
+                      {p.origem === 'RECEITA' ? `Ramo (CNAE): ${p.perfil}` : `Perfil provável (a confirmar): ${p.perfil}`}
+                    </span>
+                  )}
                   <span className="text-xs text-slate-400">
                     Achado em {new Date(p.encontradoEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
                     {p.termo ? ` · busca “${p.termo}”` : ''}

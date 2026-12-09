@@ -1,4 +1,5 @@
--- Varredura automática da Prospecção: fila de pendentes e onde a varredura parou.
+-- Varredura automática da Prospecção: fila de pendentes, onde a varredura parou
+-- e as empresas da base pública de CNPJs da Receita Federal.
 CREATE TABLE "prospeccao_pendentes" (
     "id" TEXT NOT NULL,
     "organizacao_id" TEXT NOT NULL DEFAULT '',
@@ -16,6 +17,9 @@ CREATE TABLE "prospeccao_pendentes" (
     "lat" DOUBLE PRECISION,
     "lng" DOUBLE PRECISION,
     "perfil" TEXT NOT NULL DEFAULT '',
+    "cnpj" TEXT,
+    "razao_social" TEXT,
+    "email" TEXT,
     "origem" TEXT NOT NULL DEFAULT 'VARREDURA',
     "termo" TEXT NOT NULL DEFAULT '',
     "encontrado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -35,7 +39,7 @@ FOREIGN KEY ("organizacao_id") REFERENCES "organizacoes"("id") ON DELETE CASCADE
 
 ALTER TABLE "prospeccao_pendentes"
   ADD CONSTRAINT "prospeccao_pendentes_organizacao_id_nao_vazio" CHECK ("organizacao_id" <> ''),
-  ADD CONSTRAINT "prospeccao_pendentes_origem_valida" CHECK ("origem" IN ('VARREDURA', 'SITE_ANTIGO'));
+  ADD CONSTRAINT "prospeccao_pendentes_origem_valida" CHECK ("origem" IN ('VARREDURA', 'RECEITA', 'SITE_ANTIGO'));
 
 CREATE TABLE "prospeccao_varreduras" (
     "id" TEXT NOT NULL,
@@ -55,3 +59,35 @@ FOREIGN KEY ("organizacao_id") REFERENCES "organizacoes"("id") ON DELETE CASCADE
 
 ALTER TABLE "prospeccao_varreduras"
   ADD CONSTRAINT "prospeccao_varreduras_organizacao_id_nao_vazio" CHECK ("organizacao_id" <> '');
+
+CREATE TABLE "prospeccao_empresas_receita" (
+    "id" TEXT NOT NULL,
+    "organizacao_id" TEXT NOT NULL DEFAULT '',
+    "cnpj" TEXT NOT NULL,
+    "razao_social" TEXT NOT NULL,
+    "nome_fantasia" TEXT NOT NULL,
+    "cnae_principal" TEXT NOT NULL,
+    "grupo" TEXT NOT NULL,
+    "prioridade" INTEGER NOT NULL,
+    "uf" TEXT NOT NULL,
+    "municipio" TEXT NOT NULL,
+    "cidade_chave" TEXT NOT NULL,
+    "endereco" TEXT NOT NULL,
+    "cep" TEXT NOT NULL,
+    "telefone" TEXT NOT NULL,
+    "telefone2" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "inicio_atividade" TEXT NOT NULL,
+    "atualizado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "prospeccao_empresas_receita_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "prospeccao_empresas_receita_organizacao_id_cnpj_key" ON "prospeccao_empresas_receita"("organizacao_id", "cnpj");
+CREATE INDEX "prospeccao_empresas_receita_organizacao_id_cidade_chave_idx" ON "prospeccao_empresas_receita"("organizacao_id", "cidade_chave");
+
+ALTER TABLE "prospeccao_empresas_receita" ADD CONSTRAINT "prospeccao_empresas_receita_organizacao_id_fkey"
+FOREIGN KEY ("organizacao_id") REFERENCES "organizacoes"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE "prospeccao_empresas_receita"
+  ADD CONSTRAINT "prospeccao_empresas_receita_organizacao_id_nao_vazio" CHECK ("organizacao_id" <> '');

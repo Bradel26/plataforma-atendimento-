@@ -8,7 +8,8 @@ import { aprovarPendente, descartarPendentes, importarPendentes, rodarVarredura 
  * avanço do cursor e a aprovação/descarte com trava contra clique duplo.
  */
 
-const { ambiente, estado, pendente, criarVinculo } = vi.hoisted(() => ({
+const { ambiente, estado, pendente, criarVinculo, receita } = vi.hoisted(() => ({
+  receita: { total: 0, porCidade: {} as Record<string, unknown[]> },
   ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string },
   estado: {
     upsert: vi.fn(async () => ({ cursor: 0, termoIdx: 0 })),
@@ -16,6 +17,7 @@ const { ambiente, estado, pendente, criarVinculo } = vi.hoisted(() => ({
   },
   pendente: {
     createMany: vi.fn(async (_a: { data: unknown[] }) => ({ count: 1 })),
+    findMany: vi.fn(async () => [] as Array<{ chave: string }>),
     updateMany: vi.fn(async (_a: unknown) => ({ count: 1 })),
     update: vi.fn(async () => ({})),
     findFirst: vi.fn(async () => ({
@@ -28,6 +30,11 @@ const { ambiente, estado, pendente, criarVinculo } = vi.hoisted(() => ({
 
 vi.mock('../../../env', () => ({ env: ambiente }));
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => ({ id: 'u-1', perfil: 'COMERCIAL' }) }));
+vi.mock('./receita.service', () => ({
+  totalDaReceita: vi.fn(async () => receita.total),
+  empresasDaCidade: vi.fn(async (uf: string, municipio: string) => receita.porCidade[`${uf}|${municipio}`] ?? []),
+  buscarNaReceita: vi.fn(async () => []),
+}));
 vi.mock('../../esteira/vinculos.service', () => ({ criarVinculo, editarCampos: vi.fn(async () => ({})) }));
 vi.mock('../../../lib/prisma', () => ({
   prisma: {
@@ -46,12 +53,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   delete ambiente.SERPER_API_KEY;
   delete ambiente.PLACES_API_KEY;
+  receita.total = 0;
+  receita.porCidade = {};
 });
 
 const lugar = (nome: string, endereco: string, tel = '') => ({ displayName: { text: nome }, formattedAddress: endereco, nationalPhoneNumber: tel });
 
 describe('rodarVarredura', () => {
-  it('sem chave: 503 e não chama a web', async () => {
+  it('sem chave do Google e sem a base da Receita: 503 e não chama a web', async () => {
     const chamada = vi.fn();
     globalThis.fetch = chamada as never;
     await expect(rodarVarredura()).rejects.toMatchObject({ status: 503, code: 'PROSPECCAO_SEM_CHAVE' });
@@ -101,6 +110,38 @@ describe('rodarVarredura', () => {
     }) as never;
     const r = await rodarVarredura();
     expect(r).toMatchObject({ buscas: 10, erros: 1 });
+    expect(estado.update).toHaveBeenCalled();
+  });
+});
+
+describe('rodarVarredura com a base da Receita', () => {
+  const empresa = (cnpj: string, n: Record<string, unknown> = {}) => ({
+    cnpj, razaoSocial: `EMPRESA ${cnpj} LTDA`, nomeFantasia: '', cnaePrincipal: '6190699', grupo: 'TELECOM', prioridade: 1,
+    uf: 'PA', municipio: 'ABAETETUBA', endereco: '', cep: '', telefone: `(91) 9${cnpj.slice(-4)}-0000`, telefone2: '', email: '',
+    inicioAtividade: '2020-01-01', ...n,
+  });
+
+  it('sem chave do Google: pega as 3 melhores de cada cidade, sem quem já está na base ou na fila, e não chama a web', async () => {
+    receita.total = 50;
+    receita.porCidade['PA|Abaetetuba'] = [
+      empresa('11111111000111'),
+      empresa('22222222000122', { telefone: '(94) 99123-4567' }), // já na base (telefone do Fulano)
+      empresa('33333333000133'),
+      empresa('44444444000144'),
+      empresa('55555555000155'),
+      empresa('66666666000166', { grupo: 'COMERCIO', prioridade: 4 }),
+    ];
+    pendente.findMany.mockResolvedValueOnce([{ chave: 'tel:9101330000' }]); // 33333333000133 já está na fila
+    const chamada = vi.fn();
+    globalThis.fetch = chamada as never;
+
+    const r = await rodarVarredura();
+
+    expect(chamada).not.toHaveBeenCalled();
+    const dados = pendente.createMany.mock.calls[0]![0] as { data: Array<Record<string, unknown>> };
+    expect(dados.data.map((d) => d.cnpj)).toEqual(['11111111000111', '44444444000144', '55555555000155']);
+    expect(dados.data[0]).toMatchObject({ origem: 'RECEITA', cidade: 'Abaetetuba', uf: 'PA', razaoSocial: 'EMPRESA 11111111000111 LTDA' });
+    expect(r).toMatchObject({ buscas: 0, erros: 0 });
     expect(estado.update).toHaveBeenCalled();
   });
 });

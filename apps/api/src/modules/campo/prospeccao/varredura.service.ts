@@ -12,7 +12,17 @@ import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import geo from '../mapa/geo-indice.json';
 import { linkSeguro, marcarJaNaBase, montarConsulta, nomeBloqueado, perfilProvavel, type Candidato } from './prospeccao';
 import { buscarNoMaps, cadastrarAchado, fontesDaProspeccao, indiceDaBase } from './prospeccao.service';
+import { candidatoDaReceita, escolherDaCidade, type EmpresaReceita } from './receita';
+import { empresasDaCidade, totalDaReceita } from './receita.service';
 import { alvosDaVarredura, CIDADES_POR_DIA, chaveDoPendente, loteDaVarredura } from './varredura';
+
+/** Da base da Receita, quantas empresas de cada cidade entram na fila por dia. */
+export const DA_RECEITA_POR_CIDADE = 3;
+
+/** Google Maps (se houver chave) e a base da Receita (se tiver sido importada). */
+export async function fontesDaVarredura(): Promise<{ maps: boolean; receita: boolean }> {
+  return { maps: !!fontesDaProspeccao().maps, receita: (await totalDaReceita()) > 0 };
+}
 
 /** Uma trava por organização para a rodada automática e o "Rodar agora". */
 export function travaDaVarredura(organizacaoId: string): string {
@@ -35,8 +45,9 @@ export type ResumoDaVarredura = {
 
 /** Roda um lote agora (o agendador chama uma vez por dia; a gestão pode adiantar). */
 export async function rodarVarredura(): Promise<ResumoDaVarredura> {
-  if (!fontesDaProspeccao().maps) {
-    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A varredura ainda não está configurada: falta a chave do Google Maps no servidor.');
+  const fontes = await fontesDaVarredura();
+  if (!fontes.maps && !fontes.receita) {
+    throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A varredura ainda não tem fonte: importe a base da Receita Federal ou configure o Google Maps.');
   }
   const organizacaoId = organizacaoAtual();
   const estado = await prisma.prospeccaoVarredura.upsert({
@@ -52,7 +63,20 @@ export async function rodarVarredura(): Promise<ResumoDaVarredura> {
   let jaNaBase = 0;
   let excluidos = 0;
   let erros = 0;
+  let buscas = 0;
+  const daReceita: Array<{ municipio: string; empresas: Array<{ e: EmpresaReceita; c: Candidato }> }> = [];
   for (const alvo of lote) {
+    if (fontes.receita) {
+      const empresas: Array<{ e: EmpresaReceita; c: Candidato }> = [];
+      for (const e of await empresasDaCidade(alvo.uf, alvo.municipio)) {
+        const c = candidatoDaReceita(e, alvo.municipio);
+        if (marcarJaNaBase([c], indice)[0]!.jaNaBase) jaNaBase += 1;
+        else empresas.push({ e, c });
+      }
+      daReceita.push({ municipio: alvo.municipio, empresas });
+    }
+    if (!fontes.maps) continue;
+    buscas += 1;
     let candidatos: Candidato[];
     try {
       candidatos = await buscarNoMaps(montarConsulta({ termo, cidade: alvo.municipio, uf: alvo.uf }));
@@ -77,6 +101,25 @@ export async function rodarVarredura(): Promise<ResumoDaVarredura> {
     }
   }
 
+  // Da Receita: as melhores de cada cidade que ainda não passaram pela fila (nem descartadas, nem aprovadas).
+  const chavesDaReceita = daReceita.flatMap((d) => d.empresas.map(({ c }) => chaveDoPendente(c.nome, c.cidade, c.telefone)));
+  const jaVistas = new Set(
+    chavesDaReceita.length
+      ? (await prisma.prospeccaoPendente.findMany({ where: { chave: { in: chavesDaReceita } }, select: { chave: true } })).map((p) => p.chave)
+      : [],
+  );
+  for (const d of daReceita) {
+    const novas = d.empresas.filter(({ c }) => {
+      const chave = chaveDoPendente(c.nome, c.cidade, c.telefone);
+      return !jaVistas.has(chave) && !achados.has(chave);
+    });
+    const porCnpj = new Map(novas.map((x) => [x.e.cnpj, x.c]));
+    for (const e of escolherDaCidade(novas.map((x) => x.e), DA_RECEITA_POR_CIDADE)) {
+      const c = porCnpj.get(e.cnpj)!;
+      achados.set(chaveDoPendente(c.nome, c.cidade, c.telefone), c);
+    }
+  }
+
   const linhas: Prisma.ProspeccaoPendenteCreateManyInput[] = [...achados].map(([chave, c]) => ({
     chave,
     nome: c.nome,
@@ -92,8 +135,11 @@ export async function rodarVarredura(): Promise<ResumoDaVarredura> {
     lat: c.lat,
     lng: c.lng,
     perfil: c.perfil,
-    origem: 'VARREDURA',
-    termo,
+    cnpj: c.cnpj ?? null,
+    razaoSocial: c.razaoSocial ?? null,
+    email: c.email || null,
+    origem: c.origem === 'RECEITA' ? 'RECEITA' : 'VARREDURA',
+    termo: c.origem === 'RECEITA' ? '' : termo,
   }));
   // Já na fila (ou descartado antes): o índice único por chave ignora.
   const { count: novos } = linhas.length ? await prisma.prospeccaoPendente.createMany({ data: linhas, skipDuplicates: true }) : { count: 0 };
@@ -102,7 +148,7 @@ export async function rodarVarredura(): Promise<ResumoDaVarredura> {
     data: new Date().toISOString(),
     termo,
     cidades: lote.map((a) => `${a.municipio}/${a.uf}`),
-    buscas: lote.length,
+    buscas,
     novos,
     jaNaBase,
     jaNaFila: linhas.length - novos,
@@ -113,12 +159,13 @@ export async function rodarVarredura(): Promise<ResumoDaVarredura> {
     where: { organizacaoId },
     data: { cursor: novoCursor, termoIdx: novoTermoIdx, ultimaEm: new Date(), ultimoResumo: resumo as unknown as Prisma.InputJsonValue },
   });
-  if (erros) log.warn('prospeccao', 'varredura com cidades sem resposta', { erros, buscas: lote.length });
+  if (erros) log.warn('prospeccao', 'varredura com cidades sem resposta', { erros, buscas });
   return resumo;
 }
 
 export type EstadoDaVarredura = {
   configurada: boolean;
+  fontes: { maps: boolean; receita: boolean };
   cidadesPorDia: number;
   totalCidades: number;
   /** Cidades já pesquisadas na volta atual (o cursor). */
@@ -129,12 +176,14 @@ export type EstadoDaVarredura = {
 };
 
 export async function estadoDaVarredura(): Promise<EstadoDaVarredura> {
-  const [estado, pendentes] = await Promise.all([
+  const [estado, pendentes, fontes] = await Promise.all([
     prisma.prospeccaoVarredura.findFirst({ select: { cursor: true, ultimaEm: true, ultimoResumo: true } }),
     prisma.prospeccaoPendente.count({ where: { aprovadoEm: null, descartadoEm: null } }),
+    fontesDaVarredura(),
   ]);
   return {
-    configurada: !!fontesDaProspeccao().maps,
+    configurada: fontes.maps || fontes.receita,
+    fontes,
     cidadesPorDia: CIDADES_POR_DIA,
     totalCidades: ALVOS.length,
     cobertura: estado?.cursor ?? 0,
@@ -157,6 +206,9 @@ export type Pendente = {
   fonte: string;
   rede: string | null;
   perfil: string;
+  cnpj: string | null;
+  razaoSocial: string | null;
+  email: string | null;
   origem: string;
   termo: string;
   encontradoEm: string;
@@ -172,10 +224,11 @@ export async function listarPendentes(): Promise<Pendente[]> {
   });
   const indice = await indiceDaBase();
   return linhas.map((l) => {
-    const [marcado] = marcarJaNaBase([{ nome: l.nome, cidade: l.cidade, telefone: l.telefone } as Candidato], indice);
+    const [marcado] = marcarJaNaBase([{ nome: l.nome, cidade: l.cidade, telefone: l.telefone, cnpj: l.cnpj ?? undefined } as Candidato], indice);
     return {
       id: l.id, nome: l.nome, tipo: l.tipo, endereco: l.endereco, cidade: l.cidade, uf: l.uf, telefone: l.telefone,
-      whatsapp: l.whatsapp, site: l.site, fonte: l.fonte, rede: l.rede, perfil: l.perfil, origem: l.origem, termo: l.termo,
+      whatsapp: l.whatsapp, site: l.site, fonte: l.fonte, rede: l.rede, perfil: l.perfil, cnpj: l.cnpj, razaoSocial: l.razaoSocial,
+      email: l.email, origem: l.origem, termo: l.termo,
       encontradoEm: l.encontradoEm.toISOString(), jaNaBase: marcado!.jaNaBase,
     };
   });
@@ -201,7 +254,13 @@ export async function aprovarPendente(id: string): Promise<{ vinculoId: string }
       site: p.site || undefined,
       tipo: p.tipo || undefined,
       perfil: p.perfil || undefined,
-      detalhe: p.origem === 'SITE_ANTIGO' ? `Achado pela varredura do site de prospecção em ${quando}.` : `Achado pela varredura automática em ${quando}.`,
+      cnpj: p.cnpj || undefined,
+      razaoSocial: p.razaoSocial || undefined,
+      email: p.email || undefined,
+      detalhe:
+        p.origem === 'SITE_ANTIGO' ? `Achado pela varredura do site de prospecção em ${quando}.` :
+        p.origem === 'RECEITA' ? `Achado na base de CNPJs da Receita Federal pela varredura automática em ${quando}.` :
+        `Achado pela varredura automática em ${quando}.`,
     });
     // O cartão já existe: daqui em diante o achado não volta para a fila (seria cartão em dobro).
     await prisma.prospeccaoPendente.update({ where: { id }, data: { vinculoId: r.vinculoId } }).catch((e: unknown) =>

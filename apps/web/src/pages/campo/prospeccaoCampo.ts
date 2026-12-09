@@ -1,6 +1,6 @@
 /** Tipos e regras puras da aba Prospecção do Campo Starlink (espelho de `campo/prospeccao` na API). */
 
-export type Escopo = 'MAPS' | 'SOCIAL' | 'AMBOS';
+export type Escopo = 'MAPS' | 'SOCIAL' | 'AMBOS' | 'RECEITA';
 
 export type Candidato = {
   nome: string;
@@ -16,9 +16,13 @@ export type Candidato = {
   handle: string | null;
   lat: number | null;
   lng: number | null;
-  origem: 'MAPS' | 'SOCIAL';
+  origem: 'MAPS' | 'SOCIAL' | 'RECEITA';
   perfil: string;
   jaNaBase: boolean;
+  /** Só nos achados da Receita Federal. */
+  cnpj?: string;
+  razaoSocial?: string;
+  email?: string;
 };
 
 export type ResultadoDaBusca = {
@@ -45,6 +49,7 @@ export const ROTULO_DO_ESCOPO: Record<Escopo, string> = {
   MAPS: 'Google Maps',
   SOCIAL: 'Redes sociais (Instagram/Facebook)',
   AMBOS: 'Google Maps + redes sociais',
+  RECEITA: 'Receita Federal (CNPJ)',
 };
 
 /** Sugestões de termo do site de prospecção, por grupo. */
@@ -100,4 +105,10 @@ export function descricaoDaPesquisa(p: Pick<PesquisaResumo, 'termo' | 'cidade' |
 /** Depois de cadastrar: o achado passa a constar como "já na base" (mesmo nome e telefone). */
 export function marcarCadastrado(lista: Candidato[], achado: Candidato): Candidato[] {
   return lista.map((c) => (c.nome === achado.nome && c.telefone === achado.telefone && c.fonte === achado.fonte ? { ...c, jaNaBase: true } : c));
+}
+
+/** 12345678000195 → 12.345.678/0001-95 */
+export function formatarCnpj(cnpj: string | null | undefined): string {
+  const d = String(cnpj ?? '').replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : '';
 }

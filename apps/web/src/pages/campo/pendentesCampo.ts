@@ -14,6 +14,7 @@ export type ResumoDaVarredura = {
 
 export type EstadoDaVarredura = {
   configurada: boolean;
+  fontes: { maps: boolean; receita: boolean };
   cidadesPorDia: number;
   totalCidades: number;
   cobertura: number;
@@ -35,7 +36,10 @@ export type Pendente = {
   fonte: string;
   rede: string | null;
   perfil: string;
-  origem: 'VARREDURA' | 'SITE_ANTIGO' | string;
+  cnpj: string | null;
+  razaoSocial: string | null;
+  email: string | null;
+  origem: 'VARREDURA' | 'RECEITA' | 'SITE_ANTIGO' | string;
   termo: string;
   encontradoEm: string;
   jaNaBase: boolean;
@@ -59,8 +63,9 @@ function dataHora(iso: string): string {
 
 /** "Varredura automática diária (10 cidades/dia) · última: … · 7 novo(s) · cobertura: 350/745 cidades". */
 export function linhaDaVarredura(e: EstadoDaVarredura): string {
-  if (!e.configurada) return 'Varredura automática parada: falta a chave do Google Maps no servidor';
-  const partes = [`Varredura automática diária (${e.cidadesPorDia} cidades/dia)`];
+  if (!e.configurada) return 'Varredura automática parada: falta importar a base da Receita Federal';
+  const fontes = [e.fontes.receita && 'base da Receita', e.fontes.maps && 'Google Maps'].filter(Boolean).join(' + ');
+  const partes = [`Varredura automática diária (${e.cidadesPorDia} cidades/dia, ${fontes})`];
   if (e.ultimaEm) {
     partes.push(`última: ${dataHora(e.ultimaEm)}`);
     const r = e.ultimoResumo;

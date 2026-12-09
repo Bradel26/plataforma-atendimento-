@@ -21,6 +21,7 @@ import {
   listarPesquisas,
   prospeccaoConfigurada,
 } from './prospeccao/prospeccao.service';
+import { importarEmpresasReceita, totalDaReceita } from './prospeccao/receita.service';
 import {
   aprovarPendente,
   descartarPendentes,
@@ -122,7 +123,7 @@ const buscaSchema = z.object({
     .regex(/^([A-Z]{2})?$/, 'UF inválida')
     .default(''),
   cidade: z.string().trim().max(120).default(''),
-  escopo: z.enum(['MAPS', 'SOCIAL', 'AMBOS']).default('MAPS'),
+  escopo: z.enum(['MAPS', 'SOCIAL', 'AMBOS', 'RECEITA']).default('MAPS'),
 });
 const cadastroSchema = z.object({
   nome: z.string().trim().min(2).max(160),
@@ -133,12 +134,20 @@ const cadastroSchema = z.object({
   site: z.string().trim().max(500).optional(),
   tipo: z.string().trim().max(160).optional(),
   perfil: z.string().trim().max(200).optional(),
+  cnpj: z.string().trim().regex(/^\d{14}$/).optional(),
+  razaoSocial: z.string().trim().max(200).optional(),
+  email: z.string().trim().max(160).optional(),
 });
 
-campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
-  const fontes = fontesDaProspeccao();
-  res.json({ configurada: prospeccaoConfigurada(), maps: !!fontes.maps, redes: fontes.redes });
-});
+campoRoutes.get(
+  '/prospeccao/status',
+  exigirStarlink,
+  asyncHandler(async (_req, res) => {
+    const fontes = fontesDaProspeccao();
+    const receita = await totalDaReceita();
+    res.json({ configurada: prospeccaoConfigurada() || receita > 0, maps: !!fontes.maps, redes: fontes.redes, receita });
+  }),
+);
 
 /**
  * Cada busca gasta cota do Google. Com telefone e site, o Text Search do Places
@@ -147,6 +156,12 @@ campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
  * para o mês não passar da faixa grátis (o teto no Google Cloud é a segunda
  * trava). Sem Redis, recusa.
  */
+/** A busca na base da Receita fica na plataforma: não gasta cota, não entra no limite. */
+const soNaWeb =
+  (limite: RequestHandler): RequestHandler =>
+  (req, res, next) =>
+    (req.body as { escopo?: unknown } | undefined)?.escopo === 'RECEITA' ? next() : limite(req, res, next);
+
 const limiteDaBuscaPorPessoa = limitar({
   nome: 'prospeccao-buscar-pessoa',
   janelaSegundos: 3600,
@@ -166,8 +181,8 @@ campoRoutes.post(
   '/prospeccao/buscar',
   exigirStarlink,
   exigirEdicaoStarlink,
-  limiteDaBuscaPorPessoa,
-  limiteDaBuscaPorOrganizacao,
+  soNaWeb(limiteDaBuscaPorPessoa),
+  soNaWeb(limiteDaBuscaPorOrganizacao),
   asyncHandler(async (req, res) => {
     res.json(await buscar(buscaSchema.parse(req.body)));
   }),
@@ -296,5 +311,32 @@ campoRoutes.post(
   ...exigirGestaoStarlink,
   asyncHandler(async (req, res) => {
     res.json(await importarPendentes(importacaoSchema.parse(req.body).pendentes));
+  }),
+);
+
+const empresaReceitaSchema = z.object({
+  cnpj: z.string().regex(/^\d{14}$/),
+  razaoSocial: z.string().max(200),
+  nomeFantasia: z.string().max(200),
+  cnaePrincipal: z.string().regex(/^\d{7}$/),
+  grupo: z.enum(['SATELITE', 'TELECOM', 'REPARO', 'SEGURANCA', 'COMERCIO']),
+  prioridade: z.number().int().min(1).max(9),
+  uf: z.string().regex(/^[A-Z]{2}$/),
+  municipio: z.string().max(120),
+  endereco: z.string().max(400),
+  cep: z.string().max(10),
+  telefone: z.string().max(30),
+  telefone2: z.string().max(30),
+  email: z.string().max(160),
+  inicioAtividade: z.string().max(10),
+});
+
+/** Base de CNPJs da Receita já filtrada (`cli/receita-filtrar.ts`), em lotes de até 2.000 (só a gestão). */
+campoRoutes.post(
+  '/prospeccao/receita/importar',
+  ...exigirGestaoStarlink,
+  asyncHandler(async (req, res) => {
+    const { empresas } = z.object({ empresas: z.array(empresaReceitaSchema).min(1).max(2000) }).parse(req.body);
+    res.json(await importarEmpresasReceita(empresas));
   }),
 );

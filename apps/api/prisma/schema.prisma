@@ -116,6 +116,7 @@ model Organizacao {
   pesquisasProspeccao         ProspeccaoPesquisa[]
   pendentesProspeccao         ProspeccaoPendente[]
   varreduraProspeccao         ProspeccaoVarredura?
+  empresasReceita             ProspeccaoEmpresaReceita[]
   filiais                     Filial[]
   camposCustomizados          CampoCustomizado[]
   mensagensRapidas            MensagemRapida[]
@@ -3218,7 +3219,11 @@ model ProspeccaoPendente {
   lat           Float?
   lng           Float?
   perfil        String    @default("")
-  /// VARREDURA (achado pelo servidor) ou SITE_ANTIGO (fila trazida do site de prospecção).
+  /// Só nos achados da Receita Federal (14 dígitos).
+  cnpj          String?
+  razaoSocial   String?   @map("razao_social")
+  email         String?
+  /// VARREDURA (Google Maps), RECEITA (base de CNPJs) ou SITE_ANTIGO (fila trazida do site de prospecção).
   origem        String    @default("VARREDURA")
   termo         String    @default("")
   encontradoEm  DateTime  @default(now()) @map("encontrado_em")
@@ -3232,6 +3237,39 @@ model ProspeccaoPendente {
   @@unique([organizacaoId, chave])
   @@index([organizacaoId, encontradoEm])
   @@map("prospeccao_pendentes")
+}
+
+/// Empresas da base pública de CNPJs da Receita Federal que interessam à
+/// Prospecção (ativas, PA/TO/MA/GO, CNAE de telecom, satélite, segurança
+/// eletrônica ou comércio de telefonia). Filtradas fora do servidor e
+/// importadas pela gestão; ver `campo/prospeccao/receita.ts`.
+model ProspeccaoEmpresaReceita {
+  id              String   @id @default(uuid())
+  organizacaoId   String   @default("") @map("organizacao_id")
+  cnpj            String
+  razaoSocial     String   @map("razao_social")
+  nomeFantasia    String   @map("nome_fantasia")
+  cnaePrincipal   String   @map("cnae_principal")
+  grupo           String
+  prioridade      Int
+  uf              String
+  /// Como a Receita escreve (maiúsculas, sem acento).
+  municipio       String
+  /// "UF|nome normalizado", para casar com as cidades do mapa.
+  cidadeChave     String   @map("cidade_chave")
+  endereco        String
+  cep             String
+  telefone        String
+  telefone2       String
+  email           String
+  inicioAtividade String   @map("inicio_atividade")
+  atualizadoEm    DateTime @default(now()) @updatedAt @map("atualizado_em")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, cnpj])
+  @@index([organizacaoId, cidadeChave])
+  @@map("prospeccao_empresas_receita")
 }
 
 /// Onde a varredura diária parou (uma linha por organização).

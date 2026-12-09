@@ -106,6 +106,11 @@ describe('marcarJaNaBase', () => {
     );
     expect(r.map((x) => x.jaNaBase)).toEqual([true, true, false]);
   });
+  it('achado da Receita: o CNPJ também casa', () => {
+    const base = { telefones: new Set<string>(), nomesNaCidade: new Set<string>(), cnpjs: new Set(['12345678000195']) };
+    const r = marcarJaNaBase([c({ nome: 'A', cnpj: '12345678000195' }), c({ nome: 'B', cnpj: '99999999000199' })], base);
+    expect(r.map((x) => x.jaNaBase)).toEqual([true, false]);
+  });
 });
 
 describe('chaveDaPesquisa', () => {

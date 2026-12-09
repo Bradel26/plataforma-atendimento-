@@ -78,6 +78,7 @@ const COM_ORGANIZACAO = new Set([
   'ProspeccaoPesquisa',
   'ProspeccaoPendente',
   'ProspeccaoVarredura',
+  'ProspeccaoEmpresaReceita',
 ]);
 
 /** Operacoes que leem ou alteram por filtro: ganham `where`. */

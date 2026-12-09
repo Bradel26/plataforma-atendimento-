@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buscar, excluirPesquisa } from './prospeccao.service';
+import { buscar, cadastrarAchado, excluirPesquisa } from './prospeccao.service';
 
 /*
  * Busca da prospecção sem internet nem banco: o Serper e o prisma são simulados.
@@ -7,7 +7,15 @@ import { buscar, excluirPesquisa } from './prospeccao.service';
  * estado, o "já na base" e a gravação no histórico.
  */
 
-const { ambiente, upsert, deleteMany, usuario } = vi.hoisted(() => ({
+const { ambiente, upsert, deleteMany, usuario, buscarNaReceita, criarVinculo } = vi.hoisted(() => ({
+  buscarNaReceita: vi.fn(async () => [
+    {
+      nome: 'Sat Norte', tipo: 'Telecomunicações (outras)', endereco: '', cidade: 'Marabá', uf: 'PA', telefone: '(94) 3322-1100',
+      whatsapp: false, site: '', fonte: '', rede: null, handle: null, lat: null, lng: null, origem: 'RECEITA', perfil: 'Telecom / internet',
+      jaNaBase: false, cnpj: '12345678000195', razaoSocial: 'SAT NORTE LTDA', email: '',
+    },
+  ]),
+  criarVinculo: vi.fn(async () => ({ id: 'v-1' })),
   ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string },
   upsert: vi.fn(async () => ({ id: 'pesquisa-1' })),
   deleteMany: vi.fn(async (_a: unknown) => ({ count: 1 })),
@@ -16,11 +24,12 @@ const { ambiente, upsert, deleteMany, usuario } = vi.hoisted(() => ({
 
 vi.mock('../../../env', () => ({ env: ambiente }));
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => usuario }));
-vi.mock('../../esteira/vinculos.service', () => ({ criarVinculo: vi.fn(), editarCampos: vi.fn() }));
+vi.mock('../../esteira/vinculos.service', () => ({ criarVinculo, editarCampos: vi.fn(async () => ({})) }));
+vi.mock('./receita.service', () => ({ buscarNaReceita, totalDaReceita: vi.fn(async () => 1) }));
 vi.mock('../../../lib/prisma', () => ({
   prisma: {
     contact: { findMany: vi.fn(async () => [{ nome: 'Fulano', telefone: '(94) 99123-4567', cidade: 'Marabá' }]) },
-    account: { findMany: vi.fn(async () => [{ nome: 'Antenas Norte', nomeFantasia: null, telefone: null, cidade: 'Marabá' }]) },
+    account: { findMany: vi.fn(async () => [{ nome: 'Antenas Norte', nomeFantasia: null, telefone: null, cidade: 'Marabá', cnpj: null }]) },
     prospeccaoPesquisa: { upsert, deleteMany },
   },
 }));
@@ -155,6 +164,28 @@ describe('buscar com o Google Places', () => {
     globalThis.fetch = chamada as never;
     await buscar({ termo: '', uf: 'PA', cidade: 'Marabá', escopo: 'AMBOS' });
     expect(chamada).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buscar na Receita Federal', () => {
+  it('não precisa de chave nem chama a web, e grava no histórico', async () => {
+    const chamada = vi.fn();
+    globalThis.fetch = chamada as never;
+    const r = await buscar({ termo: 'Starlink', uf: 'PA', cidade: 'Marabá', escopo: 'RECEITA' });
+    expect(chamada).not.toHaveBeenCalled();
+    expect(buscarNaReceita).toHaveBeenCalledWith({ termo: 'Starlink', uf: 'PA', cidade: 'Marabá' });
+    expect(r.resultados.map((c) => [c.nome, c.cnpj])).toEqual([['Sat Norte', '12345678000195']]);
+    expect(upsert).toHaveBeenCalled();
+  });
+});
+
+describe('cadastrarAchado com CNPJ', () => {
+  it('leva o CNPJ e a razão social: o cartão já nasce com a empresa', async () => {
+    await cadastrarAchado({ nome: 'Sat Norte', cnpj: '12345678000195', razaoSocial: 'SAT NORTE LTDA', email: 'a@b.com', cidade: 'Marabá', uf: 'PA' });
+    expect(criarVinculo).toHaveBeenCalledWith(
+      'STARLINK',
+      expect.objectContaining({ nome: 'Sat Norte', cnpj: '12345678000195', empresa: 'SAT NORTE LTDA', email: 'a@b.com' }),
+    );
   });
 });
 

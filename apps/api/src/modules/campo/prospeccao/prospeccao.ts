@@ -5,7 +5,7 @@
  */
 import { chaveDoTelefone } from '../conciliacao/conciliacao';
 
-export type Escopo = 'MAPS' | 'SOCIAL' | 'AMBOS';
+export type Escopo = 'MAPS' | 'SOCIAL' | 'AMBOS' | 'RECEITA';
 
 export type Candidato = {
   nome: string;
@@ -23,10 +23,14 @@ export type Candidato = {
   handle: string | null;
   lat: number | null;
   lng: number | null;
-  origem: 'MAPS' | 'SOCIAL';
+  origem: 'MAPS' | 'SOCIAL' | 'RECEITA';
   /** Perfil provável pelo nome/categoria ("a confirmar"); vazio sem evidência. */
   perfil: string;
   jaNaBase: boolean;
+  /** Só nos achados da Receita Federal. */
+  cnpj?: string;
+  razaoSocial?: string;
+  email?: string;
 };
 
 export const NOME_DO_ESTADO: Record<string, string> = {
@@ -183,17 +187,20 @@ export function normalizarSocial(o: { title?: string; link?: string }, cidade: s
   };
 }
 
-export type IndiceDaBase = { telefones: ReadonlySet<string>; nomesNaCidade: ReadonlySet<string> };
+export type IndiceDaBase = { telefones: ReadonlySet<string>; nomesNaCidade: ReadonlySet<string>; cnpjs?: ReadonlySet<string> };
 
 export function chaveNomeCidade(nome: string, cidade: string): string {
   return `${normalizar(nome)}|${normalizar(cidade)}`;
 }
 
-/** Já cadastrado na plataforma: mesmo telefone ou mesmo nome na mesma cidade. */
+/** Já cadastrado na plataforma: mesmo CNPJ, mesmo telefone ou mesmo nome na mesma cidade. */
 export function marcarJaNaBase(candidatos: Candidato[], base: IndiceDaBase): Candidato[] {
   return candidatos.map((c) => {
     const tel = chaveDoTelefone(c.telefone);
-    const jaNaBase = (tel !== null && base.telefones.has(tel)) || (!!c.cidade && base.nomesNaCidade.has(chaveNomeCidade(c.nome, c.cidade)));
+    const jaNaBase =
+      (!!c.cnpj && !!base.cnpjs?.has(c.cnpj)) ||
+      (tel !== null && base.telefones.has(tel)) ||
+      (!!c.cidade && base.nomesNaCidade.has(chaveNomeCidade(c.nome, c.cidade)));
     return { ...c, jaNaBase };
   });
 }

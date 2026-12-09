@@ -29,6 +29,7 @@ import {
   type Escopo,
   type IndiceDaBase,
 } from './prospeccao';
+import { buscarNaReceita } from './receita.service';
 import { normalizarPlaceGoogle, type PlaceGoogle } from './varredura';
 
 const SERPER = 'https://google.serper.dev';
@@ -114,6 +115,7 @@ async function chamarSerper(caminho: '/places' | '/search', corpo: Record<string
 }
 
 async function buscarNaWeb(p: PedidoDeBusca, consulta: string): Promise<Candidato[]> {
+  if (p.escopo === 'RECEITA') return buscarNaReceita({ termo: p.termo, uf: p.uf, cidade: p.cidade });
   const fontes = fontesDaProspeccao();
   const candidatos: Candidato[] = [];
   if (p.escopo !== 'SOCIAL' && fontes.maps) candidatos.push(...(await buscarNoMaps(consulta)));
@@ -138,9 +140,10 @@ async function buscarNaWeb(p: PedidoDeBusca, consulta: string): Promise<Candidat
 export async function indiceDaBase(): Promise<IndiceDaBase> {
   const [contatos, contas] = await Promise.all([
     prisma.contact.findMany({ where: { excluidoEm: null }, select: { nome: true, telefone: true, cidade: true } }),
-    prisma.account.findMany({ select: { nome: true, nomeFantasia: true, telefone: true, cidade: true } }),
+    prisma.account.findMany({ select: { nome: true, nomeFantasia: true, telefone: true, cidade: true, cnpj: true } }),
   ]);
   const telefones = new Set<string>();
+  const cnpjs = new Set<string>();
   const nomesNaCidade = new Set<string>();
   for (const c of contatos) {
     const t = chaveDoTelefone(c.telefone);
@@ -148,6 +151,8 @@ export async function indiceDaBase(): Promise<IndiceDaBase> {
     if (c.cidade) nomesNaCidade.add(chaveNomeCidade(c.nome, c.cidade));
   }
   for (const c of contas) {
+    const doc = (c.cnpj ?? '').replace(/\D/g, '');
+    if (doc.length === 14) cnpjs.add(doc);
     const t = chaveDoTelefone(c.telefone);
     if (t) telefones.add(t);
     if (c.cidade) {
@@ -155,12 +160,14 @@ export async function indiceDaBase(): Promise<IndiceDaBase> {
       if (c.nomeFantasia) nomesNaCidade.add(chaveNomeCidade(c.nomeFantasia, c.cidade));
     }
   }
-  return { telefones, nomesNaCidade };
+  return { telefones, nomesNaCidade, cnpjs };
 }
 
 export async function buscar(p: PedidoDeBusca): Promise<ResultadoDaBusca> {
   const fontes = fontesDaProspeccao();
-  if (!fontes.maps && !fontes.redes) {
+  if (p.escopo === 'RECEITA') {
+    // Base da Receita guardada na plataforma: sem chave, sem custo.
+  } else if (!fontes.maps && !fontes.redes) {
     throw new AppError(503, 'PROSPECCAO_SEM_CHAVE', 'A busca ainda não está configurada: falta a chave do Google Maps no servidor.');
   }
   if (p.escopo === 'SOCIAL' && !fontes.redes) {
@@ -264,6 +271,10 @@ export type PedidoDeCadastro = {
   perfil?: string | undefined;
   /** Como foi achado, quando não foi pela busca manual (ex.: varredura automática). */
   detalhe?: string | undefined;
+  /** Achados da Receita Federal: o cartão já nasce com a empresa. */
+  cnpj?: string | undefined;
+  razaoSocial?: string | undefined;
+  email?: string | undefined;
 };
 
 /** Vira cartão Starlink na carteira de quem cadastrou, com a captação "prospecção ativa". */
@@ -279,8 +290,12 @@ export async function cadastrarAchado(c: PedidoDeCadastro): Promise<{ vinculoId:
     .join('\n');
   const uf = c.uf && /^[A-Za-z]{2}$/.test(c.uf) ? c.uf.toUpperCase() : undefined;
   const telefone = c.telefone && c.telefone.replace(/\D/g, '').length >= 8 ? c.telefone : undefined;
+  const cnpj = c.cnpj && /^\d{14}$/.test(c.cnpj) ? c.cnpj : undefined;
+  const email = c.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email) ? c.email : undefined;
   const detalhe = await criarVinculo('STARLINK', {
     nome: c.nome,
+    ...(cnpj ? { cnpj, empresa: (c.razaoSocial || c.nome).slice(0, 160) } : {}),
+    ...(email ? { email } : {}),
     ...(telefone ? { telefone } : {}),
     ...(c.cidade ? { cidade: c.cidade } : {}),
     ...(uf ? { uf } : {}),
