@@ -19,6 +19,8 @@ export type Casamento = {
 };
 
 const NOME_MINIMO = 0.9;
+/** Prefixo mínimo (em letras) para aceitar nome truncado (o site dela corta em ~30). */
+const PREFIXO_MINIMO = 15;
 
 const normal = (s: string | null | undefined) =>
   String(s ?? '')
@@ -27,6 +29,19 @@ const normal = (s: string | null | undefined) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+
+/** Nome sem os números (MEI traz o CNPJ no começo, às vezes cortado). */
+const semNumeros = (s: string | null | undefined) => normal(s).replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Mesmo nome: palavras quase iguais sem os números, ou um é o começo do outro (nome truncado). */
+function mesmoNome(a: string | null | undefined, b: string | null | undefined): boolean {
+  const na = semNumeros(a);
+  const nb = semNumeros(b);
+  if (!na || !nb) return false;
+  if (similaridadeDeNome(na, nb) >= NOME_MINIMO) return true;
+  const [curto, longo] = na.length <= nb.length ? [na, nb] : [nb, na];
+  return curto.length >= PREFIXO_MINIMO && longo.startsWith(curto);
+}
 
 export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEspelhado }>, cartoes: CartaoParaCasar[], vinculos: Map<number, string>): Casamento {
   const r: Casamento = { ligados: [], novos: [], ambiguos: [] };
@@ -56,11 +71,12 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
       // CNPJ diferente dos dois lados = empresas diferentes, mesmo com o mesmo telefone.
       candidatos = (porTelefone.get(chaveDoTelefone(p.telefone) ?? '') ?? []).filter((id) => !p.cnpj || !cnpjDe.get(id) || cnpjDe.get(id) === p.cnpj);
     }
-    if (!candidatos.length && p.cidade && p.uf) {
+    if (!candidatos.length && p.uf) {
+      // Mesmo estado e mesma cidade; cartão daqui sem cidade (ou sem UF) também vale: 640 de 925 estão assim.
       const cidade = normal(p.cidade);
       candidatos = cartoes
-        .filter((c) => c.uf === p.uf && normal(c.cidade) === cidade && (!p.cnpj || !c.cnpj))
-        .filter((c) => c.nomes.some((n) => similaridadeDeNome(n, p.nome) >= NOME_MINIMO || (p.empresa != null && similaridadeDeNome(n, p.empresa) >= NOME_MINIMO)))
+        .filter((c) => (!c.uf || c.uf === p.uf) && (!normal(c.cidade) || normal(c.cidade) === cidade) && (!p.cnpj || !c.cnpj))
+        .filter((c) => c.nomes.some((n) => mesmoNome(n, p.nome) || (p.empresa != null && mesmoNome(n, p.empresa))))
         .map((c) => c.id);
     }
     if (candidatos.length === 1 && !forte) fracas.push({ idDela, nome: p.nome, credenciamentoId: candidatos[0]! });

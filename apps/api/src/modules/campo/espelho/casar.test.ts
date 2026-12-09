@@ -73,6 +73,44 @@ describe('casarEmpresas', () => {
     expect(casarEmpresas([dela(1, { nome: 'Eletro Wendel', cidade: 'Chapadinha', uf: 'MA' })], cartoes, new Map()).novos).toEqual([1]);
   });
 
+  it('cartão sem cidade casa pelo nome no mesmo estado', () => {
+    const r = casarEmpresas([dela(1, { nome: 'B S LACERDA LTDA', cidade: 'Trindade', uf: 'GO' })], [cartao('a', { nomes: ['B S LACERDA LTDA'], uf: 'GO' })], new Map());
+    expect(r.ligados).toEqual([{ idDela: 1, credenciamentoId: 'a' }]);
+  });
+
+  it('cartão sem cidade e sem UF casa pelo nome', () => {
+    const r = casarEmpresas([dela(1, { nome: 'ELETRO RICARDO', cidade: 'Paulo Ramos', uf: 'MA' })], [cartao('a', { nomes: ['ELETRO RICARDO'] })], new Map());
+    expect(r.ligados).toEqual([{ idDela: 1, credenciamentoId: 'a' }]);
+  });
+
+  it('cartão sem cidade em outro estado não casa', () => {
+    const r = casarEmpresas([dela(1, { nome: 'B S LACERDA LTDA', cidade: 'Trindade', uf: 'GO' })], [cartao('a', { nomes: ['B S LACERDA LTDA'], uf: 'PA' })], new Map());
+    expect(r.novos).toEqual([1]);
+  });
+
+  it('cartão com outra cidade não casa pelo nome', () => {
+    const r = casarEmpresas([dela(1, { nome: 'B S LACERDA LTDA', cidade: 'Trindade', uf: 'GO' })], [cartao('a', { nomes: ['B S LACERDA LTDA'], cidade: 'Goiânia', uf: 'GO' })], new Map());
+    expect(r.novos).toEqual([1]);
+  });
+
+  it('MEI: o CNPJ no começo do nome não atrapalha (aqui veio cortado)', () => {
+    const r = casarEmpresas(
+      [dela(1, { nome: '15.232.266 FRANCIVALDO NAZARIO CARVALHO', cidade: 'Araioses', uf: 'MA' })],
+      [cartao('a', { nomes: ['232.266 FRANCIVALDO NAZARIO CARVALHO'], uf: 'MA' })],
+      new Map(),
+    );
+    expect(r.ligados).toEqual([{ idDela: 1, credenciamentoId: 'a' }]);
+  });
+
+  it('nome dela truncado casa com o nome inteiro daqui', () => {
+    const r = casarEmpresas(
+      [dela(1, { nome: '50.566.911 ARIADNA CAMILA DE SOUZA ARAUJ', cidade: 'Inhumas', uf: 'GO' })],
+      [cartao('a', { nomes: ['566.911 ARIADNA CAMILA DE SOUZA ARAUJO'], uf: 'GO' })],
+      new Map(),
+    );
+    expect(r.ligados).toEqual([{ idDela: 1, credenciamentoId: 'a' }]);
+  });
+
   it('CNPJ diferente não casa por telefone (pessoa com duas empresas)', () => {
     const r = casarEmpresas([dela(1, { cnpj: '11222333000181', telefone: '94991234567' })], [cartao('a', { cnpj: '99888777000166', telefones: ['94991234567'] })], new Map());
     expect(r.novos).toEqual([1]);
