@@ -9,6 +9,7 @@ import {
   SUGESTOES,
   UFS_DA_PROSPECCAO,
   descricaoDaPesquisa,
+  linkSeguro,
   marcarCadastrado,
   type Candidato,
   type Escopo,
@@ -177,7 +178,7 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
               ))}
             </Select>
           </label>
-          <Button type="submit" disabled={buscando || configurada === false}>
+          <Button type="submit" disabled={buscando || configurada === false || !podeCadastrar}>
             {buscando ? 'Buscando…' : 'Buscar'}
           </Button>
         </div>
@@ -223,6 +224,8 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
           <ul className="grid gap-3 md:grid-cols-2">
             {resultado.resultados.map((c) => {
               const chave = `${c.nome}|${c.fonte}`;
+              const fonte = linkSeguro(c.fonte);
+              const site = linkSeguro(c.site);
               return (
                 <li key={chave} className="flex flex-col gap-1.5 rounded-lg border border-slate-200 p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
@@ -238,13 +241,13 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
                       .join(' · ')}
                   </span>
                   <div className="mt-1 flex flex-wrap gap-2">
-                    {c.fonte && (
-                      <a className="text-xs font-medium text-[var(--brand-primary)] underline" href={c.fonte} target="_blank" rel="noreferrer noopener">
+                    {fonte && (
+                      <a className="text-xs font-medium text-[var(--brand-primary)] underline" href={fonte} target="_blank" rel="noreferrer noopener">
                         {c.origem === 'MAPS' ? 'Ver no Google Maps' : 'Abrir perfil'}
                       </a>
                     )}
-                    {c.site && c.site !== c.fonte && (
-                      <a className="text-xs font-medium text-[var(--brand-primary)] underline" href={c.site} target="_blank" rel="noreferrer noopener">
+                    {site && site !== fonte && (
+                      <a className="text-xs font-medium text-[var(--brand-primary)] underline" href={site} target="_blank" rel="noreferrer noopener">
                         Site
                       </a>
                     )}
@@ -279,7 +282,7 @@ export function ProspeccaoView({ podeCadastrar }: { podeCadastrar: boolean }) {
                 <Button variante="neutro" tamanho="sm" onClick={() => void consultar(p.id)}>
                   Consultar
                 </Button>
-                <Button variante="neutro" tamanho="sm" disabled={buscando || configurada === false} onClick={() => pesquisarDeNovo(p)}>
+                <Button variante="neutro" tamanho="sm" disabled={buscando || configurada === false || !podeCadastrar} onClick={() => pesquisarDeNovo(p)}>
                   Pesquisar de novo
                 </Button>
                 <Button variante="perigo" tamanho="sm" onClick={() => excluir(p)}>

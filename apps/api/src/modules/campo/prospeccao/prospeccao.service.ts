@@ -192,8 +192,13 @@ export async function abrirPesquisa(id: string): Promise<ResultadoDaBusca> {
   };
 }
 
+const PERFIS_DE_GESTAO = new Set(['ADMIN', 'SUPERVISOR', 'GESTOR']);
+
+/** Gestão exclui qualquer pesquisa; os demais, só as que fizeram (a de outro responde 404). */
 export async function excluirPesquisa(id: string): Promise<void> {
-  const r = await prisma.prospeccaoPesquisa.deleteMany({ where: { id } });
+  const usuario = usuarioAtual();
+  const where = PERFIS_DE_GESTAO.has(usuario.perfil) ? { id } : { id, usuarioId: usuario.id };
+  const r = await prisma.prospeccaoPesquisa.deleteMany({ where });
   if (r.count === 0) throw notFound('Pesquisa não encontrada');
 }
 

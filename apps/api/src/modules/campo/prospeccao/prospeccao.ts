@@ -86,6 +86,12 @@ export function perfilProvavel(nome: string, tipo: string): string {
   return perfis.join(' · ');
 }
 
+/** Só http/https: o link vem da web e vira `href` na tela (nada de javascript:/data:). */
+export function linkSeguro(url: string | null | undefined): string {
+  const u = String(url ?? '').trim();
+  return /^https?:\/\//i.test(u) ? u : '';
+}
+
 function ehCelular(tel: string): boolean {
   const d = tel.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
   return d.length === 11 && d[2] === '9';
@@ -116,8 +122,8 @@ export function normalizarLugar(p: LugarSerper): Candidato {
     uf,
     telefone,
     whatsapp: ehCelular(telefone),
-    site: (p.website ?? '').trim(),
-    fonte: p.cid ? `https://www.google.com/maps?cid=${p.cid}` : (p.website ?? ''),
+    site: linkSeguro(p.website),
+    fonte: p.cid ? `https://www.google.com/maps?cid=${encodeURIComponent(String(p.cid))}` : linkSeguro(p.website),
     rede: null,
     handle: null,
     lat: typeof p.latitude === 'number' ? p.latitude : null,
@@ -158,7 +164,7 @@ function limparTitulo(titulo: string): string {
 
 /** Resultado da busca web (Serper /search) → perfil de empresa, ou nulo se não for. */
 export function normalizarSocial(o: { title?: string; link?: string }, cidade: string, uf: string): Candidato | null {
-  const link = o.link ?? '';
+  const link = linkSeguro(o.link);
   const host = hostDe(link);
   const rede = host.includes('instagram.com') ? 'Instagram' : host.includes('facebook.com') || host.includes('fb.com') ? 'Facebook' : null;
   if (!rede || linkGenerico(link)) return null;

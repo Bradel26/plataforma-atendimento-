@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { descricaoDaPesquisa, marcarCadastrado, type Candidato } from './prospeccaoCampo';
+import { descricaoDaPesquisa, linkSeguro, marcarCadastrado, type Candidato } from './prospeccaoCampo';
 
 const c = (n: Partial<Candidato>): Candidato => ({
   nome: 'X', tipo: '', endereco: '', cidade: '', uf: '', telefone: '', whatsapp: false, site: '', fonte: '',
@@ -20,5 +20,15 @@ describe('marcarCadastrado', () => {
     const a = c({ nome: 'A', telefone: '1', fonte: 'f1' });
     const b = c({ nome: 'B', telefone: '2', fonte: 'f2' });
     expect(marcarCadastrado([a, b], a).map((x) => x.jaNaBase)).toEqual([true, false]);
+  });
+});
+
+describe('linkSeguro', () => {
+  it('só http/https vira link', () => {
+    expect(linkSeguro('https://maps.google.com/?cid=1')).toBe('https://maps.google.com/?cid=1');
+    expect(linkSeguro('javascript:alert(1)')).toBeNull();
+    expect(linkSeguro(' JavaScript:alert(1)')).toBeNull();
+    expect(linkSeguro('data:text/html,x')).toBeNull();
+    expect(linkSeguro('')).toBeNull();
   });
 });

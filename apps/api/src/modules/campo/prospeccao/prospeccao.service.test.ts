@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buscar, excluirPesquisa } from './prospeccao.service';
 
 /*
  * Busca da prospecção sem internet nem banco: o Serper e o prisma são simulados.
@@ -6,21 +7,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * estado, o "já na base" e a gravação no histórico.
  */
 
-const ambiente: { SERPER_API_KEY?: string } = {};
-const upsert = vi.fn(async () => ({ id: 'pesquisa-1' }));
+const { ambiente, upsert, deleteMany, usuario } = vi.hoisted(() => ({
+  ambiente: {} as { SERPER_API_KEY?: string },
+  upsert: vi.fn(async () => ({ id: 'pesquisa-1' })),
+  deleteMany: vi.fn(async (_a: unknown) => ({ count: 1 })),
+  usuario: { id: 'u-1', perfil: 'COMERCIAL' },
+}));
 
 vi.mock('../../../env', () => ({ env: ambiente }));
-vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => ({ id: 'u-1' }) }));
+vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => usuario }));
 vi.mock('../../esteira/vinculos.service', () => ({ criarVinculo: vi.fn(), editarCampos: vi.fn() }));
 vi.mock('../../../lib/prisma', () => ({
   prisma: {
     contact: { findMany: vi.fn(async () => [{ nome: 'Fulano', telefone: '(94) 99123-4567', cidade: 'Marabá' }]) },
     account: { findMany: vi.fn(async () => [{ nome: 'Antenas Norte', nomeFantasia: null, telefone: null, cidade: 'Marabá' }]) },
-    prospeccaoPesquisa: { upsert },
+    prospeccaoPesquisa: { upsert, deleteMany },
   },
 }));
 
-const { buscar } = await import('./prospeccao.service');
 
 const fetchOriginal = globalThis.fetch;
 afterEach(() => {
@@ -84,5 +88,27 @@ describe('buscar', () => {
     expect(erro).toMatchObject({ status: 502, code: 'PROSPECCAO_FONTE' });
     expect(String((erro as Error).message)).not.toContain('chave-de-teste');
     expect(upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('excluirPesquisa', () => {
+  beforeEach(() => deleteMany.mockClear());
+
+  it('consultor só exclui a pesquisa que ele mesmo fez', async () => {
+    usuario.perfil = 'COMERCIAL';
+    await excluirPesquisa('p-1');
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'p-1', usuarioId: 'u-1' } });
+  });
+
+  it('gestão exclui qualquer pesquisa', async () => {
+    usuario.perfil = 'GESTOR';
+    await excluirPesquisa('p-1');
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'p-1' } });
+  });
+
+  it('pesquisa de outra pessoa: 404, sem dizer que existe', async () => {
+    usuario.perfil = 'COMERCIAL';
+    deleteMany.mockResolvedValueOnce({ count: 0 });
+    await expect(excluirPesquisa('p-2')).rejects.toMatchObject({ status: 404 });
   });
 });

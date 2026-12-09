@@ -90,8 +90,9 @@ campoRoutes.post(
 );
 
 /**
- * Prospecção: busca na web (Serper.dev), histórico e cadastro do achado. Ler e
- * buscar exige acesso à Starlink; cadastrar exige edição na Starlink.
+ * Prospecção: busca na web (Serper.dev), histórico e cadastro do achado. Ler o
+ * histórico exige acesso à Starlink; buscar (gasta consulta paga) e cadastrar
+ * exigem edição. Excluir: gestão qualquer uma, os demais só as próprias.
  */
 const exigirEdicaoStarlink: RequestHandler = asyncHandler(async (_req, _res, next) => {
   const decisao = resolverAcesso(await acessoDoUsuarioAtual(), 'STARLINK', 'EDICAO');
@@ -128,6 +129,7 @@ campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
 campoRoutes.post(
   '/prospeccao/buscar',
   exigirStarlink,
+  exigirEdicaoStarlink,
   asyncHandler(async (req, res) => {
     res.json(await buscar(buscaSchema.parse(req.body)));
   }),

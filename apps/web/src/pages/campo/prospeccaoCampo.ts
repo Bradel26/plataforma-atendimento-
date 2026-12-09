@@ -85,6 +85,12 @@ export const UFS_DA_PROSPECCAO = [
   'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'MG', 'MS', 'MT', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP',
 ] as const;
 
+/** Só http/https vira link na tela (o endereço vem da web). */
+export function linkSeguro(url: string | null | undefined): string | null {
+  const u = String(url ?? '').trim();
+  return /^https?:\/\//i.test(u) ? u : null;
+}
+
 /** "antena · Marabá/PA · Google Maps" (o que o histórico mostra de cada busca). */
 export function descricaoDaPesquisa(p: Pick<PesquisaResumo, 'termo' | 'cidade' | 'uf' | 'escopo'>): string {
   const local = [p.cidade, p.uf].filter(Boolean).join('/') || 'Brasil';

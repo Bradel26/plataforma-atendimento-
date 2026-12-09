@@ -68,6 +68,16 @@ describe('normalizarLugar', () => {
   });
 });
 
+describe('links só http/https', () => {
+  it('descarta site com javascript:/data: e monta o link do Maps com o cid escapado', () => {
+    const c = normalizarLugar({ title: 'X', website: 'javascript:alert(1)', cid: '1&x=<y>' });
+    expect(c.site).toBe('');
+    expect(c.fonte).toBe('https://www.google.com/maps?cid=1%26x%3D%3Cy%3E');
+    expect(normalizarLugar({ title: 'Y', website: 'data:text/html,oi' }).fonte).toBe('');
+    expect(normalizarLugar({ title: 'Z', website: 'HTTPS://ok.com.br' }).site).toBe('HTTPS://ok.com.br');
+  });
+});
+
 describe('normalizarSocial', () => {
   it('fica só com perfis de empresa do Instagram/Facebook e limpa o título', () => {
     expect(normalizarSocial({ title: 'Antenas Norte (@antenasnorte) • Instagram photos', link: 'https://www.instagram.com/antenasnorte/' }, 'Marabá', 'PA')).toMatchObject({
