@@ -157,3 +157,11 @@ describe('importarPendentes', () => {
     expect(r).toEqual({ recebidos: 3, importados: 1, jaNaBase: 1, repetidos: 1 });
   });
 });
+
+describe('aprovarPendente depois de criar o cartão', () => {
+  it('se só a anotação do cartão falhar, o achado não volta para a fila (evita cartão em dobro)', async () => {
+    pendente.update.mockRejectedValueOnce(new Error('banco caiu'));
+    await expect(aprovarPendente('p-1')).resolves.toEqual({ vinculoId: 'v-1' });
+    expect(pendente.update).not.toHaveBeenCalledWith({ where: { id: 'p-1' }, data: { aprovadoEm: null } });
+  });
+});

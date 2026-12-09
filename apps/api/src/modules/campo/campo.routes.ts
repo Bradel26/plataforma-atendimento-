@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { asyncHandler } from '../../http/async-handler';
 import { requireAuth, requireRole } from '../../http/middleware/auth';
+import { limitar } from '../../http/middleware/rate-limit';
 import { AppError, forbidden } from '../../lib/errors';
 import { redis } from '../../lib/redis';
 import { organizacaoAtual } from '../../lib/tenant';
@@ -27,6 +28,7 @@ import {
   importarPendentes,
   listarPendentes,
   rodarVarredura,
+  travaDaVarredura,
 } from './prospeccao/varredura.service';
 
 /**
@@ -138,10 +140,31 @@ campoRoutes.get('/prospeccao/status', exigirStarlink, (_req, res) => {
   res.json({ configurada: prospeccaoConfigurada(), maps: !!fontes.maps, redes: fontes.redes });
 });
 
+/**
+ * Cada busca gasta cota do Google (e, passando da faixa grátis, dinheiro): até 30
+ * por hora por pessoa e 150 por dia na organização inteira. Sem Redis, recusa.
+ */
+const limiteDaBuscaPorPessoa = limitar({
+  nome: 'prospeccao-buscar-pessoa',
+  janelaSegundos: 3600,
+  maximo: 30,
+  falhaFechada: true,
+  chave: (req) => `${req.user?.org ?? '?'}:${req.user?.sub ?? '?'}`,
+});
+const limiteDaBuscaPorOrganizacao = limitar({
+  nome: 'prospeccao-buscar-org',
+  janelaSegundos: 24 * 3600,
+  maximo: 150,
+  falhaFechada: true,
+  chave: (req) => req.user?.org ?? '?',
+});
+
 campoRoutes.post(
   '/prospeccao/buscar',
   exigirStarlink,
   exigirEdicaoStarlink,
+  limiteDaBuscaPorPessoa,
+  limiteDaBuscaPorOrganizacao,
   asyncHandler(async (req, res) => {
     res.json(await buscar(buscaSchema.parse(req.body)));
   }),
@@ -199,13 +222,15 @@ campoRoutes.post(
   '/prospeccao/varredura',
   ...exigirGestaoStarlink,
   asyncHandler(async (_req, res) => {
-    const trava = `org:${organizacaoAtual()}:prospeccao-varredura:rodando`;
-    const dono = await redis.set(trava, String(process.pid), 'EX', 300, 'NX').catch(() => 'sem-trava');
+    const trava = travaDaVarredura(organizacaoAtual());
+    const dono = await redis.set(trava, String(process.pid), 'EX', 600, 'NX').catch(() => {
+      throw new AppError(503, 'VARREDURA_SEM_TRAVA', 'Não foi possível rodar a varredura agora. Tente de novo em instantes.');
+    });
     if (!dono) throw new AppError(409, 'VARREDURA_RODANDO', 'A varredura já está rodando. Aguarde terminar.');
     try {
       res.json(await rodarVarredura());
     } finally {
-      if (dono !== 'sem-trava') await redis.del(trava).catch(() => undefined);
+      await redis.del(trava).catch(() => undefined);
     }
   }),
 );

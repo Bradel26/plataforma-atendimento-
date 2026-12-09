@@ -14,6 +14,11 @@ import { linkSeguro, marcarJaNaBase, montarConsulta, nomeBloqueado, perfilProvav
 import { buscarNoMaps, cadastrarAchado, fontesDaProspeccao, indiceDaBase } from './prospeccao.service';
 import { alvosDaVarredura, CIDADES_POR_DIA, chaveDoPendente, loteDaVarredura } from './varredura';
 
+/** Uma trava por organização para a rodada automática e o "Rodar agora". */
+export function travaDaVarredura(organizacaoId: string): string {
+  return `org:${organizacaoId}:prospeccao-varredura:rodando`;
+}
+
 const ALVOS = alvosDaVarredura((geo as { municipios: Record<string, { municipio: string }> }).municipios);
 
 export type ResumoDaVarredura = {
@@ -198,7 +203,10 @@ export async function aprovarPendente(id: string): Promise<{ vinculoId: string }
       perfil: p.perfil || undefined,
       detalhe: p.origem === 'SITE_ANTIGO' ? `Achado pela varredura do site de prospecção em ${quando}.` : `Achado pela varredura automática em ${quando}.`,
     });
-    await prisma.prospeccaoPendente.update({ where: { id }, data: { vinculoId: r.vinculoId } });
+    // O cartão já existe: daqui em diante o achado não volta para a fila (seria cartão em dobro).
+    await prisma.prospeccaoPendente.update({ where: { id }, data: { vinculoId: r.vinculoId } }).catch((e: unknown) =>
+      log.warn('prospeccao', 'achado aprovado sem o vínculo anotado', { id, vinculoId: r.vinculoId, motivo: e instanceof Error ? e.message : 'desconhecido' }),
+    );
     return r;
   } catch (e) {
     await prisma.prospeccaoPendente.update({ where: { id }, data: { aprovadoEm: null } }).catch(() => undefined);
