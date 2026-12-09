@@ -99,5 +99,8 @@ describe('chaveDaCidade', () => {
   it('casa o nome da Receita (maiúsculas, sem acento) com a chave do mapa', () => {
     expect(chaveDaCidade('PA', 'MARABA')).toBe('PA|maraba');
     expect(chaveDaCidade('pa', 'Marabá')).toBe('PA|maraba');
+    // a Receita escreve diferente do mapa
+    expect(chaveDaCidade('TO', 'COUTO DE MAGALHAES')).toBe('TO|couto magalhaes');
+    expect(chaveDaCidade('MA', 'PINDARE MIRIM')).toBe('MA|pindare-mirim');
   });
 });

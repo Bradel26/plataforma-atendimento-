@@ -167,7 +167,14 @@ export function gruposDoTermo(termo: string): GrupoReceita[] {
   return ordem.filter((g) => grupos.has(g));
 }
 
+/** Nomes que a Receita escreve diferente do mapa (conferido no arquivo de 2026-11). */
+const NOME_NO_MAPA: Record<string, string> = {
+  'TO|couto de magalhaes': 'TO|couto magalhaes',
+  'MA|pindare mirim': 'MA|pindare-mirim',
+};
+
 /** "PA|maraba": mesma chave das cidades do mapa (`geo-indice.json`). */
 export function chaveDaCidade(uf: string, municipio: string): string {
-  return `${uf.trim().toUpperCase()}|${normalizar(municipio)}`;
+  const chave = `${uf.trim().toUpperCase()}|${normalizar(municipio)}`;
+  return NOME_NO_MAPA[chave] ?? chave;
 }
