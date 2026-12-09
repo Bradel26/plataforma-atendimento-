@@ -33,6 +33,11 @@ describe('lerEstabelecimento', () => {
     });
   });
 
+  it('loja e conserto de celular ficam fora (só satélite, internet e segurança)', () => {
+    expect(lerEstabelecimento(linha({ 11: '4752100' }), municipios)).toBeNull();
+    expect(lerEstabelecimento(linha({ 11: '9512600' }), municipios)).toBeNull();
+  });
+
   it('vale a atividade principal; secundária só conta quando é satélite', () => {
     expect(lerEstabelecimento(linha({ 11: '4711302', 12: '4789099,6130200' }), municipios)).toMatchObject({ cnaePrincipal: '4711302', grupo: 'SATELITE' });
     // supermercado com "comércio de telefonia" ou "segurança" de secundária: fora
@@ -56,7 +61,7 @@ const empresa = (n: Partial<EmpresaReceita>): EmpresaReceita => ({
 describe('escolherDaCidade', () => {
   it('prioridade do CNAE, depois quem tem celular, depois a mais antiga; no máximo N', () => {
     const lista = [
-      empresa({ cnpj: 'a', grupo: 'COMERCIO', prioridade: 3 }),
+      empresa({ cnpj: 'a', grupo: 'SEGURANCA', prioridade: 2 }),
       empresa({ cnpj: 'b', prioridade: 1, telefone: '(94) 3322-1100', inicioAtividade: '2010-01-01' }),
       empresa({ cnpj: 'c', prioridade: 1, inicioAtividade: '2021-01-01' }),
       empresa({ cnpj: 'd', prioridade: 1, inicioAtividade: '2015-01-01' }),
@@ -89,7 +94,7 @@ describe('gruposDoTermo', () => {
     expect(gruposDoTermo('revenda Starlink')).toEqual(['SATELITE', 'TELECOM']);
     expect(gruposDoTermo('instalação de CFTV e câmeras')).toEqual(['SEGURANCA']);
     expect(gruposDoTermo('provedor de internet')).toEqual(['TELECOM']);
-    expect(gruposDoTermo('loja de celular')).toEqual(['REPARO', 'COMERCIO']);
+    expect(gruposDoTermo('loja de celular')).toEqual([]);
     expect(gruposDoTermo('Digisat')).toEqual([]);
     expect(gruposDoTermo('')).toEqual([]);
   });

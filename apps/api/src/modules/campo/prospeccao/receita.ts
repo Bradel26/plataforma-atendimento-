@@ -1,13 +1,13 @@
 /**
  * Prospecção pela base pública de CNPJs da Receita Federal (grátis, sem chave):
  * empresas ativas de PA, TO, MA e GO cuja atividade principal é de satélite,
- * telecom/internet, segurança eletrônica, comércio de telefonia ou reparo de
- * equipamentos de comunicação (satélite vale também como secundária). Regras puras; o arquivo é filtrado fora do servidor
+ * telecom/internet ou segurança eletrônica (satélite vale também como
+ * secundária). Loja e conserto de celular ficaram de fora por decisão de 09/12. Regras puras; o arquivo é filtrado fora do servidor
  * (`scripts/receita/filtrar_cnpj.py`) e importado pela gestão.
  */
 import { normalizar, type Candidato } from './prospeccao';
 
-export type GrupoReceita = 'SATELITE' | 'TELECOM' | 'REPARO' | 'SEGURANCA' | 'COMERCIO';
+export type GrupoReceita = 'SATELITE' | 'TELECOM' | 'SEGURANCA';
 
 /** CNAE (7 dígitos) → grupo, prioridade (1 = mais perto de Starlink) e descrição curta. */
 export const CNAES_DA_PROSPECCAO: Record<string, { grupo: GrupoReceita; prioridade: number; descricao: string }> = {
@@ -19,16 +19,12 @@ export const CNAES_DA_PROSPECCAO: Record<string, { grupo: GrupoReceita; priorida
   '6190699': { grupo: 'TELECOM', prioridade: 1, descricao: 'Telecomunicações (outras)' },
   '8020001': { grupo: 'SEGURANCA', prioridade: 2, descricao: 'Monitoramento de segurança eletrônica' },
   '8020002': { grupo: 'SEGURANCA', prioridade: 2, descricao: 'Serviços de segurança eletrônica (outros)' },
-  '4752100': { grupo: 'COMERCIO', prioridade: 3, descricao: 'Comércio de equipamentos de telefonia e comunicação' },
-  '9512600': { grupo: 'REPARO', prioridade: 4, descricao: 'Reparação de equipamentos de comunicação' },
 };
 
 export const ROTULO_DO_GRUPO: Record<GrupoReceita, string> = {
   SATELITE: 'Satélite',
   TELECOM: 'Telecom / internet',
-  REPARO: 'Reparo de equipamentos de comunicação',
   SEGURANCA: 'Segurança eletrônica',
-  COMERCIO: 'Comércio de telefonia',
 };
 
 export const UFS_DA_RECEITA = new Set(['PA', 'TO', 'MA', 'GO']);
@@ -71,8 +67,8 @@ export function lerEstabelecimento(c: string[], municipios: ReadonlyMap<string, 
   const uf = (c[19] ?? '').trim().toUpperCase();
   if (!UFS_DA_RECEITA.has(uf)) return null;
   const principal = (c[11] ?? '').trim();
-  // Vale a atividade principal. Secundária só quando é satélite: "comércio de telefonia" ou
-  // "segurança" de secundária aparece em supermercado e loja de tudo, e afoga a lista.
+  // Vale a atividade principal. Secundária só quando é satélite: "segurança" ou "telecom"
+  // de secundária aparece em supermercado e loja de tudo, e afoga a lista.
   const secundarios = (c[12] ?? '').split(',').map((s) => s.trim()).filter((k) => CNAES_DA_PROSPECCAO[k]?.grupo === 'SATELITE');
   const casados = [principal, ...secundarios].map((k) => CNAES_DA_PROSPECCAO[k]).filter((x): x is NonNullable<typeof x> => !!x);
   if (!casados.length) return null;
@@ -159,11 +155,7 @@ export function gruposDoTermo(termo: string): GrupoReceita[] {
   }
   if (/internet|provedor|telecom|fibra|\bwifi\b|\brede/.test(t)) grupos.add('TELECOM');
   if (/cftv|camera|seguranca|alarme|monitorament|vigilancia|cerca eletrica/.test(t)) grupos.add('SEGURANCA');
-  if (/celular|telefon|smartphone|assistencia/.test(t)) {
-    grupos.add('REPARO');
-    grupos.add('COMERCIO');
-  }
-  const ordem: GrupoReceita[] = ['SATELITE', 'TELECOM', 'REPARO', 'SEGURANCA', 'COMERCIO'];
+  const ordem: GrupoReceita[] = ['SATELITE', 'TELECOM', 'SEGURANCA'];
   return ordem.filter((g) => grupos.has(g));
 }
 

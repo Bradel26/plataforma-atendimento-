@@ -319,7 +319,7 @@ const empresaReceitaSchema = z.object({
   razaoSocial: z.string().max(200),
   nomeFantasia: z.string().max(200),
   cnaePrincipal: z.string().regex(/^\d{7}$/),
-  grupo: z.enum(['SATELITE', 'TELECOM', 'REPARO', 'SEGURANCA', 'COMERCIO']),
+  grupo: z.enum(['SATELITE', 'TELECOM', 'SEGURANCA']),
   prioridade: z.number().int().min(1).max(9),
   uf: z.string().regex(/^[A-Z]{2}$/),
   municipio: z.string().max(120),
