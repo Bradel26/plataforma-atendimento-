@@ -4,6 +4,7 @@
  * para alguém aprovar (vira parceiro Starlink) ou descartar. Regras puras em
  * `varredura.ts`; o agendamento em `varredura.agendador.ts`.
  */
+import { env } from '../../../env';
 import type { Prisma } from '@prisma/client';
 import { AppError } from '../../../lib/errors';
 import { log } from '../../../lib/log';
@@ -19,9 +20,13 @@ import { alvosDaVarredura, CIDADES_POR_DIA, chaveDoPendente, loteDaVarredura } f
 /** Da base da Receita, quantas empresas de cada cidade entram na fila por dia. */
 export const DA_RECEITA_POR_CIDADE = 3;
 
-/** Google Maps (se houver chave) e a base da Receita (se tiver sido importada). */
+/**
+ * Google Maps (se houver chave) e a base da Receita (se tiver sido importada).
+ * Com o espelho do site de prospecção ligado, o Maps fica com a varredura de lá
+ * (os achados chegam pela fila dela): rodar as duas gastaria a cota em dobro.
+ */
 export async function fontesDaVarredura(): Promise<{ maps: boolean; receita: boolean }> {
-  return { maps: !!fontesDaProspeccao().maps, receita: (await totalDaReceita()) > 0 };
+  return { maps: !!fontesDaProspeccao().maps && !env.SITE_ANTIGO_URL, receita: (await totalDaReceita()) > 0 };
 }
 
 /** Uma trava por organização para a rodada automática e o "Rodar agora". */

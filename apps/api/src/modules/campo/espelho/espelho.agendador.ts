@@ -1,0 +1,94 @@
+import { env } from '../../../env';
+import { prismaSemIsolamento } from '../../../lib/prisma';
+import { redis } from '../../../lib/redis';
+import { comOrganizacao, semOrganizacao } from '../../../lib/tenant';
+import { registrarErro } from '../../../lib/redacao';
+import { criarClienteSiteAntigo } from './cliente';
+import { rodarEspelho, type ResumoEspelho } from './espelho.service';
+
+const MEIA_HORA = 30 * 60 * 1000;
+
+/** As três variáveis do site de prospecção. Sem elas o espelho não existe. */
+export function configDoEspelho(): { url: string; usuario: string; senha: string } | null {
+  const { SITE_ANTIGO_URL: url, SITE_ANTIGO_USUARIO: usuario, SITE_ANTIGO_SENHA: senha } = env;
+  return url && usuario && senha ? { url, usuario, senha } : null;
+}
+
+/** Uma rodada por organização de cada vez (agendador e "Rodar agora"). */
+export function travaDoEspelho(organizacaoId: string): string {
+  return `org:${organizacaoId}:espelho-site:rodando`;
+}
+
+/**
+ * Espelho do site de prospecção, de meia em meia hora (spec 2026-12-09).
+ * Só roda com as três variáveis do site. Há uma única configuração de site,
+ * então só entra a organização ativa que já tem cartões Starlink. Não filtra
+ * por usuarios_operacoes (mesma lição de a1fc4fb: aquela tabela guarda só
+ * exceções).
+ */
+export function agendarEspelhoSiteAntigo() {
+  if (!configDoEspelho()) return;
+  setTimeout(() => void rodarEspelhoDasOrganizacoes(), 180_000).unref();
+  setInterval(() => void rodarEspelhoDasOrganizacoes(), MEIA_HORA).unref();
+}
+
+export class EspelhoIndisponivel extends Error {
+  constructor(public readonly codigo: 'ESPELHO_SEM_CONFIG' | 'ESPELHO_SEM_TRAVA' | 'ESPELHO_RODANDO' | 'ESPELHO_SEM_ADMIN') {
+    super(codigo);
+    this.name = 'EspelhoIndisponivel';
+  }
+}
+
+/**
+ * Uma rodada numa organização: com a trava, no contexto do ADMIN ativo mais
+ * antigo (as políticas de visibilidade exigem usuário e o admin vê a carteira
+ * toda). Simula enquanto ESPELHO_GRAVAR=false.
+ */
+export async function rodarEspelhoDaOrganizacao(organizacaoId: string): Promise<ResumoEspelho> {
+  const config = configDoEspelho();
+  if (!config) throw new EspelhoIndisponivel('ESPELHO_SEM_CONFIG');
+  const admin = await semOrganizacao('espelho do site de prospecção: usuário técnico', () =>
+    prismaSemIsolamento.user.findFirst({
+      where: { organizacaoId, perfil: 'ADMIN', ativo: true },
+      orderBy: { criadoEm: 'asc' },
+      select: { id: true, perfil: true },
+    }),
+  );
+  if (!admin) throw new EspelhoIndisponivel('ESPELHO_SEM_ADMIN');
+  const trava = travaDoEspelho(organizacaoId);
+  const dono = await redis.set(trava, String(process.pid), 'EX', MEIA_HORA / 1000, 'NX').catch(() => {
+    throw new EspelhoIndisponivel('ESPELHO_SEM_TRAVA');
+  });
+  if (!dono) throw new EspelhoIndisponivel('ESPELHO_RODANDO');
+  try {
+    return await comOrganizacao(organizacaoId, () => rodarEspelho(criarClienteSiteAntigo(config), { gravar: env.ESPELHO_GRAVAR }), {
+      id: admin.id,
+      perfil: admin.perfil,
+    });
+  } finally {
+    await redis.del(trava).catch(() => undefined);
+  }
+}
+
+/** Uma conferência do agendador. Erros ficam no log e na `EspelhoExecucao`. */
+export async function rodarEspelhoDasOrganizacoes(): Promise<void> {
+  if (!configDoEspelho()) return;
+  try {
+    const organizacoes = await semOrganizacao('espelho do site de prospecção: organizações com Starlink', () =>
+      prismaSemIsolamento.organizacao.findMany({ where: { ativa: true, credenciamentos: { some: { operacao: 'STARLINK' } } }, select: { id: true } }),
+    );
+    for (const org of organizacoes) {
+      try {
+        const r = await rodarEspelhoDaOrganizacao(org.id);
+        console.log(
+          `[espelho-site] ${org.id}${r.simulacao ? ' (simulação)' : ''}: ${r.empresasDela} empresa(s), ${r.criados} criado(s), ${r.atualizados} atualizado(s), ${r.arquivados} arquivado(s), ${r.contatosNovos} contato(s), ${r.ambiguos} para revisar`,
+        );
+      } catch (err) {
+        if (err instanceof EspelhoIndisponivel && err.codigo === 'ESPELHO_RODANDO') continue;
+        registrarErro(`[espelho-site] falhou (${org.id}):`, err);
+      }
+    }
+  } catch (err) {
+    registrarErro('[espelho-site] falhou:', err);
+  }
+}

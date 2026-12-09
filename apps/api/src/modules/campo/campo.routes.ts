@@ -3,6 +3,8 @@ import { asyncHandler } from '../../http/async-handler';
 import { requireAuth, requireRole } from '../../http/middleware/auth';
 import { limitar } from '../../http/middleware/rate-limit';
 import { AppError, forbidden } from '../../lib/errors';
+import { env } from '../../env';
+import { prisma } from '../../lib/prisma';
 import { redis } from '../../lib/redis';
 import { organizacaoAtual } from '../../lib/tenant';
 import { requireModulo } from '../../lib/modulos';
@@ -10,6 +12,7 @@ import { z } from 'zod';
 import { acessoDoUsuarioAtual, resolverAcesso } from '../esteira/acesso';
 import { limparCachesNasGravacoes } from '../esteira/cachesDaEsteira';
 import { parseFiltros } from '../esteira/filtros';
+import { configDoEspelho, EspelhoIndisponivel, rodarEspelhoDaOrganizacao } from './espelho/espelho.agendador';
 import { fundirCartoes, listarConciliacao, recusarPar } from './conciliacao/conciliacao.service';
 import { mapaDaOperacao } from './mapa/mapa.service';
 import {
@@ -100,6 +103,42 @@ campoRoutes.post(
     const d = recusarSchema.parse(req.body);
     await recusarPar(d.a, d.b, d.observacao);
     res.json({ ok: true });
+  }),
+);
+
+/**
+ * Espelho do site de prospecção: a gestão vê as últimas rodadas (simuladas ou
+ * gravadas) e pode adiantar uma. A rodada roda como o usuário técnico (ADMIN
+ * mais antigo), não como quem clicou: a cópia é da base inteira.
+ */
+const ERROS_DO_ESPELHO: Record<EspelhoIndisponivel['codigo'], [number, string]> = {
+  ESPELHO_SEM_CONFIG: [503, 'O espelho do site de prospecção não está configurado.'],
+  ESPELHO_SEM_TRAVA: [503, 'Não foi possível rodar o espelho agora. Tente de novo em instantes.'],
+  ESPELHO_RODANDO: [409, 'O espelho já está rodando. Aguarde terminar.'],
+  ESPELHO_SEM_ADMIN: [503, 'A organização não tem administrador ativo para rodar o espelho.'],
+};
+
+campoRoutes.get(
+  '/espelho',
+  ...exigirGestaoStarlink,
+  asyncHandler(async (_req, res) => {
+    const execucoes = await prisma.espelhoExecucao.findMany({ orderBy: { iniciadaEm: 'desc' }, take: 10 });
+    res.json({ configurado: configDoEspelho() != null, gravando: env.ESPELHO_GRAVAR, execucoes });
+  }),
+);
+
+campoRoutes.post(
+  '/espelho/rodar',
+  ...exigirGestaoStarlink,
+  limparCachesNasGravacoes,
+  asyncHandler(async (_req, res) => {
+    try {
+      res.json(await rodarEspelhoDaOrganizacao(organizacaoAtual()));
+    } catch (err) {
+      if (!(err instanceof EspelhoIndisponivel)) throw err;
+      const [status, mensagem] = ERROS_DO_ESPELHO[err.codigo];
+      throw new AppError(status, err.codigo, mensagem);
+    }
   }),
 );
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ETAPAS } from './catalogo';
-import { planejarEspelho, type PontoDePartida } from './importacao';
+import { CAMPOS_ESPELHADOS, camposEspelhadosNaEdicao, planejarEspelho, type PontoDePartida } from './importacao';
 import { CAMPOS_STARLINK_VAZIO, type CamposStarlink } from './starlink';
 import { CAMPOS_TIM_VAZIO } from './tim';
-import type { CartaoEspelhado } from '../campo/espelho/mapear';
+import { mapearEmpresa, type CartaoEspelhado } from '../campo/espelho/mapear';
 
 /*
  * Plano da gravação espelhada (cópia fiel do site de prospecção): os campos
@@ -71,5 +71,34 @@ describe('planejarEspelho', () => {
 
   it('cartão novo (Aguardando) vai direto para a etapa derivada dos campos dela', () => {
     expect(planejarEspelho(ponto({}, 'SL_AGUARDANDO'), cartao(contratoAssinado), null).movimento?.para.chave).toBe('SL_CONTRATO');
+  });
+});
+
+describe('camposEspelhadosNaEdicao — trava de edição em cartão espelhado', () => {
+  it('editar statusComercial é campo espelhado', () => {
+    expect(camposEspelhadosNaEdicao({ campos: { statusComercial: 'Pronto para venda' } })).toEqual(['statusComercial']);
+  });
+
+  it('observações e próxima ação vêm da ficha dela', () => {
+    expect(camposEspelhadosNaEdicao({ campos: {}, observacoes: 'x', proximaAcao: 'Ligar', proximaAcaoEm: '2026-12-12' })).toEqual(['observacoes', 'proximaAcao', 'proximaAcaoEm']);
+  });
+
+  it('responsável e justificativa seguem livres', () => {
+    expect(camposEspelhadosNaEdicao({ campos: {}, responsavelId: 'u-1', justificativa: 'ok' })).toEqual([]);
+  });
+
+  it('campo só da plataforma segue livre', () => {
+    expect(camposEspelhadosNaEdicao({ campos: { mei: true, altCnae: false, tipoCaptacao: null } })).toEqual([]);
+  });
+
+  it('todo campo que o espelho grava está na lista travada', () => {
+    const amostras = [
+      { status: 'Aguardando contato' },
+      { status: 'Não interessado', motivo_perda: 'Preço', pendencia_vsm: 'Sem pendência', status_vivensis: 'Aprovado' },
+      { status: 'Pronto para venda', pendencia_vsm: 'Falta treinar', data_primeiro_contato: '2026-12-01' },
+    ];
+    const gravados = [...new Set(amostras.flatMap((a) => Object.keys(mapearEmpresa({ id: 1, atualizado_em: '', ...a }).campos)))];
+    expect(gravados.length).toBeGreaterThan(40);
+    expect(gravados.filter((c) => !CAMPOS_ESPELHADOS.includes(c as never))).toEqual([]);
   });
 });

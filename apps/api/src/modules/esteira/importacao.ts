@@ -10,7 +10,7 @@ import type { ClasseMotivo, Operacao } from '@prisma/client';
 import { AppError } from '../../lib/errors';
 import { MOTIVOS_PERDA, etapa, type ChaveEtapa, type ChaveStarlink, type ChaveTim } from './catalogo';
 import { patchStarlinkParaMovimento, semIndefinidos } from './movimento';
-import { aplicarTravas, derivarEtapaStarlink, perdaSemMotivo, type CamposStarlink } from './starlink';
+import { CAMPOS_STARLINK_VAZIO, aplicarTravas, derivarEtapaStarlink, perdaSemMotivo, type CamposStarlink } from './starlink';
 import { efeitosDeEntradaTim, type CamposTim } from './tim';
 
 /** Uma linha já validada da planilha (ver `validarLinha`), com o responsável resolvido. */
@@ -111,6 +111,32 @@ export function planejarImportacao<E extends EstagioDoPlano>(
 // ---------------------------------------------------------------------------
 
 export const MOTIVO_ESPELHO = 'Espelho do site de prospecção';
+
+/** Campos Starlink que só a plataforma tem: seguem editáveis num cartão espelhado. */
+const SO_DA_PLATAFORMA: ReadonlyArray<keyof CamposStarlink> = ['tipoCaptacao', 'mei', 'altCnae'];
+
+/** Campos Starlink que o espelho sobrescreve a cada mudança da ficha dela. */
+export const CAMPOS_ESPELHADOS = (Object.keys(CAMPOS_STARLINK_VAZIO) as Array<keyof CamposStarlink>).filter((c) => !SO_DA_PLATAFORMA.includes(c));
+
+/**
+ * O que uma edição na plataforma mudaria de dado que vem do site de prospecção
+ * (campos Starlink espelhados, observações, próxima ação). Responsável e
+ * justificativa seguem livres. Vazio = edição permitida num cartão espelhado.
+ */
+export function camposEspelhadosNaEdicao(input: {
+  campos?: object;
+  observacoes?: unknown;
+  proximaAcao?: unknown;
+  proximaAcaoEm?: unknown;
+  responsavelId?: unknown;
+  justificativa?: unknown;
+}): string[] {
+  const campos = Object.entries(input.campos ?? {})
+    .filter(([c, v]) => v !== undefined && (CAMPOS_ESPELHADOS as string[]).includes(c))
+    .map(([c]) => c);
+  const doVinculo = (['observacoes', 'proximaAcao', 'proximaAcaoEm'] as const).filter((c) => input[c] !== undefined);
+  return [...campos, ...doVinculo];
+}
 
 /** O que o espelho entrega de um cartão (ver `modules/campo/espelho/mapear.ts`). */
 export type EntradaDoEspelho = {

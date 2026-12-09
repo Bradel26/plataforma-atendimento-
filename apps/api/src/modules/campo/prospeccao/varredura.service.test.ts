@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { aprovarPendente, descartarPendentes, importarPendentes, rodarVarredura } from './varredura.service';
+import { aprovarPendente, descartarPendentes, fontesDaVarredura, importarPendentes, rodarVarredura } from './varredura.service';
 
 /*
  * Varredura diária sem internet nem banco: o Google Places e o prisma são
@@ -10,7 +10,7 @@ import { aprovarPendente, descartarPendentes, importarPendentes, rodarVarredura 
 
 const { ambiente, estado, pendente, criarVinculo, receita } = vi.hoisted(() => ({
   receita: { total: 0, porCidade: {} as Record<string, unknown[]> },
-  ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string },
+  ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string; SITE_ANTIGO_URL?: string },
   estado: {
     upsert: vi.fn(async () => ({ cursor: 0, termoIdx: 0 })),
     update: vi.fn(async () => ({})),
@@ -53,6 +53,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   delete ambiente.SERPER_API_KEY;
   delete ambiente.PLACES_API_KEY;
+  delete ambiente.SITE_ANTIGO_URL;
   receita.total = 0;
   receita.porCidade = {};
 });
@@ -204,5 +205,14 @@ describe('aprovarPendente depois de criar o cartão', () => {
     pendente.update.mockRejectedValueOnce(new Error('banco caiu'));
     await expect(aprovarPendente('p-1')).resolves.toEqual({ vinculoId: 'v-1' });
     expect(pendente.update).not.toHaveBeenCalledWith({ where: { id: 'p-1' }, data: { aprovadoEm: null } });
+  });
+});
+
+describe('fontesDaVarredura com o espelho do site de prospecção', () => {
+  it('com SITE_ANTIGO_URL a varredura não usa o Maps (a do site dela continua rodando)', async () => {
+    ambiente.SERPER_API_KEY = 'chave';
+    expect((await fontesDaVarredura()).maps).toBe(true);
+    ambiente.SITE_ANTIGO_URL = 'https://site.exemplo';
+    expect((await fontesDaVarredura()).maps).toBe(false);
   });
 });

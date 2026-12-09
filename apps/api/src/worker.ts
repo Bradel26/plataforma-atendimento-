@@ -26,6 +26,7 @@ import { agendarCampanhas } from './modules/campaigns/agendador';
 import { agendarEncerramentoDePresenca } from './modules/users/presenca.agendador';
 import { agendarCicloParceiro } from './modules/crm/cicloParceiro.agendador';
 import { agendarVarreduraProspeccao } from './modules/campo/prospeccao/varredura.agendador';
+import { agendarEspelhoSiteAntigo } from './modules/campo/espelho/espelho.agendador';
 import { agendarReativacao } from './modules/crm/reativacao.agendador';
 import { agendarExpansaoDeSeries } from './modules/crm/seriesAtividades.agendador';
 
@@ -39,6 +40,7 @@ agendarCampanhas();
 agendarEncerramentoDePresenca();
 agendarCicloParceiro();
 agendarVarreduraProspeccao();
+agendarEspelhoSiteAntigo();
 agendarReativacao();
 agendarExpansaoDeSeries();
 

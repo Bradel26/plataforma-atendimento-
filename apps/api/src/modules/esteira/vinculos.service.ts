@@ -19,6 +19,7 @@ import {
   type StatusVendedor,
   type TipoHistoricoEsteira,
 } from '@prisma/client';
+import { env } from '../../env';
 import { prisma, type ClienteDeEscrita } from '../../lib/prisma';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors';
 import { colidiuNoVinculoDeCredenciamento } from '../../lib/erros-prisma';
@@ -47,6 +48,7 @@ import { ETAPAS, MOTIVOS_PERDA, chaveConhecida, etapa, type ChaveEtapa, type Cha
 import type { CriarVinculoInput } from './esteiras.schemas';
 import {
   MOTIVO_ESPELHO,
+  camposEspelhadosNaEdicao,
   MOTIVO_IMPORTACAO,
   planejarEspelho,
   planejarImportacao,
@@ -340,6 +342,17 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
  * Vínculo da operação dentro da carteira do usuário; 404 se de outra operação,
  * fora dela ou arquivado (duplicata da migração — movê-lo criaria um segundo card vivo).
  */
+/**
+ * Cartão espelhado do site de prospecção (enquanto o espelho está ligado): o
+ * dado vem de lá e a edição aqui seria desfeita na próxima rodada. Desligado o
+ * espelho (sem SITE_ANTIGO_URL), tudo volta a ser editável.
+ */
+async function exigirForaDoEspelho(credenciamentoId: string, campos: string[]): Promise<void> {
+  if (!campos.length || !env.SITE_ANTIGO_URL) return;
+  if ((await prisma.espelhoVinculo.count({ where: { credenciamentoId } })) === 0) return;
+  throw new AppError(409, 'CAMPO_ESPELHADO', 'Este dado vem do site de prospecção: altere lá, a plataforma copia em até 30 minutos.', { campos });
+}
+
 async function carregarVisivel(operacao: Operacao, id: string): Promise<VinculoDb> {
   const v = await prisma.credenciamento.findFirst({
     where: { AND: [apenasVisivel(id, await filtroDe(politicaCredenciamentos)), { operacao, arquivadoEm: null }] },
@@ -842,6 +855,7 @@ export async function moverVinculo(
     throw proibido('Esta etapa não pertence a esta esteira');
   }
   const v = await carregarVisivel(operacao, id);
+  if (operacao === 'STARLINK') await exigirForaDoEspelho(v.id, ['etapa']);
   const para = estagioDaChave(v, input.paraChave);
   if (!para || !para.ativa) throw proibido('Esta etapa não está ativa nesta esteira');
 
@@ -940,6 +954,7 @@ export type EditarCamposInput = {
  */
 export async function editarCampos(operacao: Operacao, id: string, input: EditarCamposInput): Promise<VinculoDetalhe> {
   const v = await carregarVisivel(operacao, id);
+  if (operacao === 'STARLINK') await exigirForaDoEspelho(v.id, camposEspelhadosNaEdicao(input));
   await exigirResponsavel(input.responsavelId);
 
   const usuario = usuarioAtual();
