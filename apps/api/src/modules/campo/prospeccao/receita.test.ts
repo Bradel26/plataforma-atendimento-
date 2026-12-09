@@ -33,9 +33,11 @@ describe('lerEstabelecimento', () => {
     });
   });
 
-  it('o CNAE de interesse pode estar entre os secundários', () => {
-    const e = lerEstabelecimento(linha({ 11: '4711302', 12: '4789099,8020001' }), municipios);
-    expect(e).toMatchObject({ cnaePrincipal: '4711302', grupo: 'SEGURANCA', prioridade: 3 });
+  it('vale a atividade principal; secundária só conta quando é satélite', () => {
+    expect(lerEstabelecimento(linha({ 11: '4711302', 12: '4789099,6130200' }), municipios)).toMatchObject({ cnaePrincipal: '4711302', grupo: 'SATELITE' });
+    // supermercado com "comércio de telefonia" ou "segurança" de secundária: fora
+    expect(lerEstabelecimento(linha({ 11: '4711302', 12: '4752100,8020001' }), municipios)).toBeNull();
+    expect(lerEstabelecimento(linha({ 11: '8020001' }), municipios)).toMatchObject({ grupo: 'SEGURANCA', prioridade: 2 });
   });
 
   it('fora: baixada/inapta, outro estado, sem CNAE de interesse', () => {
@@ -54,7 +56,7 @@ const empresa = (n: Partial<EmpresaReceita>): EmpresaReceita => ({
 describe('escolherDaCidade', () => {
   it('prioridade do CNAE, depois quem tem celular, depois a mais antiga; no máximo N', () => {
     const lista = [
-      empresa({ cnpj: 'a', grupo: 'COMERCIO', prioridade: 4 }),
+      empresa({ cnpj: 'a', grupo: 'COMERCIO', prioridade: 3 }),
       empresa({ cnpj: 'b', prioridade: 1, telefone: '(94) 3322-1100', inicioAtividade: '2010-01-01' }),
       empresa({ cnpj: 'c', prioridade: 1, inicioAtividade: '2021-01-01' }),
       empresa({ cnpj: 'd', prioridade: 1, inicioAtividade: '2015-01-01' }),

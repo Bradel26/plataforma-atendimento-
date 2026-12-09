@@ -1,8 +1,8 @@
 /**
  * Prospecção pela base pública de CNPJs da Receita Federal (grátis, sem chave):
- * empresas ativas de PA, TO, MA e GO cujo CNAE (principal ou secundário) é de
- * telecom/satélite, reparo de equipamentos de comunicação, segurança eletrônica
- * ou comércio de telefonia. Regras puras; o arquivo é filtrado fora do servidor
+ * empresas ativas de PA, TO, MA e GO cuja atividade principal é de satélite,
+ * telecom/internet, segurança eletrônica, comércio de telefonia ou reparo de
+ * equipamentos de comunicação (satélite vale também como secundária). Regras puras; o arquivo é filtrado fora do servidor
  * (`scripts/receita/filtrar_cnpj.py`) e importado pela gestão.
  */
 import { normalizar, type Candidato } from './prospeccao';
@@ -17,10 +17,10 @@ export const CNAES_DA_PROSPECCAO: Record<string, { grupo: GrupoReceita; priorida
   '6190601': { grupo: 'TELECOM', prioridade: 1, descricao: 'Telecomunicações: provedor de acesso à internet' },
   '6190602': { grupo: 'TELECOM', prioridade: 1, descricao: 'Telecomunicações: provedor de voz sobre IP' },
   '6190699': { grupo: 'TELECOM', prioridade: 1, descricao: 'Telecomunicações (outras)' },
-  '9512600': { grupo: 'REPARO', prioridade: 2, descricao: 'Reparação de equipamentos de comunicação' },
-  '8020001': { grupo: 'SEGURANCA', prioridade: 3, descricao: 'Monitoramento de segurança eletrônica' },
-  '8020002': { grupo: 'SEGURANCA', prioridade: 3, descricao: 'Serviços de segurança eletrônica (outros)' },
-  '4752100': { grupo: 'COMERCIO', prioridade: 4, descricao: 'Comércio de equipamentos de telefonia e comunicação' },
+  '8020001': { grupo: 'SEGURANCA', prioridade: 2, descricao: 'Monitoramento de segurança eletrônica' },
+  '8020002': { grupo: 'SEGURANCA', prioridade: 2, descricao: 'Serviços de segurança eletrônica (outros)' },
+  '4752100': { grupo: 'COMERCIO', prioridade: 3, descricao: 'Comércio de equipamentos de telefonia e comunicação' },
+  '9512600': { grupo: 'REPARO', prioridade: 4, descricao: 'Reparação de equipamentos de comunicação' },
 };
 
 export const ROTULO_DO_GRUPO: Record<GrupoReceita, string> = {
@@ -71,8 +71,10 @@ export function lerEstabelecimento(c: string[], municipios: ReadonlyMap<string, 
   const uf = (c[19] ?? '').trim().toUpperCase();
   if (!UFS_DA_RECEITA.has(uf)) return null;
   const principal = (c[11] ?? '').trim();
-  const cnaes = [principal, ...(c[12] ?? '').split(',').map((s) => s.trim())].filter(Boolean);
-  const casados = cnaes.map((k) => CNAES_DA_PROSPECCAO[k]).filter((x): x is NonNullable<typeof x> => !!x);
+  // Vale a atividade principal. Secundária só quando é satélite: "comércio de telefonia" ou
+  // "segurança" de secundária aparece em supermercado e loja de tudo, e afoga a lista.
+  const secundarios = (c[12] ?? '').split(',').map((s) => s.trim()).filter((k) => CNAES_DA_PROSPECCAO[k]?.grupo === 'SATELITE');
+  const casados = [principal, ...secundarios].map((k) => CNAES_DA_PROSPECCAO[k]).filter((x): x is NonNullable<typeof x> => !!x);
   if (!casados.length) return null;
   const melhor = casados.reduce((a, b) => (b.prioridade < a.prioridade ? b : a));
   const tel1 = formatarTelefone(c[21] ?? '', c[22] ?? '');
