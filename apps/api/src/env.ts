@@ -71,7 +71,9 @@ const schema = z.object({
   SERPER_API_KEY: z.string().min(10).optional(),
   // Google Places (Text Search): fonte do Maps na Prospecção e na varredura diária (cota grátis mensal).
   PLACES_API_KEY: z.string().min(10).optional(),
-  // Espelho do site de prospecção (só leitura). Sem as três, o espelho não roda.
+  // Espelho do site de prospecção (só leitura). Sem as quatro, o espelho não roda.
+  // A organização é explícita: os dados do site só podem entrar nela.
+  ESPELHO_ORGANIZACAO_ID: z.string().min(1).optional(),
   SITE_ANTIGO_URL: z.string().url().optional(),
   SITE_ANTIGO_USUARIO: z.string().min(1).optional(),
   SITE_ANTIGO_SENHA: z.string().min(1).optional(),

@@ -8,10 +8,13 @@ import { rodarEspelho, type ResumoEspelho } from './espelho.service';
 
 const MEIA_HORA = 30 * 60 * 1000;
 
-/** As três variáveis do site de prospecção. Sem elas o espelho não existe. */
-export function configDoEspelho(): { url: string; usuario: string; senha: string } | null {
-  const { SITE_ANTIGO_URL: url, SITE_ANTIGO_USUARIO: usuario, SITE_ANTIGO_SENHA: senha } = env;
-  return url && usuario && senha ? { url, usuario, senha } : null;
+/**
+ * As variáveis do site de prospecção e a organização dona dos dados dele. Sem
+ * elas o espelho não existe; os dados do site nunca entram em outra organização.
+ */
+export function configDoEspelho(): { organizacaoId: string; url: string; usuario: string; senha: string } | null {
+  const { ESPELHO_ORGANIZACAO_ID: organizacaoId, SITE_ANTIGO_URL: url, SITE_ANTIGO_USUARIO: usuario, SITE_ANTIGO_SENHA: senha } = env;
+  return organizacaoId && url && usuario && senha ? { organizacaoId, url, usuario, senha } : null;
 }
 
 /** Uma rodada por organização de cada vez (agendador e "Rodar agora"). */
@@ -21,8 +24,8 @@ export function travaDoEspelho(organizacaoId: string): string {
 
 /**
  * Espelho do site de prospecção, de meia em meia hora (spec 2026-12-09).
- * Só roda com as três variáveis do site. Há uma única configuração de site,
- * então só entra a organização ativa que já tem cartões Starlink. Não filtra
+ * Só roda com as variáveis do site e só na organização ESPELHO_ORGANIZACAO_ID,
+ * se estiver ativa e já tiver cartões Starlink. Não filtra
  * por usuarios_operacoes (mesma lição de a1fc4fb: aquela tabela guarda só
  * exceções).
  */
@@ -33,7 +36,7 @@ export function agendarEspelhoSiteAntigo() {
 }
 
 export class EspelhoIndisponivel extends Error {
-  constructor(public readonly codigo: 'ESPELHO_SEM_CONFIG' | 'ESPELHO_SEM_TRAVA' | 'ESPELHO_RODANDO' | 'ESPELHO_SEM_ADMIN') {
+  constructor(public readonly codigo: 'ESPELHO_SEM_CONFIG' | 'ESPELHO_OUTRA_ORGANIZACAO' | 'ESPELHO_SEM_TRAVA' | 'ESPELHO_RODANDO' | 'ESPELHO_SEM_ADMIN') {
     super(codigo);
     this.name = 'EspelhoIndisponivel';
   }
@@ -47,6 +50,7 @@ export class EspelhoIndisponivel extends Error {
 export async function rodarEspelhoDaOrganizacao(organizacaoId: string): Promise<ResumoEspelho> {
   const config = configDoEspelho();
   if (!config) throw new EspelhoIndisponivel('ESPELHO_SEM_CONFIG');
+  if (organizacaoId !== config.organizacaoId) throw new EspelhoIndisponivel('ESPELHO_OUTRA_ORGANIZACAO');
   const admin = await semOrganizacao('espelho do site de prospecção: usuário técnico', () =>
     prismaSemIsolamento.user.findFirst({
       where: { organizacaoId, perfil: 'ADMIN', ativo: true },
@@ -72,10 +76,11 @@ export async function rodarEspelhoDaOrganizacao(organizacaoId: string): Promise<
 
 /** Uma conferência do agendador. Erros ficam no log e na `EspelhoExecucao`. */
 export async function rodarEspelhoDasOrganizacoes(): Promise<void> {
-  if (!configDoEspelho()) return;
+  const config = configDoEspelho();
+  if (!config) return;
   try {
     const organizacoes = await semOrganizacao('espelho do site de prospecção: organizações com Starlink', () =>
-      prismaSemIsolamento.organizacao.findMany({ where: { ativa: true, credenciamentos: { some: { operacao: 'STARLINK' } } }, select: { id: true } }),
+      prismaSemIsolamento.organizacao.findMany({ where: { id: config.organizacaoId, ativa: true, credenciamentos: { some: { operacao: 'STARLINK' } } }, select: { id: true } }),
     );
     for (const org of organizacoes) {
       try {

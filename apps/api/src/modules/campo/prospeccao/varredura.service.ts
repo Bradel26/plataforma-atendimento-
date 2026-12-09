@@ -26,7 +26,7 @@ export const DA_RECEITA_POR_CIDADE = 3;
  * (os achados chegam pela fila dela): rodar as duas gastaria a cota em dobro.
  */
 export async function fontesDaVarredura(): Promise<{ maps: boolean; receita: boolean }> {
-  return { maps: !!fontesDaProspeccao().maps && !env.SITE_ANTIGO_URL, receita: (await totalDaReceita()) > 0 };
+  return { maps: !!fontesDaProspeccao().maps && !(env.SITE_ANTIGO_URL && env.ESPELHO_ORGANIZACAO_ID === organizacaoAtual()), receita: (await totalDaReceita()) > 0 };
 }
 
 /** Uma trava por organização para a rodada automática e o "Rodar agora". */

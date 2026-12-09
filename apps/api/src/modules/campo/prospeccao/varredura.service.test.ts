@@ -10,7 +10,7 @@ import { aprovarPendente, descartarPendentes, fontesDaVarredura, importarPendent
 
 const { ambiente, estado, pendente, criarVinculo, receita } = vi.hoisted(() => ({
   receita: { total: 0, porCidade: {} as Record<string, unknown[]> },
-  ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string; SITE_ANTIGO_URL?: string },
+  ambiente: {} as { SERPER_API_KEY?: string; PLACES_API_KEY?: string; SITE_ANTIGO_URL?: string; ESPELHO_ORGANIZACAO_ID?: string },
   estado: {
     upsert: vi.fn(async () => ({ cursor: 0, termoIdx: 0 })),
     update: vi.fn(async () => ({})),
@@ -54,6 +54,7 @@ beforeEach(() => {
   delete ambiente.SERPER_API_KEY;
   delete ambiente.PLACES_API_KEY;
   delete ambiente.SITE_ANTIGO_URL;
+  delete ambiente.ESPELHO_ORGANIZACAO_ID;
   receita.total = 0;
   receita.porCidade = {};
 });
@@ -213,6 +214,14 @@ describe('fontesDaVarredura com o espelho do site de prospecção', () => {
     ambiente.SERPER_API_KEY = 'chave';
     expect((await fontesDaVarredura()).maps).toBe(true);
     ambiente.SITE_ANTIGO_URL = 'https://site.exemplo';
+    ambiente.ESPELHO_ORGANIZACAO_ID = 'org-1';
     expect((await fontesDaVarredura()).maps).toBe(false);
+  });
+
+  it('outra organização segue com o Maps', async () => {
+    ambiente.SERPER_API_KEY = 'chave';
+    ambiente.SITE_ANTIGO_URL = 'https://site.exemplo';
+    ambiente.ESPELHO_ORGANIZACAO_ID = 'org-dona-do-site';
+    expect((await fontesDaVarredura()).maps).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { rodarEspelhoDasOrganizacoes } from './espelho.agendador';
+import { rodarEspelhoDaOrganizacao, rodarEspelhoDasOrganizacoes } from './espelho.agendador';
 
 /*
  * Quem entra na rodada do espelho: só com as três variáveis do site, só a
@@ -9,7 +9,7 @@ import { rodarEspelhoDasOrganizacoes } from './espelho.agendador';
  */
 
 const { ambiente, org, rodar, redis, contexto } = vi.hoisted(() => ({
-  ambiente: {} as { SITE_ANTIGO_URL?: string; SITE_ANTIGO_USUARIO?: string; SITE_ANTIGO_SENHA?: string; ESPELHO_GRAVAR: boolean },
+  ambiente: {} as { SITE_ANTIGO_URL?: string; SITE_ANTIGO_USUARIO?: string; SITE_ANTIGO_SENHA?: string; ESPELHO_ORGANIZACAO_ID?: string; ESPELHO_GRAVAR: boolean },
   org: { id: 'org-1', ativa: true, temStarlink: true, admin: { id: 'u-admin', perfil: 'ADMIN' } as { id: string; perfil: string } | null },
   rodar: vi.fn(async () => ({ simulacao: true, empresasDela: 3, criados: 1, atualizados: 1, arquivados: 0, contatosNovos: 0, pendentesNovos: 0, pendentesRemovidos: 0, ambiguos: 0, semResponsavel: [] })),
   redis: { set: vi.fn(async () => 'OK' as string | null), del: vi.fn(async () => 1) },
@@ -20,8 +20,9 @@ vi.mock('../../../env', () => ({ env: ambiente }));
 vi.mock('../../../lib/prisma', () => ({
   prismaSemIsolamento: {
     organizacao: {
-      findMany: vi.fn(async ({ where }: { where: { ativa?: boolean; credenciamentos?: { some: { operacao: string } } } }) => {
+      findMany: vi.fn(async ({ where }: { where: { id?: string; ativa?: boolean; credenciamentos?: { some: { operacao: string } } } }) => {
         if (where.ativa !== true || !org.ativa) return [];
+        if (where.id !== undefined && where.id !== org.id) return [];
         if (where.credenciamentos?.some.operacao === 'STARLINK' && !org.temStarlink) return [];
         return [{ id: org.id }];
       }),
@@ -43,7 +44,7 @@ vi.mock('./espelho.service', () => ({ rodarEspelho: rodar }));
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(ambiente, { SITE_ANTIGO_URL: 'https://site.exemplo', SITE_ANTIGO_USUARIO: 'espelho', SITE_ANTIGO_SENHA: 'x', ESPELHO_GRAVAR: false });
+  Object.assign(ambiente, { SITE_ANTIGO_URL: 'https://site.exemplo', SITE_ANTIGO_USUARIO: 'espelho', SITE_ANTIGO_SENHA: 'x', ESPELHO_ORGANIZACAO_ID: 'org-1', ESPELHO_GRAVAR: false });
   org.ativa = true;
   org.temStarlink = true;
   org.admin = { id: 'u-admin', perfil: 'ADMIN' };
@@ -63,6 +64,24 @@ describe('rodarEspelhoDasOrganizacoes', () => {
     delete ambiente.SITE_ANTIGO_SENHA;
     await rodarEspelhoDasOrganizacoes();
     expect(rodar).not.toHaveBeenCalled();
+  });
+
+  it('sem ESPELHO_ORGANIZACAO_ID não roda', async () => {
+    delete ambiente.ESPELHO_ORGANIZACAO_ID;
+    await rodarEspelhoDasOrganizacoes();
+    expect(rodar).not.toHaveBeenCalled();
+  });
+
+  it('só a organização configurada roda (outra com Starlink fica de fora)', async () => {
+    ambiente.ESPELHO_ORGANIZACAO_ID = 'org-dona-do-site';
+    await rodarEspelhoDasOrganizacoes();
+    expect(rodar).not.toHaveBeenCalled();
+  });
+
+  it('"Rodar agora" de outra organização é recusado', async () => {
+    await expect(rodarEspelhoDaOrganizacao('org-intrusa')).rejects.toMatchObject({ codigo: 'ESPELHO_OUTRA_ORGANIZACAO' });
+    expect(rodar).not.toHaveBeenCalled();
+    expect(redis.set).not.toHaveBeenCalled();
   });
 
   it('trava ocupada não roda', async () => {

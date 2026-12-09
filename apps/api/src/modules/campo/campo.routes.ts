@@ -113,6 +113,7 @@ campoRoutes.post(
  */
 const ERROS_DO_ESPELHO: Record<EspelhoIndisponivel['codigo'], [number, string]> = {
   ESPELHO_SEM_CONFIG: [503, 'O espelho do site de prospecção não está configurado.'],
+  ESPELHO_OUTRA_ORGANIZACAO: [403, 'O espelho do site de prospecção não pertence a esta organização.'],
   ESPELHO_SEM_TRAVA: [503, 'Não foi possível rodar o espelho agora. Tente de novo em instantes.'],
   ESPELHO_RODANDO: [409, 'O espelho já está rodando. Aguarde terminar.'],
   ESPELHO_SEM_ADMIN: [503, 'A organização não tem administrador ativo para rodar o espelho.'],
@@ -123,7 +124,7 @@ campoRoutes.get(
   ...exigirGestaoStarlink,
   asyncHandler(async (_req, res) => {
     const execucoes = await prisma.espelhoExecucao.findMany({ orderBy: { iniciadaEm: 'desc' }, take: 10 });
-    res.json({ configurado: configDoEspelho() != null, gravando: env.ESPELHO_GRAVAR, execucoes });
+    res.json({ configurado: configDoEspelho()?.organizacaoId === organizacaoAtual(), gravando: env.ESPELHO_GRAVAR, execucoes });
   }),
 );
 
