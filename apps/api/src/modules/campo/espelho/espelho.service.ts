@@ -41,6 +41,8 @@ export class ErroEspelho extends Error {
 const FRACAO_MINIMA = 0.8;
 const LOTE_CONTATOS = 60;
 const AUTOR_PADRAO = 'site';
+/** Prefixo que uma migração põe no `atualizado_em_dela` para regravar o cartão sem refazer os contatos. */
+const REGRAVAR = 'REGRAVAR:';
 
 type Pendencia = { idDela: number; nome: string; candidatos: string[]; motivo?: string };
 
@@ -177,9 +179,11 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
       const ja = vinculoDe.get(idDela);
       // Sem mudança na ficha dela, salvo cartão arquivado (lista cortada numa rodada anterior): esse volta.
       if (ja && ja.atualizadoEmDela === e.atualizado_em && !ja.credenciamento?.arquivadoEm) continue;
+      // Marcado por migração ("REGRAVAR:<atualizado_em>"): só o cartão é regravado; os contatos dessa versão já vieram.
+      const soRegravar = !!ja && ja.atualizadoEmDela === `${REGRAVAR}${e.atualizado_em}`;
       const responsavelId = casarResponsavel(cartao.responsavelNome, usuarios);
       if (cartao.responsavelNome && !responsavelId) semResponsavel.add(cartao.responsavelNome);
-      const comContatos = lote > 0;
+      const comContatos = !soRegravar && lote > 0;
       if (comContatos) lote -= 1;
 
       if (simular) {
@@ -207,6 +211,10 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
         create: { idSiteAntigo: idDela, credenciamentoId: feito.id, atualizadoEmDela: null },
         update: { credenciamentoId: feito.id, atualizadoEmDela: null },
       });
+      if (soRegravar) {
+        await prisma.espelhoVinculo.update({ where: chave, data: { atualizadoEmDela: e.atualizado_em } });
+        continue;
+      }
       if (!comContatos) continue;
       // Erro do site (sem acesso, fora do ar, login) para a rodada: não é problema desta empresa.
       r.contatosNovos += await copiarContatos(cliente, idDela, feito.id, false);

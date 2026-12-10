@@ -3,6 +3,8 @@
  * os nossos, calculados dos cartões espelhados. Roda a cada rodada do espelho
  * (só gravando) e fica na `EspelhoExecucao` — a gestão vê se os painéis batem.
  */
+import { SEGMENTOS } from '../../esteira/starlink';
+import { STATUS_SITE } from './classes';
 import type { RespostaDashboard } from './dashboard';
 
 /** Só o que a conferência lê do `/api/dashboard` dela (o resto é ignorado). */
@@ -58,6 +60,21 @@ function porChave(painel: string, dela: Record<string, unknown> | undefined, nos
   });
 }
 
+const ROTULOS_DE_SEGMENTO = new Set<string>(Object.values(SEGMENTOS));
+
+/** Só os 5 status do site (vazio e status antigos dela não têm par aqui). */
+const soStatusDoSite = (o: Record<string, number> | undefined) => Object.fromEntries(STATUS_SITE.map((st) => [st, o?.[st] ?? 0]));
+
+/** Segmento de texto livre dela vira "—", como fica no cartão (o espelho só reconhece os rótulos da lista). */
+function segmentosDela(o: Record<string, unknown> | undefined): Record<string, number> {
+  const r: Record<string, number> = {};
+  for (const [k, v] of Object.entries(o ?? {})) {
+    const chave = ROTULOS_DE_SEGMENTO.has(k.trim()) ? k.trim() : '—';
+    r[chave] = (r[chave] ?? 0) + num(v);
+  }
+  return r;
+}
+
 const um = (painel: string, chave: string, dela: unknown, nossa: number): Diferenca[] =>
   num(dela) === nossa ? [] : [{ painel, chave, dela: num(dela), nossa }];
 
@@ -94,13 +111,13 @@ export function compararDashboard(dela: DashboardDela, nossa: RespostaDashboard)
       },
       nossa.statusVsm,
     ),
-    ...porChave('Por status', dela.por_status, nossa.porStatus),
+    ...porChave('Por status', soStatusDoSite(dela.por_status), soStatusDoSite(nossa.porStatus)),
     ...porChave('Por UF', dela.por_uf, nossa.porUf),
     ...porChave('Venda por UF', dela.vendas_por_uf, nossa.vendasPorUf),
     ...porChave('Venda por consultor', dela.vendas_por_consultor, nossa.vendasPorConsultor),
     ...porChave('Por faixa', dela.por_faixa, Object.fromEntries(nossa.porFaixa)),
     ...um('Por faixa', 'Sem faixa', dela.sem_faixa, nossa.semFaixa),
-    ...porChave('Por segmento', dela.por_segmento, Object.fromEntries(nossa.porSegmento)),
+    ...porChave('Por segmento', segmentosDela(dela.por_segmento), Object.fromEntries(nossa.porSegmento)),
     ...porChave('Cobertura VSM', mapDela, mapNossa),
     ...porChave('Cobertura VSM (formulário)', formDela, formNossa),
     ...porChave(

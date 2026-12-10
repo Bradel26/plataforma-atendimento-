@@ -49,6 +49,8 @@ export type LinhaPainel = {
   situacaoCadastro: string | null;
   trabalhaTelecom: boolean | null;
   jaStarlink: boolean | null;
+  /** Cartão espelhado do site dela (decide se a série de leads dela vale para a tela). */
+  espelhado?: boolean;
 };
 
 export type ChipsDashboard = {

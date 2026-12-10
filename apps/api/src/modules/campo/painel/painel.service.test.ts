@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { buscar, whereDaConsulta } = vi.hoisted(() => ({ buscar: vi.fn(), whereDaConsulta: vi.fn() }));
+const { buscar, whereDaConsulta, execucoes } = vi.hoisted(() => ({ buscar: vi.fn(), whereDaConsulta: vi.fn(), execucoes: vi.fn() }));
 
-vi.mock('../../../lib/prisma', () => ({ prisma: { credenciamento: { findMany: buscar } } }));
+vi.mock('../../../lib/prisma', () => ({ prisma: { credenciamento: { findMany: buscar }, espelhoExecucao: { findMany: execucoes } } }));
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => ({ id: 'u-1' }) }));
 vi.mock('../../esteira/consultas.service', () => ({ whereDaConsulta }));
 
-import { conferirComOSite, empresasDoCartao, linhasDoPainel, parseChips, parseCartao } from './painel.service';
+import { invalidarCachesDaEsteira } from '../../esteira/cachesDaEsteira';
+import { conferirComOSite, dashboardDoCampo, empresasDoCartao, linhasDoPainel, parseChips, parseCartao } from './painel.service';
 
 const cartao = (id: string, starlink: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => ({
   id,
@@ -22,6 +23,9 @@ beforeEach(() => {
   buscar.mockReset();
   whereDaConsulta.mockReset();
   whereDaConsulta.mockResolvedValue({ CARTEIRA: true });
+  execucoes.mockReset();
+  execucoes.mockResolvedValue([]);
+  invalidarCachesDaEsteira();
 });
 
 describe('linhasDoPainel', () => {
@@ -80,5 +84,30 @@ describe('conferirComOSite', () => {
     expect(c.diferencas).toContainEqual({ painel: 'Total', chave: 'total', dela: 2, nossa: 1 });
     expect(c.leadsPorMes).toEqual({ '2026-12': 30 });
     expect(c.erro).toBeUndefined();
+  });
+});
+
+describe('dashboardDoCampo — leads do site', () => {
+  const mes = new Date().toISOString().slice(0, 7);
+  const espelhado = (id: string) => cartao(id, { statusComercial: 'Em atendimento' }, { espelhoVinculos: [{ id: 'v-' + id }] });
+  const leadsDoMes = (d: Awaited<ReturnType<typeof dashboardDoCampo>>) => d.serieMensal.find((m) => m.mes === mes)?.leads;
+  const boa = { conferencia: { em: 'x', total: { dela: 2, nossa: 2 }, diferencas: [], leadsPorMes: { [mes]: 500 } } };
+
+  it('quem vê a base espelhada inteira, sem chips, usa a série de leads da última conferência que trouxe dados (pula a que falhou)', async () => {
+    buscar.mockResolvedValue([espelhado('a'), espelhado('b')]);
+    execucoes.mockResolvedValue([{ conferencia: { em: 'y', total: null, diferencas: [], leadsPorMes: null, erro: 'FORA_DO_AR' } }, boa]);
+    expect(leadsDoMes(await dashboardDoCampo({}))).toBe(500);
+  });
+
+  it('carteira menor que a base espelhada conta os leads dos próprios cartões', async () => {
+    buscar.mockResolvedValue([espelhado('a')]);
+    execucoes.mockResolvedValue([boa]);
+    expect(leadsDoMes(await dashboardDoCampo({}))).not.toBe(500);
+  });
+
+  it('com chips ativos conta os leads dos cartões filtrados', async () => {
+    buscar.mockResolvedValue([espelhado('a'), espelhado('b')]);
+    execucoes.mockResolvedValue([boa]);
+    expect(leadsDoMes(await dashboardDoCampo({ status: ['Em atendimento'] }))).not.toBe(500);
   });
 });

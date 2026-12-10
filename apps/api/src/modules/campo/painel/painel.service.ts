@@ -21,6 +21,7 @@ const SELECAO = {
   contato: { select: { nome: true, telefone: true, cidade: true, uf: true } },
   conta: { select: { nome: true, cidade: true, uf: true } },
   responsavel: { select: { nome: true } },
+  espelhoVinculos: { select: { id: true }, take: 1 },
   starlink: {
     select: {
       statusComercial: true,
@@ -74,6 +75,7 @@ function paraLinha(v: CartaoDb): LinhaPainel {
     situacaoCadastro: s?.situacaoCadastro ? SITUACOES_CADASTRO[s.situacaoCadastro] : null,
     trabalhaTelecom: s?.trabalhaTelecom ?? null,
     jaStarlink: s?.jaStarlink ?? null,
+    espelhado: (v.espelhoVinculos?.length ?? 0) > 0,
   };
 }
 
@@ -156,22 +158,31 @@ const dashboardEmCache = cacheDaEsteira<RespostaDashboard>();
  * substitui a série de leads por um volume digitado à mão, que só aparece no
  * `/api/dashboard` dela.
  */
-async function leadsManuaisDoSite(): Promise<Record<string, number> | null> {
-  const ultima = await prisma.espelhoExecucao.findFirst({
+async function leadsManuaisDoSite(): Promise<{ leads: Record<string, number>; espelhados: number } | null> {
+  // A última conferência QUE TROUXE DADOS: uma que falhou (site fora do ar) não apaga a série.
+  const recentes = await prisma.espelhoExecucao.findMany({
     where: { conferencia: { not: Prisma.DbNull } },
     orderBy: { iniciadaEm: 'desc' },
+    take: 10,
     select: { conferencia: true },
   });
-  const leads = (ultima?.conferencia as { leadsPorMes?: Record<string, number> | null } | null)?.leadsPorMes;
-  return leads && Object.keys(leads).length ? leads : null;
+  for (const { conferencia } of recentes) {
+    const c = conferencia as Partial<Conferencia> | null;
+    if (c?.leadsPorMes && Object.keys(c.leadsPorMes).length && c.total) return { leads: c.leadsPorMes, espelhados: c.total.nossa };
+  }
+  return null;
 }
+
+const semChips = (chips: ChipsDashboard) => Object.values(chips).every((v) => !v?.length);
 
 /** Dashboard da carteira do usuário com os chips; 1 minuto em cache (limpo nas gravações da Esteira). */
 export function dashboardDoCampo(chips: ChipsDashboard): Promise<RespostaDashboard> {
   const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${JSON.stringify(chips)}`;
   return dashboardEmCache.obter(chave, async () => {
-    const [linhas, leads] = await Promise.all([linhasDoPainel(), leadsManuaisDoSite()]);
-    return calcularDashboard(filtrarPorChips(linhas, chips), new Date(), leads);
+    const [linhas, doSite] = await Promise.all([linhasDoPainel(), leadsManuaisDoSite()]);
+    // A série dela é da base inteira, sem filtro: só vale para quem vê toda a base espelhada e sem chips.
+    const baseInteira = !!doSite && semChips(chips) && linhas.filter((l) => l.espelhado).length >= doSite.espelhados;
+    return calcularDashboard(filtrarPorChips(linhas, chips), new Date(), baseInteira ? doSite.leads : null);
   });
 }
 

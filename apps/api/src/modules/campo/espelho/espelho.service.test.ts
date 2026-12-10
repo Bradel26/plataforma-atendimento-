@@ -341,4 +341,16 @@ describe('rodarEspelho', () => {
 
     expect(conferirComOSite).not.toHaveBeenCalled();
   });
+
+  it('vínculo marcado para regravar (migração) regrava o cartão sem buscar contatos nem gastar o lote', async () => {
+    empresas = [empresa(1)];
+    db.cartao.findMany.mockResolvedValue([cartaoDb('c-1', '00000001000199', null)]);
+    db.vinculo.findMany.mockResolvedValue([{ idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: 'REGRAVAR:2026-12-09 10:00:00', credenciamento: { arquivadoEm: null } }]);
+
+    await rodarEspelho(cliente, { gravar: true, loteContatos: 0 });
+
+    expect(espelharVinculo.mock.calls[0]![0]).toEqual({ credenciamentoId: 'c-1' });
+    expect(cliente.contatosDa).not.toHaveBeenCalled();
+    expect(db.vinculo.update).toHaveBeenCalledWith(expect.objectContaining({ data: { atualizadoEmDela: '2026-12-09 10:00:00' } }));
+  });
 });

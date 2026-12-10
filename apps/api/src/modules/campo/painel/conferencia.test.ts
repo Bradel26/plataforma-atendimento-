@@ -57,6 +57,16 @@ describe('compararDashboard', () => {
   });
 });
 
+describe('compararDashboard — chaves que só o site tem', () => {
+  it('status vazio ou antigo do site fica fora; segmento de texto livre conta como "—" dos dois lados', () => {
+    const linhas = [linha('a', { segmento: 'Energia solar' }), linha('b')];
+    const dela = delaIgual(linhas);
+    dela.por_status = { ...dela.por_status, '': 3, Contatado: 2 };
+    dela.por_segmento = { 'Energia solar': 1, 'Loja de bike': 1 };
+    expect(compararDashboard(dela, calcularDashboard(linhas, hoje))).toEqual([]);
+  });
+});
+
 describe('leadsDoSite', () => {
   it('mês → leads da série dela; série vazia → null', () => {
     expect(leadsDoSite({ serie_mensal: [{ mes: '2026-11', leads: 40, creds: 2 }, { mes: '2026-12', leads: 0, creds: 0 }] })).toEqual({ '2026-11': 40, '2026-12': 0 });
