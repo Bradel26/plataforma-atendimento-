@@ -19,6 +19,7 @@ import {
   avaliarMudancaStarlink,
   derivarEtapaStarlink,
   FAIXAS_POTENCIAL,
+  PENDENCIAS_VSM,
   patchParaColuna,
   pendenciasDeDadosStarlink,
   sugereDescarte,
@@ -261,10 +262,15 @@ export function etiquetasDoVinculo(operacao: Operacao, campos: CamposTim | Campo
     if (c.dep) etiquetas.push(DEP[c.dep]);
     return etiquetas;
   }
+  // Starlink: primeiro o que o site de prospecção mostra, com os nomes dela.
   const c = campos as CamposStarlink;
-  if (c.tipoCaptacao) etiquetas.push(CAPTACAO[c.tipoCaptacao]);
+  if (c.statusComercial) etiquetas.push(c.statusComercial);
+  if (c.pendenciaVsm && c.pendenciaVsm !== PENDENCIAS_VSM.SEM_CLASSIFICACAO) etiquetas.push(c.pendenciaVsm);
+  if (c.statusVsm) etiquetas.push(c.statusVsm);
+  else if (c.vivensisStatus) etiquetas.push(VIVENSIS[c.vivensisStatus]);
+  // O status VSM dela já diz se está no VSM.
+  if (c.vsm === true && !c.statusVsm) etiquetas.push('VSM');
   if (c.faixaPotencial) etiquetas.push(`Potencial ${FAIXAS_POTENCIAL[c.faixaPotencial]}`);
-  if (c.vsm === true) etiquetas.push('VSM');
-  if (c.vivensisStatus) etiquetas.push(VIVENSIS[c.vivensisStatus]);
+  if (c.tipoCaptacao) etiquetas.push(CAPTACAO[c.tipoCaptacao]);
   return etiquetas;
 }

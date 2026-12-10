@@ -321,10 +321,29 @@ describe('diasParadoEfetivo', () => {
 });
 
 describe('etiquetasDoVinculo', () => {
-  it('Starlink: captação, VSM e Vivensis', () => {
+  it('Starlink sem campos do site: Vivensis, VSM e captação', () => {
     expect(
       etiquetasDoVinculo('STARLINK', sl({ tipoCaptacao: 'LEAD_INBOUND', vsm: true, vivensisStatus: 'PENDENTE' })),
-    ).toEqual(['Lead inbound', 'VSM', 'Vivensis pendente']);
+    ).toEqual(['Vivensis pendente', 'VSM', 'Lead inbound']);
+  });
+  it('Starlink com os campos do site: status comercial, pendência e status VSM com os nomes dela', () => {
+    expect(
+      etiquetasDoVinculo(
+        'STARLINK',
+        sl({
+          statusComercial: 'Em atendimento',
+          pendenciaVsm: 'Falta treinar',
+          statusVsm: 'Aprovado',
+          vivensisStatus: 'APROVADO',
+          vsm: true,
+          faixaPotencial: 'MAIS_10',
+          tipoCaptacao: 'LEAD_INBOUND',
+        }),
+      ),
+    ).toEqual(['Em atendimento', 'Falta treinar', 'Aprovado', 'Potencial 10+ vendas/mês', 'Lead inbound']);
+  });
+  it('Starlink: pendência "Sem classificação" não vira etiqueta', () => {
+    expect(etiquetasDoVinculo('STARLINK', sl({ statusComercial: 'Sem retorno', pendenciaVsm: 'Sem classificação' }))).toEqual(['Sem retorno']);
   });
   it('TIM: tráfego pago e DEP', () => {
     expect(etiquetasDoVinculo('TIM', tim({ flagTrafegoPago: true, dep: 'PARCEIRO' }))).toEqual(['Tráfego pago', 'DEP: Parceiro']);
