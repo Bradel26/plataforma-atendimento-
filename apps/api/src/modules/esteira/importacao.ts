@@ -163,6 +163,23 @@ const DO_VINCULO_ESPELHADOS = ['observacoes', 'proximaAcao', 'proximaAcaoEm'] as
  * `camposEspelhadosNaEdicao`): na Starlink, os campos espelhados mais
  * observações e próxima ação; na TIM, nada.
  */
+/**
+ * Endereço do parceiro segundo a ficha do site dela: o que ela tem e difere do
+ * nosso (a UF do contato costuma ser chutada pelo DDD do telefone). Campo vazio
+ * na ficha dela não apaga o nosso.
+ */
+export function enderecoDoEspelho(
+  atual: { cidade: string | null; uf: string | null },
+  dela: { cidade?: string | null; uf?: string | null },
+): { cidade?: string; uf?: string } {
+  const cidade = dela.cidade?.trim();
+  const uf = dela.uf?.trim().toUpperCase();
+  return {
+    ...(cidade && cidade !== atual.cidade ? { cidade } : {}),
+    ...(uf && uf !== atual.uf ? { uf } : {}),
+  };
+}
+
 export function camposTravadosNoEspelho(operacao: Operacao): string[] {
   return operacao === 'STARLINK' ? [...CAMPOS_ESPELHADOS, ...DO_VINCULO_ESPELHADOS] : [];
 }

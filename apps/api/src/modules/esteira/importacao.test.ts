@@ -2,7 +2,7 @@ import type { Operacao } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../lib/errors';
 import { ETAPAS, type ChaveEtapa } from './catalogo';
-import { planejarImportacao, type EntradaDeImportacao, type EstagioDoPlano, type PontoDePartida } from './importacao';
+import { enderecoDoEspelho, planejarImportacao, type EntradaDeImportacao, type EstagioDoPlano, type PontoDePartida } from './importacao';
 import { CAMPOS_STARLINK_VAZIO, type CamposStarlink } from './starlink';
 import { CAMPOS_TIM_VAZIO, type CamposTim } from './tim';
 
@@ -148,5 +148,18 @@ describe('planejarImportacao — Starlink', () => {
     const plano = planejarImportacao(starlink('SL_EM_ATENDIMENTO', { primeiroContatoEm: AGORA }), entrada({ campos: { vsm: null } }), AGORA);
     expect(plano.movimento).toBeNull();
     expect(plano.vinculo).toEqual({});
+  });
+});
+
+describe('enderecoDoEspelho', () => {
+  it('a UF chutada pelo DDD dá lugar à da ficha dela; cidade igual não muda', () => {
+    expect(enderecoDoEspelho({ cidade: 'Luziânia', uf: 'DF' }, { cidade: 'Luziânia', uf: 'go' })).toEqual({ uf: 'GO' });
+  });
+  it('cidade diferente também segue a dela', () => {
+    expect(enderecoDoEspelho({ cidade: 'Luziania', uf: 'GO' }, { cidade: 'Luziânia', uf: 'GO' })).toEqual({ cidade: 'Luziânia' });
+  });
+  it('campo vazio na ficha dela não apaga o nosso', () => {
+    expect(enderecoDoEspelho({ cidade: 'Bacabal', uf: 'PI' }, { cidade: '  ' })).toEqual({});
+    expect(enderecoDoEspelho({ cidade: null, uf: null }, { uf: 'MA' })).toEqual({ uf: 'MA' });
   });
 });

@@ -49,6 +49,7 @@ import type { CriarVinculoInput } from './esteiras.schemas';
 import {
   MOTIVO_ESPELHO,
   camposEspelhadosNaEdicao,
+  enderecoDoEspelho,
   espelhoAtivo,
   MOTIVO_IMPORTACAO,
   planejarEspelho,
@@ -1389,11 +1390,20 @@ export async function espelharVinculo(alvo: { credenciamentoId: string } | null,
   if (alvo) {
     const v = await prisma.credenciamento.findFirst({ where: { id: alvo.credenciamentoId, operacao: 'STARLINK' }, include: inclusao });
     if (!v) throw notFound('Cartão do espelho não encontrado');
-    const g = gravacaoDe(v);
+    // Cidade/UF da ficha dela no contato e na conta (a UF do contato costuma vir do DDD do telefone).
+    const noContato = enderecoDoEspelho({ cidade: v.contato.cidade, uf: v.contato.uf }, cartao.parceiro);
+    const naConta = v.conta ? enderecoDoEspelho({ cidade: v.conta.cidade, uf: v.conta.uf }, cartao.parceiro) : {};
+    const g: Gravacao = {
+      ...gravacaoDe(v),
+      auditoriaExtra: (Object.keys(noContato) as Array<'cidade' | 'uf'>).map((campo) => ({ campo, de: v.contato[campo], para: noContato[campo]! })),
+    };
     const reativar = v.arquivadoEm != null;
-    if (!g.movimento && auditoriaDaGravacao(v, g).length === 0 && !reativar) return { id: v.id, resultado: 'SEM_MUDANCA' };
+    const mudaEndereco = Object.keys(noContato).length > 0 || Object.keys(naConta).length > 0;
+    if (!g.movimento && auditoriaDaGravacao(v, g).length === 0 && !reativar && !mudaEndereco) return { id: v.id, resultado: 'SEM_MUDANCA' };
     await prisma.$transaction(async (tx) => {
       await gravar(tx, v, g, agora);
+      if (Object.keys(noContato).length) await tx.contact.update({ where: { id: v.contato.id }, data: noContato });
+      if (v.conta && Object.keys(naConta).length) await tx.account.update({ where: { id: v.conta.id }, data: naConta });
       if (reativar) await tx.credenciamento.update({ where: { id: v.id }, data: { arquivadoEm: null } });
     });
     if (g.movimento && estagioIniciaCiclo(g.movimento.para)) await iniciarCicloSemFalhar(v.id);
