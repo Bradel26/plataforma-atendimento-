@@ -12,12 +12,25 @@ describe('normalizarMunicipio', () => {
 });
 
 describe('agregarMapa', () => {
+  it('marcador ganha status, cor e as classes do site; região conta os credenciados (Pronto para venda)', () => {
+    const r = agregarMapa([
+      ponto({ id: 'a', status: 'Em atendimento', pendenciaSite: 'Falta treinar', origemSite: 'Formulário', canal: 'Telecom', responsavelSite: 'Mateus', telefone: '63999990000', jaStarlink: true, faixa: '20+ vendas/mês' }),
+      ponto({ id: 'b', status: 'Pronto para venda' }),
+      ponto({ id: 'c' }),
+    ]);
+    const [a, b, c] = r.marcadores;
+    expect(a).toMatchObject({ status: 'Em atendimento', cor: '#2f6fd0', pendenciaClasse: 'FALTA_TREINAR', origemClasse: 'FORMULARIO', canal: 'Telecom', responsavelSite: 'Mateus', telefone: '63999990000', jaStarlink: true, faixa: '20+ vendas/mês' });
+    expect(b!.status).toBe('Pronto para venda');
+    expect(c).toMatchObject({ status: null, cor: '#9a948a', pendenciaClasse: 'SEM_CLASSIFICACAO', origemClasse: 'OUTROS', canal: null, responsavelSite: null, telefone: null, jaStarlink: null, faixa: null });
+    expect(r.regioes['PA|Marabá']).toMatchObject({ total: 3, credenciados: 1 });
+  });
+
   it('soma por UF|microrregião, conta os prontos e espalha as bolinhas', () => {
     const r = agregarMapa([
       ponto({ id: 'a', etapa: 'SL_PRONTO_VENDA', responsavel: 'Ana' }),
       ponto({ id: 'b', uf: 'pa', cidade: 'MARABA', etapa: 'SL_AGUARDANDO' }),
     ]);
-    expect(r.regioes['PA|Marabá']).toEqual({ uf: 'PA', microrregiao: 'Marabá', total: 2, prontos: 1 });
+    expect(r.regioes['PA|Marabá']).toEqual({ uf: 'PA', microrregiao: 'Marabá', total: 2, prontos: 1, credenciados: 0 });
     expect(r.max).toBe(2);
     expect(r.semLocalizacao).toBe(0);
     expect(r.marcadores).toHaveLength(2);

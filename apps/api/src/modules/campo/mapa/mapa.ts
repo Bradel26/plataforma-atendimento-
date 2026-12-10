@@ -6,6 +6,7 @@
  * os espalha em volta do ponto, em pixels, para não ficarem um em cima do outro.
  * Função pura: a consulta e a carteira ficam em `mapa.service.ts`.
  */
+import { classeOrigem, classePendencia, corDoStatus, type ClasseOrigem, type ClassePendencia } from '../painel/classes';
 import geo from './geo-indice.json';
 
 /** Status Vivensis do site de prospecção (baldes exclusivos), lido de treinamento + contrato. */
@@ -22,6 +23,18 @@ type CamposDeFiltro = {
   trabalhaTelecom: boolean;
 };
 
+/** O que a tela no formato do site dela usa (textos dela, como o espelho grava). */
+type CamposDoSite = {
+  /** Status comercial dela. */
+  status: string | null;
+  canal: string | null;
+  responsavelSite: string | null;
+  telefone: string | null;
+  jaStarlink: boolean | null;
+  /** Rótulo da faixa de potencial. */
+  faixa: string | null;
+};
+
 export type PontoMapa = {
   id: string;
   nome: string;
@@ -29,9 +42,11 @@ export type PontoMapa = {
   cidade: string | null;
   etapa: string;
   responsavel?: string | null;
-} & Partial<CamposDeFiltro>;
+} & Partial<CamposDeFiltro> &
+  Partial<CamposDoSite> & { pendenciaSite?: string | null; origemSite?: string | null };
 
-export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
+/** `credenciados` = status "Pronto para venda" (o calor do site); `prontos` = etapa da Esteira. */
+export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number; credenciados: number };
 export type MarcadorMapa = {
   id: string;
   nome: string;
@@ -48,7 +63,12 @@ export type MarcadorMapa = {
   ey: number | null;
   /** Posição do parceiro entre os da mesma cidade (0 = primeiro). */
   ordem: number;
-} & CamposDeFiltro;
+  /** Cor do status no site (cinza sem status). */
+  cor: string;
+  pendenciaClasse: ClassePendencia;
+  origemClasse: ClasseOrigem;
+} & CamposDeFiltro &
+  CamposDoSite;
 
 /**
  * Como a importação gravou a pendência do site dela: falta treinar → treinamento
@@ -112,9 +132,11 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       continue;
     }
     const chave = `${uf}|${achado.regiao}`;
-    const r = (regioes[chave] ??= { uf, microrregiao: achado.regiao, total: 0, prontos: 0 });
+    const r = (regioes[chave] ??= { uf, microrregiao: achado.regiao, total: 0, prontos: 0, credenciados: 0 });
     r.total += 1;
     if (p.etapa === 'SL_PRONTO_VENDA') r.prontos += 1;
+    const status = p.status?.trim() || null;
+    if (status === 'Pronto para venda') r.credenciados += 1;
     const chaveCidade = `${uf}|${achado.municipio}`;
     const ordem = porCidade.get(chaveCidade) ?? 0;
     porCidade.set(chaveCidade, ordem + 1);
@@ -135,6 +157,15 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       segmento: p.segmento ?? null,
       situacaoCadastro: p.situacaoCadastro ?? null,
       trabalhaTelecom: p.trabalhaTelecom ?? false,
+      status,
+      cor: corDoStatus(status),
+      pendenciaClasse: classePendencia(p.pendenciaSite),
+      origemClasse: classeOrigem(p.origemSite),
+      canal: p.canal ?? null,
+      responsavelSite: p.responsavelSite ?? null,
+      telefone: p.telefone ?? null,
+      jaStarlink: p.jaStarlink ?? null,
+      faixa: p.faixa ?? null,
       // Já vêm arredondados da geometria (2 casas).
       x: x!,
       y: y!,
