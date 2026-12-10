@@ -131,6 +131,21 @@ describe('rodarEspelho', () => {
     expect(db.execucao.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ erro: expect.stringContaining('LISTA_INCOMPLETA') }) }));
   });
 
+  it('filiais dela no telefone de um cartão: a de mesmo nome liga e a outra ganha cartão com contato próprio', async () => {
+    empresas = [
+      empresa(1, { nome_fantasia: 'BRADEL GOIAS DISTRIBUICAO', cnpj: null, whatsapp: '6233334444', uf: 'GO', cidade: 'Goiania' }),
+      empresa(2, { nome_fantasia: 'BRADEL MARANHAO ELETRO', cnpj: null, whatsapp: '6233334444', uf: 'MA', cidade: 'Sao Luis' }),
+    ];
+    db.cartao.findMany.mockResolvedValue([cartaoDb('c-1', null, '6233334444', 'BRADEL GOIAS DISTRIBUICAO')]);
+
+    const r = await rodarEspelho(cliente, { gravar: true });
+
+    expect(espelharVinculo).toHaveBeenCalledTimes(2);
+    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.objectContaining({ parceiro: expect.objectContaining({ uf: 'GO' }) }), null);
+    expect(espelharVinculo).toHaveBeenCalledWith(null, expect.objectContaining({ parceiro: expect.objectContaining({ uf: 'MA' }) }), null, { contatoProprio: true });
+    expect(r).toMatchObject({ criados: 1, atualizados: 1, ambiguos: 0 });
+  });
+
   it('empresa sem mudança não é regravada', async () => {
     empresas = [empresa(1)];
     db.vinculo.findMany.mockResolvedValue([{ idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-09 10:00:00' }]);

@@ -17,7 +17,7 @@ const cartao = (id: string, c: Partial<CartaoParaCasar> = {}): CartaoParaCasar =
 describe('casarEmpresas', () => {
   it('vínculo gravado vence o CNPJ', () => {
     const r = casarEmpresas([dela(1, { cnpj: '11222333000181' })], [cartao('a'), cartao('b', { cnpj: '11222333000181' })], new Map([[1, 'a']]));
-    expect(r).toEqual({ ligados: [{ idDela: 1, credenciamentoId: 'a' }], novos: [], ambiguos: [] });
+    expect(r).toEqual({ ligados: [{ idDela: 1, credenciamentoId: 'a' }], novos: [], separados: [], ambiguos: [] });
   });
 
   it('dois ids dela com o mesmo CNPJ (duplicata dela) ligam no mesmo cartão', () => {
@@ -46,10 +46,37 @@ describe('casarEmpresas', () => {
     ]);
   });
 
-  it('cartão já ligado por vínculo não recebe outra empresa dela pelo telefone', () => {
+  it('cartão já ligado por vínculo não recebe outra empresa dela pelo telefone: a outra ganha cartão próprio', () => {
     const r = casarEmpresas([dela(1, { telefone: '(62) 3333-4444' }), dela(2, { telefone: '(62) 3333-4444' })], [cartao('a', { telefones: ['6233334444'] })], new Map([[1, 'a']]));
     expect(r.ligados).toEqual([{ idDela: 1, credenciamentoId: 'a' }]);
-    expect(r.ambiguos.map((a) => a.idDela)).toEqual([2]);
+    expect(r.separados).toEqual([2]);
+    expect(r.ambiguos).toEqual([]);
+  });
+
+  it('várias empresas dela no mesmo cartão livre: liga a de mesmo nome e as outras ganham cartão próprio', () => {
+    const r = casarEmpresas(
+      [
+        dela(912, { nome: 'BRADEL ELETROELETRONICOS LTDA.', telefone: '(62) 3333-4444' }),
+        dela(172, { nome: 'BRADEL GOIAS DISTRIBUICAO LTDA.', telefone: '(62) 3333-4444' }),
+        dela(512, { nome: 'BRADEL MARANHAO ELETRO-ELETRONICOS LTDA.', telefone: '(62) 3333-4444' }),
+      ],
+      [cartao('a', { telefones: ['6233334444'], nomes: ['BRADEL GOIAS DISTRIBUICAO LTDA'] })],
+      new Map(),
+    );
+    expect(r.ligados).toEqual([{ idDela: 172, credenciamentoId: 'a' }]);
+    expect(r.separados).toEqual([912, 512]);
+    expect(r.ambiguos).toEqual([]);
+  });
+
+  it('duas empresas dela com o nome do cartão livre continuam ambíguas (não dá para saber qual é)', () => {
+    const r = casarEmpresas(
+      [dela(1, { nome: 'DIGISAT DISTRIBUIDORA LTDA', telefone: '(98) 3333-4444' }), dela(2, { nome: 'DIGISAT DISTRIBUIDORA LTDA', telefone: '(98) 3333-4444' })],
+      [cartao('a', { telefones: ['9833334444'], nomes: ['DIGISAT DISTRIBUIDORA LTDA'] })],
+      new Map(),
+    );
+    expect(r.ligados).toEqual([]);
+    expect(r.separados).toEqual([]);
+    expect(r.ambiguos.map((a) => a.idDela)).toEqual([1, 2]);
   });
 
   it('CNPJ casa', () => {
@@ -63,7 +90,7 @@ describe('casarEmpresas', () => {
 
   it('dois cartões com o mesmo telefone → ambíguo', () => {
     const r = casarEmpresas([dela(1, { nome: 'Sat Norte', telefone: '94991234567' })], [cartao('a', { telefones: ['94991234567'] }), cartao('b', { telefones: ['94991234567'] })], new Map());
-    expect(r).toEqual({ ligados: [], novos: [], ambiguos: [{ idDela: 1, nome: 'Sat Norte', candidatos: ['a', 'b'] }] });
+    expect(r).toEqual({ ligados: [], novos: [], separados: [], ambiguos: [{ idDela: 1, nome: 'Sat Norte', candidatos: ['a', 'b'] }] });
   });
 
   it('nome igual na mesma cidade casa; em outra cidade vira novo', () => {

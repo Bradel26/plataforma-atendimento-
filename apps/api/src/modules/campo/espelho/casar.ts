@@ -6,6 +6,10 @@
  * primeiro critério que encontra algo, um candidato liga; mais de um é ambíguo
  * (não liga nem cria — vai para conferência). Vários ids dela podem cair no
  * mesmo cartão (cartões fundidos na Conciliação continuam fundidos).
+ *
+ * Empresas dela que dividem telefone (filiais, mesmo dono) não caem num cartão
+ * só: se o cartão já é de outra empresa dela, ou se uma delas tem o nome dele,
+ * as demais ganham cartão próprio (`separados`), como no site dela.
  */
 import { chaveDoTelefone, similaridadeDeNome } from '../conciliacao/conciliacao';
 import type { CartaoEspelhado } from './mapear';
@@ -15,6 +19,8 @@ export type CartaoParaCasar = { id: string; cnpj: string | null; telefones: stri
 export type Casamento = {
   ligados: Array<{ idDela: number; credenciamentoId: string }>;
   novos: number[];
+  /** Ganham cartão novo com contato próprio: o telefone delas já é de outro cartão. */
+  separados: number[];
   ambiguos: Array<{ idDela: number; nome: string; candidatos: string[] }>;
 };
 
@@ -44,7 +50,7 @@ function mesmoNome(a: string | null | undefined, b: string | null | undefined): 
 }
 
 export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEspelhado }>, cartoes: CartaoParaCasar[], vinculos: Map<number, string>): Casamento {
-  const r: Casamento = { ligados: [], novos: [], ambiguos: [] };
+  const r: Casamento = { ligados: [], novos: [], separados: [], ambiguos: [] };
   const porCnpj = new Map<string, string[]>();
   const porTelefone = new Map<string, string[]>();
   const juntar = (m: Map<string, string[]>, k: string | null, id: string) => {
@@ -86,11 +92,27 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
   }
   // Empresas diferentes dela que dividem telefone (filiais, mesmo dono) não podem cair num cartão só.
   const ocupados = new Set(r.ligados.map((l) => l.credenciamentoId));
-  const porCartao = new Map<string, number>();
-  for (const f of fracas) porCartao.set(f.credenciamentoId, (porCartao.get(f.credenciamentoId) ?? 0) + 1);
-  for (const f of fracas) {
-    if (ocupados.has(f.credenciamentoId) || porCartao.get(f.credenciamentoId)! > 1) r.ambiguos.push({ idDela: f.idDela, nome: f.nome, candidatos: [f.credenciamentoId] });
-    else r.ligados.push({ idDela: f.idDela, credenciamentoId: f.credenciamentoId });
+  const nomesDe = new Map(cartoes.map((c) => [c.id, c.nomes]));
+  const porCartao = new Map<string, typeof fracas>();
+  for (const f of fracas) porCartao.set(f.credenciamentoId, [...(porCartao.get(f.credenciamentoId) ?? []), f]);
+  for (const [credenciamentoId, grupo] of porCartao) {
+    if (ocupados.has(credenciamentoId)) {
+      // O cartão já é de outra empresa dela: estas são outras empresas.
+      r.separados.push(...grupo.map((f) => f.idDela));
+      continue;
+    }
+    if (grupo.length === 1) {
+      r.ligados.push({ idDela: grupo[0]!.idDela, credenciamentoId });
+      continue;
+    }
+    // Uma só com o nome do cartão: ela é o cartão; as outras, cartões próprios. Nenhuma ou várias: não dá para saber.
+    const doCartao = grupo.filter((f) => (nomesDe.get(credenciamentoId) ?? []).some((n) => mesmoNome(n, f.nome)));
+    if (doCartao.length === 1) {
+      r.ligados.push({ idDela: doCartao[0]!.idDela, credenciamentoId });
+      r.separados.push(...grupo.filter((f) => f !== doCartao[0]).map((f) => f.idDela));
+    } else {
+      r.ambiguos.push(...grupo.map((f) => ({ idDela: f.idDela, nome: f.nome, candidatos: [credenciamentoId] })));
+    }
   }
   return r;
 }

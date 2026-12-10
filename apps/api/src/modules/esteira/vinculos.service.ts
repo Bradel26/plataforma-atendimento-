@@ -462,7 +462,7 @@ async function acharContato(input: CriarVinculoInput, contaId: string | null): P
  * Parceiro do vínculo: o contato informado, ou achado pelos dados; o que não
  * existe vira plano de criação. A conta (CNPJ) identifica o parceiro (spec 4.2).
  */
-async function planejarParceiro(input: CriarVinculoInput): Promise<PlanoParceiro> {
+async function planejarParceiro(input: CriarVinculoInput, reaproveitarContato = true): Promise<PlanoParceiro> {
   if (input.contaId) {
     const conta = await prisma.account.findFirst({
       where: apenasVisivel(input.contaId, await filtroDe(politicaContas)),
@@ -488,7 +488,7 @@ async function planejarParceiro(input: CriarVinculoInput): Promise<PlanoParceiro
     if (!contaId) novaConta = { nome: input.empresa ?? nome, cnpj: input.cnpj, cidade: input.cidade ?? null, uf: input.uf ?? null };
   }
 
-  const existente = await acharContato(input, contaId);
+  const existente = reaproveitarContato ? await acharContato(input, contaId) : null;
   if (existente) {
     // Conta nova (CNPJ inédito) identifica o parceiro; senão a conta achada, ou a do contato.
     return { contato: existente, contaId: novaConta ? null : (contaId ?? existente.contaId ?? null), novaConta, novoContato: null };
@@ -1365,7 +1365,13 @@ export type ResultadoDoEspelho = { id: string; resultado: 'CRIADO' | 'ATUALIZADO
  * mudar → `SEM_MUDANCA`, sem gravar. Roda no contexto do usuário técnico do
  * espelho (ver `modules/campo/espelho`).
  */
-export async function espelharVinculo(alvo: { credenciamentoId: string } | null, cartao: CartaoDoEspelho, responsavelId: string | null): Promise<ResultadoDoEspelho> {
+export async function espelharVinculo(
+  alvo: { credenciamentoId: string } | null,
+  cartao: CartaoDoEspelho,
+  responsavelId: string | null,
+  /** contatoProprio: filial dela que divide o telefone com outro cartão; o contato desse telefone não é dela. */
+  opcoes: { contatoProprio?: boolean } = {},
+): Promise<ResultadoDoEspelho> {
   const agora = new Date();
   const usuarioId = usuarioAtualOuNulo()?.id ?? null;
   const gravacaoDe = (v: VinculoDb): Gravacao => {
@@ -1423,7 +1429,7 @@ export async function espelharVinculo(alvo: { credenciamentoId: string } | null,
     uf: p.uf,
     ...(responsavelId ? { responsavelId } : {}),
   };
-  const plano = await planejarParceiro(input);
+  const plano = await planejarParceiro(input, !opcoes.contatoProprio);
   await conferirSemVinculo('STARLINK', plano);
   let destino: EstagioDb | null = null;
   const id = await criarComPlano('STARLINK', funil.id, primeira.id, plano, input, {

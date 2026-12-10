@@ -169,13 +169,16 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
     pendencias.push(...casamento.ambiguos);
     const alvoDe = new Map(casamento.ligados.map((l) => [l.idDela, l.credenciamentoId]));
     const novos = new Set(casamento.novos);
+    // Dividem o telefone com um cartão que é de outra empresa: cartão novo com contato próprio.
+    const separados = new Set(casamento.separados);
     const tocados = new Set(casamento.ligados.map((l) => l.credenciamentoId));
 
     let lote = opcoes.loteContatos ?? LOTE_CONTATOS;
     const organizacaoId = organizacaoAtual();
     for (const { e, idDela, cartao } of mapeadas) {
       const alvo = alvoDe.get(idDela) ?? null;
-      if (!alvo && !novos.has(idDela)) continue; // ambíguo
+      const separado = !alvo && separados.has(idDela);
+      if (!alvo && !novos.has(idDela) && !separado) continue; // ambíguo
       const ja = vinculoDe.get(idDela);
       // Sem mudança na ficha dela, salvo cartão arquivado (lista cortada numa rodada anterior): esse volta.
       if (ja && ja.atualizadoEmDela === e.atualizado_em && !ja.credenciamento?.arquivadoEm) continue;
@@ -195,7 +198,9 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
 
       let feito: Awaited<ReturnType<typeof espelharVinculo>>;
       try {
-        feito = await espelharVinculo(alvo ? { credenciamentoId: alvo } : null, cartao, responsavelId);
+        feito = separado
+          ? await espelharVinculo(null, cartao, responsavelId, { contatoProprio: true })
+          : await espelharVinculo(alvo ? { credenciamentoId: alvo } : null, cartao, responsavelId);
       } catch (erro) {
         pendencias.push({ idDela, nome: cartao.parceiro.nome, candidatos: alvo ? [alvo] : [], motivo: erro instanceof Error ? erro.message : String(erro) });
         continue;
