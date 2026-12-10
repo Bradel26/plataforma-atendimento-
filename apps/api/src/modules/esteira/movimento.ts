@@ -266,7 +266,7 @@ export function etiquetasDoVinculo(operacao: Operacao, campos: CamposTim | Campo
   const c = campos as CamposStarlink;
   if (c.statusComercial) etiquetas.push(c.statusComercial);
   if (c.pendenciaVsm && c.pendenciaVsm !== PENDENCIAS_VSM.SEM_CLASSIFICACAO) etiquetas.push(c.pendenciaVsm);
-  if (c.statusVsm) etiquetas.push(c.statusVsm);
+  if (c.statusVsm) etiquetas.push(`VSM: ${c.statusVsm}`);
   else if (c.vivensisStatus) etiquetas.push(VIVENSIS[c.vivensisStatus]);
   // O status VSM dela já diz se está no VSM.
   if (c.vsm === true && !c.statusVsm) etiquetas.push('VSM');

@@ -340,7 +340,7 @@ describe('etiquetasDoVinculo', () => {
           tipoCaptacao: 'LEAD_INBOUND',
         }),
       ),
-    ).toEqual(['Em atendimento', 'Falta treinar', 'Aprovado', 'Potencial 10+ vendas/mês', 'Lead inbound']);
+    ).toEqual(['Em atendimento', 'Falta treinar', 'VSM: Aprovado', 'Potencial 10+ vendas/mês', 'Lead inbound']);
   });
   it('Starlink: pendência "Sem classificação" não vira etiqueta', () => {
     expect(etiquetasDoVinculo('STARLINK', sl({ statusComercial: 'Sem retorno', pendenciaVsm: 'Sem classificação' }))).toEqual(['Sem retorno']);

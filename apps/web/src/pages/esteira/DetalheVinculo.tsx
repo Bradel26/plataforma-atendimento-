@@ -30,6 +30,7 @@ import {
   formatarValorAuditado,
   rotuloDoCampoAuditado,
   travadoPeloEspelho,
+  AVISO_ESPELHO,
 } from './gavetaVinculo';
 import { parametroDaOperacao } from './estadoEsteira';
 import { colunasDoKanban, decidirMovimento, dialogoVazio, podeSoltar, textoParado, type ContextoDialogo } from './regrasMovimento';
@@ -398,6 +399,9 @@ function AbaDados({
           desabilitado={!editavel('observacoes')}
           aoSalvar={(v) => salvar({ observacoes: v })}
         />
+        {!leitura && travadoPeloEspelho(detalhe, estrutura, 'observacoes') && (
+          <p className="-mt-1.5 text-xs text-slate-500">{AVISO_ESPELHO}</p>
+        )}
         <div className="grid grid-cols-2 gap-2.5">
           <CampoLeitura rotulo="Situação">{ROTULO_SITUACAO[detalhe.situacao]}</CampoLeitura>
           <CampoLeitura rotulo="Entrada">{dataCurta(detalhe.criadoEm)}</CampoLeitura>
