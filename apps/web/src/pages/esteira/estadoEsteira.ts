@@ -8,6 +8,7 @@
  */
 import type {
   AcessoOperacoes,
+  CanalCodigo,
   ChaveEtapa,
   DepTim,
   EstruturaEsteira,
@@ -15,7 +16,11 @@ import type {
   FiltrosEsteira,
   Operacao,
   OrigemLeadStarlink,
+  PendenciaVsmCodigo,
   Situacao,
+  SituacaoCadastroStarlink,
+  StatusComercialCodigo,
+  StatusVsmCodigo,
   TipoCaptacao,
   VivensisStatus,
 } from '../../lib/esteiraTypes';
@@ -77,6 +82,19 @@ const FAIXAS: readonly FaixaPotencialStarlink[] = [
   'MAIS_10', 'MAIS_20', 'MAIS_30', 'MAIS_40', 'MAIS_50', 'MAIS_60', 'MAIS_70', 'MAIS_80', 'MAIS_90', 'MAIS_100',
 ];
 const PERIODOS = ['criadoEm', 'estagioDesde'] as const;
+// Códigos do site de prospecção (os mesmos de `starlink.ts` da API).
+const STATUS_COMERCIAL: readonly StatusComercialCodigo[] = ['AGUARDANDO', 'EM_ATENDIMENTO', 'PRONTO_VENDA', 'NAO_INTERESSADO', 'SEM_RETORNO'];
+const STATUS_VSM: readonly StatusVsmCodigo[] = ['APROVADO', 'REPROVADO', 'IMPOSSIBILITADO', 'PENDENTE', 'NAO_CADASTRADO'];
+const PENDENCIAS_VSM: readonly PendenciaVsmCodigo[] = [
+  'SEM_PENDENCIA',
+  'FALTA_CONTRATO',
+  'FALTA_TREINAR',
+  'FALTA_TREINAR_CONTRATO',
+  'NAO_CADASTRADO_VIVENSIS',
+  'SEM_CLASSIFICACAO',
+];
+const SITUACOES_CADASTRO: readonly SituacaoCadastroStarlink[] = ['CHAVE_PIX', 'INAPTO_CNAE', 'CADASTRO_VSM', 'PRONTO', 'NAO_CADASTRADO', 'OUTRO'];
+const CANAIS: readonly CanalCodigo[] = ['VAREJO', 'ALAIDE', 'BRADEL', 'OUTRO_MEIO'];
 const CHAVES_ETAPA = new Set<string>([
   'TIM_NEGOCIACAO', 'TIM_DOCUMENTACAO', 'TIM_CRED_ANDAMENTO', 'TIM_CRED_OK', 'TIM_POS_CRED',
   'TIM_VENDA_LIBERADA', 'TIM_ACOMPANHAMENTO', 'TIM_DESISTENCIA', 'TIM_DESCREDENCIADO',
@@ -144,6 +162,12 @@ export function normalizarFiltros(valor: unknown, etapasValidas?: Set<string>): 
     vsm: de(VSM)(String(starlink.vsm ?? '')) ? (starlink.vsm as (typeof VSM)[number]) : undefined,
     origemLead: listaDe(starlink.origemLead, de(ORIGENS_LEAD)),
     faixaPotencial: listaDe(starlink.faixaPotencial, de(FAIXAS)),
+    statusComercial: listaDe(starlink.statusComercial, de(STATUS_COMERCIAL)),
+    statusVsm: listaDe(starlink.statusVsm, de(STATUS_VSM)),
+    pendenciaVsm: listaDe(starlink.pendenciaVsm, de(PENDENCIAS_VSM)),
+    situacaoCadastro: listaDe(starlink.situacaoCadastro, de(SITUACOES_CADASTRO)),
+    canal: listaDe(starlink.canal, de(CANAIS)),
+    jaVendeu: booleano(starlink.jaVendeu),
   });
   return definidos({
     busca: busca || undefined,
@@ -209,6 +233,12 @@ export function queryDosFiltros(f: FiltrosEsteira): URLSearchParams {
   por('vsm', n.starlink?.vsm);
   por('origemLead', n.starlink?.origemLead);
   por('faixaPotencial', n.starlink?.faixaPotencial);
+  por('statusComercial', n.starlink?.statusComercial);
+  por('statusVsm', n.starlink?.statusVsm);
+  por('pendenciaVsm', n.starlink?.pendenciaVsm);
+  por('situacaoCadastro', n.starlink?.situacaoCadastro);
+  por('canal', n.starlink?.canal);
+  por('jaVendeu', n.starlink?.jaVendeu);
   return q;
 }
 

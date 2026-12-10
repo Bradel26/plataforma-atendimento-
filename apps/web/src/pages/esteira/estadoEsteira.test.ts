@@ -49,6 +49,7 @@ const estrutura = {
   colunas: [coluna('parceiro', true), coluna('cnpj', false), coluna('telefone', true, false), coluna('vsm', true)],
   motivosPerda: [],
   filtrosEspecificos: [],
+  camposEspelhados: [],
   origens: [],
   nivel: 'EDICAO',
   podeForcar: false,
@@ -264,5 +265,29 @@ describe('contagem de filtros', () => {
   it('conta cada filtro preenchido uma vez', () => {
     expect(quantosFiltros({})).toBe(0);
     expect(quantosFiltros({ ufs: ['GO', 'TO'], busca: 'x', tim: { dep: ['TIM'] }, desde: '2026-01-01', ate: '2026-01-02' })).toBe(4);
+  });
+});
+
+describe('filtros do site de prospecção', () => {
+  it('normaliza: códigos conhecidos ficam, desconhecidos somem; booleano da URL', () => {
+    expect(normalizarFiltros({ canal: 'VAREJO,XYZ', jaVendeu: 'true' })).toEqual({ starlink: { canal: ['VAREJO'], jaVendeu: true } });
+    expect(
+      normalizarFiltros({ starlink: { statusComercial: ['EM_ATENDIMENTO'], statusVsm: ['IMPOSSIBILITADO'], situacaoCadastro: ['CHAVE_PIX', 'X'] } }),
+    ).toEqual({ starlink: { statusComercial: ['EM_ATENDIMENTO'], statusVsm: ['IMPOSSIBILITADO'], situacaoCadastro: ['CHAVE_PIX'] } });
+  });
+
+  it('query no formato da API', () => {
+    const q = queryDosFiltros({ starlink: { statusComercial: ['EM_ATENDIMENTO'], pendenciaVsm: ['SEM_CLASSIFICACAO'], jaVendeu: false } }).toString();
+    expect(q).toContain('statusComercial=EM_ATENDIMENTO');
+    expect(q).toContain('pendenciaVsm=SEM_CLASSIFICACAO');
+    expect(q).toContain('jaVendeu=false');
+  });
+
+  it('favorito antigo continua igual', () => {
+    expect(normalizarFiltros({ starlink: { vivensis: ['PENDENTE'] } })).toEqual({ starlink: { vivensis: ['PENDENTE'] } });
+  });
+
+  it('contagem inclui os novos', () => {
+    expect(quantosFiltros({ starlink: { canal: ['BRADEL'], jaVendeu: true } })).toBe(2);
   });
 });

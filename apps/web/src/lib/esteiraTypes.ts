@@ -147,6 +147,8 @@ export type EstruturaEsteira = {
   colunas: ColunaEsteira[];
   motivosPerda: Array<{ valor: MotivoPerdaStarlink; rotulo: string; classe: ClasseMotivo }>;
   filtrosEspecificos: FiltroEspecifico[];
+  /** O que a ficha trava num cartão espelhado (`VinculoDetalhe.espelhado`). */
+  camposEspelhados: string[];
   /** Valores aceitos no filtro comum `origem`. */
   origens: Opcao[];
   /** Ausente no JSON quando indefinido. */
@@ -236,6 +238,42 @@ export type CamposStarlink = {
   /** Texto original quando a situação do cadastro é "Outro". */
   situacaoCadastroObs: string | null;
   trabalhaTelecom: boolean | null;
+  // Campos do site de prospecção (só leitura na plataforma; o texto é o dela).
+  statusComercial: string | null;
+  statusVsm: string | null;
+  pendenciaVsm: string | null;
+  canal: string | null;
+  idVsm: string | null;
+  codigoRev: string | null;
+  prioridade: string | null;
+  interesseParceiro: string | null;
+  capacidadeVendasMes: number | null;
+  jaStarlink: boolean | null;
+  expAntenas: boolean | null;
+  equipeTecnica: boolean | null;
+  lojaFisica: boolean | null;
+  qtdFiliais: number | null;
+  possuiEstoque: boolean | null;
+  produtos: string | null;
+  microrregiao: string | null;
+  siteInstagram: string | null;
+  inscricaoEstadual: string | null;
+  respNome: string | null;
+  respCargo: string | null;
+  respTelefone: string | null;
+  respWhatsapp: string | null;
+  respEmail: string | null;
+  responsavelTexto: string | null;
+  dataLead: string | null;
+  dataApresentacao: string | null;
+  dataInteresse: string | null;
+  dataCadastro: string | null;
+  dataInicioCred: string | null;
+  dataCred: string | null;
+  dataPrimeiraVenda: string | null;
+  dataUltimaVenda: string | null;
+  ativacoesMes: number | null;
+  ativacoesAcum: number | null;
 };
 
 export type VendedorPdv = {
@@ -274,6 +312,8 @@ export type ContatoVinculo = {
 
 export type VinculoDetalhe = VinculoResumo & {
   campos: CamposTim | CamposStarlink;
+  /** Cartão copiado do site de prospecção com o espelho gravando: trava `estrutura.camposEspelhados`. */
+  espelhado: boolean;
   /** Só TIM. */
   vendedores?: VendedorPdv[];
   notas: Array<{ id: string; texto: string; autorId: string | null; criadoEm: string }>;
@@ -424,5 +464,23 @@ export type FiltrosEsteira = {
     vsm?: 'SIM' | 'NAO' | 'VAZIO';
     origemLead?: OrigemLeadStarlink[];
     faixaPotencial?: FaixaPotencialStarlink[];
+    /** Vocabulário do site de prospecção: códigos (como `parseFiltros` da API), não o texto dela. */
+    statusComercial?: StatusComercialCodigo[];
+    statusVsm?: StatusVsmCodigo[];
+    pendenciaVsm?: PendenciaVsmCodigo[];
+    situacaoCadastro?: SituacaoCadastroStarlink[];
+    canal?: CanalCodigo[];
+    jaVendeu?: boolean;
   };
 };
+
+export type StatusComercialCodigo = 'AGUARDANDO' | 'EM_ATENDIMENTO' | 'PRONTO_VENDA' | 'NAO_INTERESSADO' | 'SEM_RETORNO';
+export type StatusVsmCodigo = 'APROVADO' | 'REPROVADO' | 'IMPOSSIBILITADO' | 'PENDENTE' | 'NAO_CADASTRADO';
+export type PendenciaVsmCodigo =
+  | 'SEM_PENDENCIA'
+  | 'FALTA_CONTRATO'
+  | 'FALTA_TREINAR'
+  | 'FALTA_TREINAR_CONTRATO'
+  | 'NAO_CADASTRADO_VIVENSIS'
+  | 'SEM_CLASSIFICACAO';
+export type CanalCodigo = 'VAREJO' | 'ALAIDE' | 'BRADEL' | 'OUTRO_MEIO';
