@@ -7,6 +7,8 @@
  * entra em mensagem de erro nem em log.
  */
 
+import type { DashboardDela } from "../painel/conferencia";
+
 export type EmpresaSiteAntigo = { id: number; atualizado_em: string; [campo: string]: unknown };
 
 export type ContatoSiteAntigo = {
@@ -44,6 +46,8 @@ export type ClienteSiteAntigo = {
   /** Histórico de contatos de uma empresa (vem na ficha: GET /api/empresas/:id). */
   contatosDa(id: number): Promise<ContatoSiteAntigo[]>;
   listarPendentes(): Promise<PendenteSiteAntigo[]>;
+  /** Números do Dashboard dela (GET /api/dashboard), para a conferência. */
+  dashboard(): Promise<DashboardDela>;
 };
 
 export type CodigoErroSiteAntigo = 'LOGIN_RECUSADO' | 'SEM_ACESSO' | 'FORA_DO_AR' | 'RESPOSTA_INVALIDA';
@@ -116,5 +120,6 @@ export function criarClienteSiteAntigo(
     listarEmpresas: () => ler<EmpresaSiteAntigo[]>('/api/empresas'),
     contatosDa: async (id) => (await ler<{ contatos?: ContatoSiteAntigo[] }>(`/api/empresas/${id}`)).contatos ?? [],
     listarPendentes: () => ler<PendenteSiteAntigo[]>('/api/prospeccao/pendentes'),
+    dashboard: () => ler<DashboardDela>('/api/dashboard'),
   };
 }

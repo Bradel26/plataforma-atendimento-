@@ -2,6 +2,8 @@ import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual } from '../../../lib/tenant';
 import { TIPOS_CONTATO } from '../../esteira/followup';
 import { espelharVinculo } from '../../esteira/vinculos.service';
+import type { Conferencia } from '../painel/conferencia';
+import { conferirComOSite } from '../painel/painel.service';
 import { chaveDoPendente } from '../prospeccao/varredura';
 import { importarPendentes } from '../prospeccao/varredura.service';
 import { casarEmpresas, casarResponsavel, type CartaoParaCasar } from './casar';
@@ -100,6 +102,16 @@ async function copiarContatos(cliente: ClienteSiteAntigo, idDela: number, creden
 
 const chaveDe = (p: PendenteSiteAntigo) => chaveDoPendente(p.nome.trim(), (p.cidade ?? '').trim(), (p.telefone ?? '').trim());
 
+/** Conferência do Dashboard; falha nela vira `conferencia.erro`, nunca erro da rodada. */
+async function conferir(cliente: ClienteSiteAntigo): Promise<Conferencia> {
+  try {
+    return await conferirComOSite(cliente);
+  } catch (erro) {
+    const codigo = (erro as { codigo?: string }).codigo;
+    return { em: new Date().toISOString(), total: null, diferencas: [], leadsPorMes: null, erro: codigo ?? 'FALHA_NA_CONTA' };
+  }
+}
+
 export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar: boolean; loteContatos?: number }): Promise<ResumoEspelho> {
   const simular = !opcoes.gravar;
   const r: ResumoEspelho = {
@@ -109,7 +121,7 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
   const pendencias: Pendencia[] = [];
   const semResponsavel = new Set<string>();
   const execucao = await prisma.espelhoExecucao.create({ data: { simulacao: simular } });
-  const fechar = (erro: string | null) =>
+  const fechar = (erro: string | null, conferencia?: Conferencia) =>
     prisma.espelhoExecucao.update({
       where: { id: execucao.id },
       data: {
@@ -117,6 +129,7 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
         empresasDela: r.empresasDela, criados: r.criados, atualizados: r.atualizados, arquivados: r.arquivados,
         contatosNovos: r.contatosNovos, pendentesNovos: r.pendentesNovos, pendentesRemovidos: r.pendentesRemovidos,
         ambiguos: pendencias, semResponsavel: [...semResponsavel], erro,
+        ...(conferencia ? { conferencia } : {}),
       },
     });
 
@@ -243,7 +256,7 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
 
     r.ambiguos = pendencias.length;
     r.semResponsavel = [...semResponsavel];
-    await fechar(null);
+    await fechar(null, simular ? undefined : await conferir(cliente));
     return r;
   } catch (erro) {
     const codigo = (erro as { codigo?: string }).codigo;

@@ -6,9 +6,9 @@ vi.mock('../../../lib/prisma', () => ({ prisma: { credenciamento: { findMany: bu
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => ({ id: 'u-1' }) }));
 vi.mock('../../esteira/consultas.service', () => ({ whereDaConsulta }));
 
-import { empresasDoCartao, linhasDoPainel, parseChips, parseCartao } from './painel.service';
+import { conferirComOSite, empresasDoCartao, linhasDoPainel, parseChips, parseCartao } from './painel.service';
 
-const cartao = (id: string, starlink: Record<string, unknown> | null,extra: Record<string, unknown> = {}) => ({
+const cartao = (id: string, starlink: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => ({
   id,
   criadoEm: new Date('2026-12-01T00:00:00Z'),
   contato: { nome: `Contato ${id}`, telefone: '63999990000', cidade: 'Palmas', uf: 'TO' },
@@ -64,5 +64,21 @@ describe('empresasDoCartao', () => {
     const r = await empresasDoCartao({ origem: ['VSM'] }, { pendencia: ['FALTA_TREINAR'] });
     expect(r.map((e) => e.id)).toEqual(['a']);
     expect(r[0]).toEqual({ id: 'a', nome: 'Contato a', cidade: 'Palmas', uf: 'TO', status: null, responsavel: 'Mateus da Silva', telefone: '63999990000' });
+  });
+});
+
+describe('conferirComOSite', () => {
+  it('conta só os cartões Starlink espelhados (sem carteira) e compara com o dashboard dela', async () => {
+    buscar.mockResolvedValue([cartao('a', { statusComercial: 'Em atendimento', origemContato: 'VSM' })]);
+    const dashboard = vi.fn(async () => ({ total: 2, serie_mensal: [{ mes: '2026-12', leads: 30, creds: 0 }] }));
+
+    const c = await conferirComOSite({ dashboard });
+
+    expect(whereDaConsulta).not.toHaveBeenCalled();
+    expect(buscar.mock.calls[0]![0].where).toEqual({ AND: [{ operacao: 'STARLINK', arquivadoEm: null }, { espelhoVinculos: { some: {} } }] });
+    expect(c.total).toEqual({ dela: 2, nossa: 1 });
+    expect(c.diferencas).toContainEqual({ painel: 'Total', chave: 'total', dela: 2, nossa: 1 });
+    expect(c.leadsPorMes).toEqual({ '2026-12': 30 });
+    expect(c.erro).toBeUndefined();
   });
 });

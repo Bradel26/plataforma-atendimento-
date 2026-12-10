@@ -8,7 +8,10 @@ import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
 import { whereDaConsulta } from '../../esteira/consultas.service';
+import { whereDosFiltros } from '../../esteira/filtros';
 import { FAIXAS_POTENCIAL, SEGMENTOS, SITUACOES_CADASTRO } from '../../esteira/starlink';
+import type { ClienteSiteAntigo } from '../espelho/cliente';
+import { compararDashboard, leadsDoSite, type Conferencia } from './conferencia';
 import { STATUS_SITE } from './classes';
 import { calcularDashboard, filtrarPorChips, type ChipsDashboard, type LinhaPainel, type RespostaDashboard } from './dashboard';
 
@@ -79,6 +82,25 @@ export async function linhasDoPainel(): Promise<LinhaPainel[]> {
   const where = await whereDaConsulta('STARLINK', {}, new Date());
   const cartoes = await prisma.credenciamento.findMany({ where, select: SELECAO });
   return cartoes.map(paraLinha);
+}
+
+/** Todos os cartões Starlink espelhados do site dela (a base que ela vê), sem recorte de carteira. */
+export async function linhasEspelhadas(): Promise<LinhaPainel[]> {
+  const where = { AND: [whereDosFiltros('STARLINK', {}, new Date()), { espelhoVinculos: { some: {} } }] };
+  const cartoes = await prisma.credenciamento.findMany({ where, select: SELECAO });
+  return cartoes.map(paraLinha);
+}
+
+/** Conferência da rodada: o `/api/dashboard` dela contra a nossa conta dos cartões espelhados. */
+export async function conferirComOSite(cliente: Pick<ClienteSiteAntigo, 'dashboard'>): Promise<Conferencia> {
+  const [dela, linhas] = await Promise.all([cliente.dashboard(), linhasEspelhadas()]);
+  const nossa = calcularDashboard(linhas, new Date());
+  return {
+    em: new Date().toISOString(),
+    total: { dela: typeof dela.total === 'number' ? dela.total : 0, nossa: nossa.total },
+    diferencas: compararDashboard(dela, nossa),
+    leadsPorMes: leadsDoSite(dela),
+  };
 }
 
 // ---------------------------------------------------------------------------

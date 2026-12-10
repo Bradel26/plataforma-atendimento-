@@ -9,7 +9,7 @@ import { rodarEspelho } from './espelho.service';
  * simulados; tradução (mapear) e casamento (casar) são os de verdade.
  */
 
-const { db, espelharVinculo, importarPendentes } = vi.hoisted(() => ({
+const { db, espelharVinculo, importarPendentes, conferirComOSite } = vi.hoisted(() => ({
   db: {
     execucao: { create: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
     vinculo: { findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
@@ -20,12 +20,14 @@ const { db, espelharVinculo, importarPendentes } = vi.hoisted(() => ({
   },
   espelharVinculo: vi.fn(),
   importarPendentes: vi.fn(),
+  conferirComOSite: vi.fn(),
 }));
 
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1' }));
 vi.mock('./cliente', async (original) => original());
 vi.mock('../../esteira/vinculos.service', () => ({ espelharVinculo }));
 vi.mock('../prospeccao/varredura.service', () => ({ importarPendentes }));
+vi.mock('../painel/painel.service', () => ({ conferirComOSite }));
 vi.mock('../../../lib/prisma', () => ({
   prisma: {
     espelhoExecucao: db.execucao,
@@ -66,6 +68,7 @@ const cliente: ClienteSiteAntigo = {
   listarEmpresas: vi.fn(async () => empresas),
   contatosDa: vi.fn(async (id: number) => contatosDela[id] ?? []),
   listarPendentes: vi.fn(async () => pendentes),
+  dashboard: vi.fn(async () => ({})),
 };
 
 beforeEach(() => {
@@ -91,6 +94,7 @@ beforeEach(() => {
   espelharVinculo.mockImplementation(async (alvo: { credenciamentoId: string } | null) =>
     alvo ? { id: alvo.credenciamentoId, resultado: 'ATUALIZADO' } : { id: 'novo-1', resultado: 'CRIADO' });
   importarPendentes.mockResolvedValue({ recebidos: 0, importados: 0, jaNaBase: 0, repetidos: 0 });
+  conferirComOSite.mockResolvedValue({ em: 'x', total: { dela: 0, nossa: 0 }, diferencas: [], leadsPorMes: null });
 });
 
 describe('rodarEspelho', () => {
@@ -310,5 +314,31 @@ describe('rodarEspelho', () => {
 
     expect(db.pendente.deleteMany).not.toHaveBeenCalled();
     expect(r.pendentesRemovidos).toBe(0);
+  });
+
+  it('gravando, confere o dashboard com o site e guarda na execução', async () => {
+    const conferencia = { em: 'x', total: { dela: 2, nossa: 1 }, diferencas: [{ painel: 'Total', chave: 'total', dela: 2, nossa: 1 }], leadsPorMes: null };
+    conferirComOSite.mockResolvedValue(conferencia);
+
+    await rodarEspelho(cliente, { gravar: true });
+
+    expect(conferirComOSite).toHaveBeenCalledWith(cliente);
+    expect(db.execucao.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ erro: null, conferencia }) }));
+  });
+
+  it('conferência que falha não marca a rodada com erro', async () => {
+    conferirComOSite.mockRejectedValue(new ErroSiteAntigo('FORA_DO_AR', 'Site de prospecção fora do ar (/api/dashboard)'));
+
+    await expect(rodarEspelho(cliente, { gravar: true })).resolves.toBeDefined();
+
+    expect(db.execucao.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ erro: null, conferencia: expect.objectContaining({ erro: 'FORA_DO_AR', diferencas: [] }) }) }),
+    );
+  });
+
+  it('simulação não confere', async () => {
+    await rodarEspelho(cliente, { gravar: false });
+
+    expect(conferirComOSite).not.toHaveBeenCalled();
   });
 });
