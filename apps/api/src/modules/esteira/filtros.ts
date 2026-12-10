@@ -11,6 +11,7 @@ import {
   FaixaPotencialStarlink,
   OrigemLeadStarlink,
   OrigemTim,
+  SituacaoCadastroStarlink,
   TipoCaptacao,
   VivensisStatus,
   type Operacao,
@@ -20,7 +21,7 @@ import { z } from 'zod';
 import { wherePassouPorEtapa } from './alcance';
 import { ETAPAS, type ChaveEtapa } from './catalogo';
 import { SITUACAO_DA_SAIDA, type Situacao } from './movimento';
-import { FAIXAS_POTENCIAL, ORIGENS_LEAD } from './starlink';
+import { CANAIS_SITE, FAIXAS_POTENCIAL, ORIGENS_LEAD, PENDENCIAS_VSM, SITUACOES_CADASTRO, STATUS_COMERCIAL, STATUS_VSM_SITE } from './starlink';
 
 export type FiltrosEsteira = {
   busca?: string;
@@ -45,6 +46,13 @@ export type FiltrosEsteira = {
     vsm?: 'SIM' | 'NAO' | 'VAZIO';
     origemLead?: OrigemLeadStarlink[];
     faixaPotencial?: FaixaPotencialStarlink[];
+    /** Vocabulário do site de prospecção: códigos (`STATUS_COMERCIAL` etc.), não o texto dela. */
+    statusComercial?: Array<keyof typeof STATUS_COMERCIAL>;
+    statusVsm?: Array<keyof typeof STATUS_VSM_SITE>;
+    pendenciaVsm?: Array<keyof typeof PENDENCIAS_VSM>;
+    situacaoCadastro?: SituacaoCadastroStarlink[];
+    canal?: Array<keyof typeof CANAIS_SITE>;
+    jaVendeu?: boolean;
   };
   /** Vínculos de uma empresa (ficha da empresa): da conta ou de um contato dela. */
   contaId?: string;
@@ -147,6 +155,19 @@ function condicoesStarlink(f: NonNullable<FiltrosEsteira['starlink']>): Where[] 
   if (f.vsm === 'NAO') c.push({ starlink: { is: { vsm: false } } });
   // Não respondido é nulo (ou sem a linha 1:1), nunca NÃO.
   if (f.vsm === 'VAZIO') c.push({ OR: [{ starlink: { is: { vsm: null } } }, { starlink: { is: null } }] });
+  // Campos do site de prospecção: o banco guarda o texto dela.
+  if (f.statusComercial?.length) c.push({ starlink: { is: { statusComercial: { in: f.statusComercial.map((k) => STATUS_COMERCIAL[k]) } } } });
+  if (f.statusVsm?.length) c.push({ starlink: { is: { statusVsm: { in: f.statusVsm.map((k) => STATUS_VSM_SITE[k]) } } } });
+  if (f.pendenciaVsm?.length) {
+    const condicoes: Where[] = [{ starlink: { is: { pendenciaVsm: { in: f.pendenciaVsm.map((k) => PENDENCIAS_VSM[k]) } } } }];
+    // "Sem classificação" é o vazio dela: aqui também casa o nulo (e o cartão sem a linha 1:1).
+    if (f.pendenciaVsm.includes('SEM_CLASSIFICACAO')) condicoes.push({ starlink: { is: { pendenciaVsm: null } } }, { starlink: { is: null } });
+    c.push({ OR: condicoes });
+  }
+  if (f.situacaoCadastro?.length) c.push({ starlink: { is: { situacaoCadastro: { in: f.situacaoCadastro } } } });
+  if (f.canal?.length) c.push({ starlink: { is: { canal: { in: f.canal.map((k) => CANAIS_SITE[k]) } } } });
+  if (f.jaVendeu === true) c.push({ starlink: { is: { jaVendeu: true } } });
+  if (f.jaVendeu === false) c.push({ NOT: { starlink: { is: { jaVendeu: true } } } });
   return c;
 }
 
@@ -219,6 +240,10 @@ const booleano = z.preprocess(
   z.boolean().optional(),
 );
 
+/** Enum zod com os códigos de um vocabulário do site (`{ CODIGO: 'texto dela' }`). */
+const codigoDe = <T extends Record<string, string>>(vocabulario: T) =>
+  z.enum(Object.keys(vocabulario) as [keyof T & string, ...Array<keyof T & string>]);
+
 const filtrosSchema = z.object({
   busca: z.string().trim().max(120).optional(),
   responsavelIds: lista(z.string().uuid()),
@@ -247,6 +272,12 @@ const filtrosSchema = z.object({
   vsm: z.enum(['SIM', 'NAO', 'VAZIO']).optional(),
   origemLead: lista(z.nativeEnum(OrigemLeadStarlink)),
   faixaPotencial: lista(z.nativeEnum(FaixaPotencialStarlink)),
+  statusComercial: lista(codigoDe(STATUS_COMERCIAL)),
+  statusVsm: lista(codigoDe(STATUS_VSM_SITE)),
+  pendenciaVsm: lista(codigoDe(PENDENCIAS_VSM)),
+  situacaoCadastro: lista(z.nativeEnum(SituacaoCadastroStarlink)),
+  canal: lista(codigoDe(CANAIS_SITE)),
+  jaVendeu: booleano,
   contaId: z.string().uuid().optional(),
   contatoId: z.string().uuid().optional(),
 });
@@ -262,12 +293,41 @@ const definidos = <T extends object>(o: T): T =>
  */
 export function parseFiltros(query: Record<string, unknown>): FiltrosEsteira {
   const preenchidos = Object.fromEntries(Object.entries(query).filter(([, v]) => v !== '' && v != null));
-  const { dep, trafegoPago, vendaLiberada, tipoCaptacao, vivensis, vsm, origemLead, faixaPotencial, busca, ate, ...comuns } =
-    filtrosSchema.parse(preenchidos);
+  const {
+    dep,
+    trafegoPago,
+    vendaLiberada,
+    tipoCaptacao,
+    vivensis,
+    vsm,
+    origemLead,
+    faixaPotencial,
+    statusComercial,
+    statusVsm,
+    pendenciaVsm,
+    situacaoCadastro,
+    canal,
+    jaVendeu,
+    busca,
+    ate,
+    ...comuns
+  } = filtrosSchema.parse(preenchidos);
   // `ate` só com data inclui o dia inteiro: vai até o início do dia seguinte, exclusivo.
   const ateSoData = typeof preenchidos.ate === 'string' && SO_DATA.test(preenchidos.ate.trim());
   const tim = definidos({ dep, trafegoPago, vendaLiberada });
-  const starlink = definidos({ tipoCaptacao, vivensis, vsm, origemLead, faixaPotencial });
+  const starlink = definidos({
+    tipoCaptacao,
+    vivensis,
+    vsm,
+    origemLead,
+    faixaPotencial,
+    statusComercial,
+    statusVsm,
+    pendenciaVsm,
+    situacaoCadastro,
+    canal,
+    jaVendeu,
+  });
   return definidos({
     ...comuns,
     busca: busca || undefined,
@@ -283,6 +343,8 @@ export function parseFiltros(query: Record<string, unknown>): FiltrosEsteira {
 
 type Opcao = { valor: string; rotulo: string };
 export type FiltroEspecifico = { chave: string; rotulo: string; tipo: 'enum' | 'booleano'; multiplo: boolean; opcoes?: Opcao[] };
+
+const opcoesDe = (o: Record<string, string>): Opcao[] => Object.entries(o).map(([valor, rotulo]) => ({ valor, rotulo }));
 
 export const FILTROS_ESPECIFICOS: Record<Operacao, FiltroEspecifico[]> = {
   TIM: [
@@ -347,6 +409,13 @@ export const FILTROS_ESPECIFICOS: Record<Operacao, FiltroEspecifico[]> = {
       multiplo: true,
       opcoes: Object.entries(FAIXAS_POTENCIAL).map(([valor, rotulo]) => ({ valor, rotulo })),
     },
+    // Com os nomes do site de prospecção.
+    { chave: 'statusComercial', rotulo: 'Status comercial', tipo: 'enum', multiplo: true, opcoes: opcoesDe(STATUS_COMERCIAL) },
+    { chave: 'statusVsm', rotulo: 'Status VSM', tipo: 'enum', multiplo: true, opcoes: opcoesDe(STATUS_VSM_SITE) },
+    { chave: 'pendenciaVsm', rotulo: 'Pendência VSM', tipo: 'enum', multiplo: true, opcoes: opcoesDe(PENDENCIAS_VSM) },
+    { chave: 'situacaoCadastro', rotulo: 'Situação do cadastro', tipo: 'enum', multiplo: true, opcoes: opcoesDe(SITUACOES_CADASTRO) },
+    { chave: 'canal', rotulo: 'Canal', tipo: 'enum', multiplo: true, opcoes: opcoesDe(CANAIS_SITE) },
+    { chave: 'jaVendeu', rotulo: 'Já vendeu', tipo: 'booleano', multiplo: false },
   ],
 };
 

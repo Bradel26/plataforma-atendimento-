@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codificarCursor, decodificarCursor, parseFiltros, whereDepoisDoCursor, whereDosFiltros } from './filtros';
+import { FILTROS_ESPECIFICOS, codificarCursor, decodificarCursor, parseFiltros, whereDepoisDoCursor, whereDosFiltros } from './filtros';
 
 const agora = new Date('2026-10-23T12:00:00Z');
 const DIA = 86_400_000;
@@ -265,5 +265,66 @@ describe('passouPorEtapa', () => {
   it('parseFiltros lê passouPorEtapa; chave desconhecida é erro', () => {
     expect(parseFiltros({ passouPorEtapa: 'TIM_CRED_OK' })).toEqual({ passouPorEtapa: 'TIM_CRED_OK' });
     expect(() => parseFiltros({ passouPorEtapa: 'XPTO' })).toThrow();
+  });
+});
+
+describe('filtros do site de prospecção', () => {
+  const and = (w: ReturnType<typeof whereDosFiltros>) => (w as { AND: unknown[] }).AND;
+
+  it('parse: códigos em CSV; texto dela é recusado', () => {
+    expect(parseFiltros({ statusComercial: 'EM_ATENDIMENTO,SEM_RETORNO' })).toEqual({
+      starlink: { statusComercial: ['EM_ATENDIMENTO', 'SEM_RETORNO'] },
+    });
+    expect(parseFiltros({ jaVendeu: 'false', situacaoCadastro: 'PRONTO' })).toEqual({
+      starlink: { jaVendeu: false, situacaoCadastro: ['PRONTO'] },
+    });
+    expect(() => parseFiltros({ canal: 'Varejo' })).toThrow();
+  });
+
+  it('canal Varejo casa o texto dela (com vírgula) inteiro', () => {
+    const w = whereDosFiltros('STARLINK', { starlink: { canal: ['VAREJO'] } }, agora);
+    expect(and(w)).toContainEqual({ starlink: { is: { canal: { in: ['Varejo (ex.: Fujioka, Gazin...)'] } } } });
+  });
+
+  it('status comercial, status e pendência VSM viram o texto dela', () => {
+    const w = whereDosFiltros(
+      'STARLINK',
+      { starlink: { statusComercial: ['PRONTO_VENDA'], statusVsm: ['IMPOSSIBILITADO'], pendenciaVsm: ['FALTA_TREINAR'] } },
+      agora,
+    );
+    expect(and(w)).toContainEqual({ starlink: { is: { statusComercial: { in: ['Pronto para venda'] } } } });
+    expect(and(w)).toContainEqual({ starlink: { is: { statusVsm: { in: ['Impossibilitado de ser cadastrado'] } } } });
+    expect(and(w)).toContainEqual({ OR: [{ starlink: { is: { pendenciaVsm: { in: ['Falta treinar'] } } } }] });
+  });
+
+  it('pendência "Sem classificação" casa o texto e o vazio', () => {
+    const w = whereDosFiltros('STARLINK', { starlink: { pendenciaVsm: ['SEM_CLASSIFICACAO'] } }, agora);
+    expect(and(w)).toContainEqual({
+      OR: [
+        { starlink: { is: { pendenciaVsm: { in: ['Sem classificação'] } } } },
+        { starlink: { is: { pendenciaVsm: null } } },
+        { starlink: { is: null } },
+      ],
+    });
+  });
+
+  it('já vendeu: Sim exige verdadeiro; Não é tudo que não é verdadeiro', () => {
+    expect(and(whereDosFiltros('STARLINK', { starlink: { jaVendeu: true } }, agora))).toContainEqual({ starlink: { is: { jaVendeu: true } } });
+    expect(and(whereDosFiltros('STARLINK', { starlink: { jaVendeu: false } }, agora))).toContainEqual({ NOT: { starlink: { is: { jaVendeu: true } } } });
+  });
+
+  it('situação do cadastro filtra pelo enum', () => {
+    const w = whereDosFiltros('STARLINK', { starlink: { situacaoCadastro: ['CHAVE_PIX'] } }, agora);
+    expect(and(w)).toContainEqual({ starlink: { is: { situacaoCadastro: { in: ['CHAVE_PIX'] } } } });
+  });
+
+  it('opções: Starlink ganha os filtros dela; TIM não muda', () => {
+    expect(FILTROS_ESPECIFICOS.TIM.map((f) => f.chave)).toEqual(['dep', 'trafegoPago', 'vendaLiberada']);
+    const sl = FILTROS_ESPECIFICOS.STARLINK.map((f) => f.chave);
+    expect(sl.slice(-6)).toEqual(['statusComercial', 'statusVsm', 'pendenciaVsm', 'situacaoCadastro', 'canal', 'jaVendeu']);
+    const canal = FILTROS_ESPECIFICOS.STARLINK.find((f) => f.chave === 'canal')!;
+    expect(canal).toMatchObject({ tipo: 'enum', multiplo: true });
+    expect(canal.opcoes).toContainEqual({ valor: 'VAREJO', rotulo: 'Varejo (ex.: Fujioka, Gazin...)' });
+    expect(FILTROS_ESPECIFICOS.STARLINK.find((f) => f.chave === 'jaVendeu')).toMatchObject({ tipo: 'booleano' });
   });
 });
