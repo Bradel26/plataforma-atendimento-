@@ -151,8 +151,20 @@ export function camposEspelhadosNaEdicao(input: {
   const campos = Object.entries(input.campos ?? {})
     .filter(([c, v]) => v !== undefined && (CAMPOS_ESPELHADOS as string[]).includes(c))
     .map(([c]) => c);
-  const doVinculo = (['observacoes', 'proximaAcao', 'proximaAcaoEm'] as const).filter((c) => input[c] !== undefined);
+  const doVinculo = DO_VINCULO_ESPELHADOS.filter((c) => input[c] !== undefined);
   return [...campos, ...doVinculo];
+}
+
+/** Dados do vínculo (fora da tabela 1:1) que também vêm do site de prospecção. */
+const DO_VINCULO_ESPELHADOS = ['observacoes', 'proximaAcao', 'proximaAcaoEm'] as const;
+
+/**
+ * O que a ficha trava num cartão espelhado (a mesma regra de
+ * `camposEspelhadosNaEdicao`): na Starlink, os campos espelhados mais
+ * observações e próxima ação; na TIM, nada.
+ */
+export function camposTravadosNoEspelho(operacao: Operacao): string[] {
+  return operacao === 'STARLINK' ? [...CAMPOS_ESPELHADOS, ...DO_VINCULO_ESPELHADOS] : [];
 }
 
 /** O que o espelho entrega de um cartão (ver `modules/campo/espelho/mapear.ts`). */

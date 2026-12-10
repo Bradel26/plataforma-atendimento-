@@ -27,6 +27,7 @@ import {
   type FiltrosEsteira,
   type PosicaoNaColuna,
 } from './filtros';
+import { camposTravadosNoEspelho } from './importacao';
 import { diasParadoEfetivo } from './movimento';
 import { funilDaOperacao, inclusao, montarLinha, montarResumo, type VinculoResumo } from './vinculos.service';
 
@@ -49,6 +50,8 @@ export type EstruturaEsteira = {
   colunas: ColunaEsteira[];
   motivosPerda: Array<{ valor: string; rotulo: string; classe: 'RECUPERAVEL' | 'DEFINITIVO' }>;
   filtrosEspecificos: FiltroEspecifico[];
+  /** O que a ficha trava num cartão espelhado (`VinculoDetalhe.espelhado`). */
+  camposEspelhados: string[];
   /** Valores aceitos no filtro comum `origem`. */
   origens: Array<{ valor: string; rotulo: string }>;
   nivel: NivelOperacao | undefined;
@@ -73,6 +76,7 @@ export async function estruturaDaEsteira(operacao: Operacao, nivel: NivelOperaca
         ? Object.entries(MOTIVOS_PERDA).map(([valor, m]) => ({ valor, rotulo: m.rotulo, classe: m.classe }))
         : [],
     filtrosEspecificos: FILTROS_ESPECIFICOS[operacao],
+    camposEspelhados: camposTravadosNoEspelho(operacao),
     origens: ORIGENS[operacao],
     nivel,
     podeForcar: podeForcar(usuarioAtual().perfil as Role, nivel),

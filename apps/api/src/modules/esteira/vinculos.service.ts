@@ -148,6 +148,8 @@ export type VinculoResumo = {
 
 export type VinculoDetalhe = VinculoResumo & {
   campos: CamposTim | CamposStarlink;
+  /** Cartão copiado do site de prospecção com o espelho gravando: a ficha trava `estrutura.camposEspelhados`. */
+  espelhado: boolean;
   vendedores?: Array<{ id: string; nome: string; cpf: string | null; telefone: string | null; status: string; criadoEm: Date; atualizadoEm: Date }>;
   notas: Array<{ id: string; texto: string; autorId: string | null; criadoEm: Date }>;
   contatos: Array<{ id: string; tipo: string; data: string; resumo: string; proximaAcao: string | null; proximaAcaoEm: string | null; autorId: string | null; criadoEm: Date }>;
@@ -263,7 +265,7 @@ export function montarLinha(v: VinculoDb, agora = new Date(), colunas?: readonly
 
 async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
   const resumo = montarResumo(v);
-  const [historico, notas, contatos, auditoria, vendedores] = await Promise.all([
+  const [historico, notas, contatos, auditoria, vendedores, espelhado] = await Promise.all([
     prisma.credenciamentoHistorico.findMany({
       where: { credenciamentoId: v.id },
       include: {
@@ -279,6 +281,7 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
     v.operacao === 'TIM'
       ? prisma.pdvVendedor.findMany({ where: { credenciamentoId: v.id }, orderBy: { criadoEm: 'asc' } })
       : Promise.resolve(null),
+    vinculoEspelhado(v.operacao, v.id),
   ]);
 
   const chave = resumo.etapa.chave;
@@ -292,6 +295,7 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
   return {
     ...resumo,
     campos,
+    espelhado,
     ...(vendedores
       ? {
           vendedores: vendedores.map((p) => ({
@@ -351,6 +355,11 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
 export async function cartaoEspelhado(credenciamentoId: string): Promise<boolean> {
   if (!espelhoAtivo(env, organizacaoAtual())) return false;
   return (await prisma.espelhoVinculo.count({ where: { credenciamentoId } })) > 0;
+}
+
+/** `cartaoEspelhado` para o detalhe: a TIM nunca é espelhada (nem consulta o banco). */
+export async function vinculoEspelhado(operacao: Operacao, credenciamentoId: string): Promise<boolean> {
+  return operacao === 'STARLINK' ? cartaoEspelhado(credenciamentoId) : false;
 }
 
 async function exigirForaDoEspelho(credenciamentoId: string, campos: string[]): Promise<void> {
