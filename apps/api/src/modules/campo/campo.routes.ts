@@ -15,6 +15,7 @@ import { parseFiltros } from '../esteira/filtros';
 import { configDoEspelho, EspelhoIndisponivel, rodarEspelhoDaOrganizacao } from './espelho/espelho.agendador';
 import { fundirCartoes, listarConciliacao, recusarPar } from './conciliacao/conciliacao.service';
 import { mapaDaOperacao } from './mapa/mapa.service';
+import { dashboardDoCampo, empresasDoCartao, parseCartao, parseChips } from './painel/painel.service';
 import {
   abrirPesquisa,
   buscar,
@@ -58,6 +59,25 @@ campoRoutes.get(
   exigirStarlink,
   asyncHandler(async (req, res) => {
     res.json(await mapaDaOperacao('STARLINK', parseFiltros(req.query as Record<string, unknown>)));
+  }),
+);
+
+/** Dashboard no formato do site dela, com os chips da query (`origem`, `pendencia`, `statusVsm`, `status`, `responsavel`). */
+campoRoutes.get(
+  '/dashboard',
+  exigirStarlink,
+  asyncHandler(async (req, res) => {
+    res.json(await dashboardDoCampo(parseChips(req.query as Record<string, unknown>)));
+  }),
+);
+
+/** Drill: empresas do cartão clicado (`cartao=grupo:valor`) dentro dos chips em vigor. */
+campoRoutes.get(
+  '/dashboard/empresas',
+  exigirStarlink,
+  asyncHandler(async (req, res) => {
+    const query = req.query as Record<string, unknown>;
+    res.json({ empresas: await empresasDoCartao(parseChips(query), parseCartao(query.cartao)) });
   }),
 );
 
