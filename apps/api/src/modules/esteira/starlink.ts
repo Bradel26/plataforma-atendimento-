@@ -68,6 +68,46 @@ export const SITUACOES_CADASTRO: Record<SituacaoCadastroStarlink, string> = {
   OUTRO: 'Outro',
 };
 
+// Vocabulários do site de prospecção (`listas.ts` dela). O banco guarda o
+// texto dela; filtros usam o código (o texto pode ter vírgula, e a lista na
+// query é CSV).
+
+/** Status comercial (campo `status` dela). */
+export const STATUS_COMERCIAL = {
+  AGUARDANDO: 'Aguardando contato',
+  EM_ATENDIMENTO: 'Em atendimento',
+  PRONTO_VENDA: 'Pronto para venda',
+  NAO_INTERESSADO: 'Não interessado',
+  SEM_RETORNO: 'Sem retorno',
+} as const satisfies Record<string, string>;
+
+/** Status VSM (campo `status_vivensis` dela). */
+export const STATUS_VSM_SITE = {
+  APROVADO: 'Aprovado',
+  REPROVADO: 'Reprovado',
+  IMPOSSIBILITADO: 'Impossibilitado de ser cadastrado',
+  PENDENTE: 'Pendente',
+  NAO_CADASTRADO: 'Não cadastrado ainda',
+} as const satisfies Record<string, string>;
+
+/** Pendência VSM (campo `pendencia_vsm` dela). "Sem classificação" é o vazio dela. */
+export const PENDENCIAS_VSM = {
+  SEM_PENDENCIA: 'Sem pendência',
+  FALTA_CONTRATO: 'Falta assinar contrato',
+  FALTA_TREINAR: 'Falta treinar',
+  FALTA_TREINAR_CONTRATO: 'Falta treinar e assinar contrato',
+  NAO_CADASTRADO_VIVENSIS: 'Não cadastrado Vivensis',
+  SEM_CLASSIFICACAO: 'Sem classificação',
+} as const satisfies Record<string, string>;
+
+/** Canal (campo `canal` dela). */
+export const CANAIS_SITE = {
+  VAREJO: 'Varejo (ex.: Fujioka, Gazin...)',
+  ALAIDE: 'Alaide',
+  BRADEL: 'Bradel',
+  OUTRO_MEIO: 'Outro meio',
+} as const satisfies Record<string, string>;
+
 export const CAMPOS_STARLINK_VAZIO: CamposStarlink = {
   tipoCaptacao: null,
   origemLead: null,

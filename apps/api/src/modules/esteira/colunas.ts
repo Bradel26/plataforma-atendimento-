@@ -285,7 +285,57 @@ const especificasStarlink: Definicao[] = [
   { chave: 'segmento', rotulo: 'Segmento', tipo: 'enum', opcoes: SEGMENTOS },
   { chave: 'situacaoCadastro', rotulo: 'Situação do cadastro', tipo: 'enum', opcoes: SITUACOES_CADASTRO },
   tri('trabalhaTelecom', 'Internet / Telecom'),
+  ...colunasDoSite(),
 ].map((c) => deCampo('starlink', c as ColunaDeCampo));
+
+/**
+ * Campos que só o site de prospecção tem (Fase 2 do spec 2026-12-09): só
+ * leitura na plataforma. Os textos dela são colunas `texto` (o banco guarda o
+ * texto, não o código do filtro).
+ */
+function colunasDoSite(): ColunaDeCampo[] {
+  const ler = (c: ColunaDeCampo): ColunaDeCampo => ({ ...c, editavel: false });
+  const texto = (chave: string, rotulo: string, padrao = false) => ler({ chave, rotulo, tipo: 'texto', padrao });
+  const numero = (chave: string, rotulo: string) => ler({ chave, rotulo, tipo: 'numero' });
+  const data = (chave: string, rotulo: string) => ler({ chave, rotulo, tipo: 'data' });
+  return [
+    texto('statusComercial', 'Status comercial', true),
+    texto('statusVsm', 'Status VSM'),
+    texto('pendenciaVsm', 'Pendência VSM', true),
+    texto('canal', 'Canal'),
+    texto('idVsm', 'ID VSM'),
+    texto('codigoRev', 'Código REV'),
+    texto('prioridade', 'Prioridade'),
+    texto('interesseParceiro', 'Interesse'),
+    numero('capacidadeVendasMes', 'Capacidade de vendas/mês'),
+    ler(tri('jaStarlink', 'Já vende Starlink')),
+    ler(tri('expAntenas', 'Experiência com antenas')),
+    ler(tri('equipeTecnica', 'Equipe técnica')),
+    ler(tri('lojaFisica', 'Loja física')),
+    numero('qtdFiliais', 'Filiais'),
+    ler(tri('possuiEstoque', 'Possui estoque')),
+    texto('produtos', 'Produtos'),
+    texto('microrregiao', 'Microrregião'),
+    texto('siteInstagram', 'Site / Instagram'),
+    texto('inscricaoEstadual', 'Inscrição estadual'),
+    texto('respNome', 'Contato: nome'),
+    texto('respCargo', 'Contato: cargo'),
+    texto('respTelefone', 'Contato: telefone'),
+    texto('respWhatsapp', 'Contato: WhatsApp'),
+    texto('respEmail', 'Contato: e-mail'),
+    texto('responsavelTexto', 'Responsável no site'),
+    data('dataLead', 'Data do lead'),
+    data('dataApresentacao', 'Data da apresentação'),
+    data('dataInteresse', 'Data do interesse'),
+    data('dataCadastro', 'Data do cadastro'),
+    data('dataInicioCred', 'Início do credenciamento'),
+    data('dataCred', 'Credenciado em'),
+    data('dataPrimeiraVenda', 'Primeira venda'),
+    data('dataUltimaVenda', 'Última venda'),
+    numero('ativacoesMes', 'Ativações no mês'),
+    numero('ativacoesAcum', 'Ativações acumuladas'),
+  ];
+}
 
 const DEFINICOES: Record<Operacao, Definicao[]> = {
   TIM: [...comuns('TIM'), ...especificasTim],

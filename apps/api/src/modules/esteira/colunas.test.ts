@@ -69,6 +69,33 @@ describe('COLUNAS', () => {
   });
 });
 
+describe('colunas do site de prospecção', () => {
+  const DO_SITE = [
+    'statusComercial', 'statusVsm', 'pendenciaVsm', 'canal', 'idVsm', 'codigoRev', 'prioridade', 'interesseParceiro',
+    'capacidadeVendasMes', 'jaStarlink', 'expAntenas', 'equipeTecnica', 'lojaFisica', 'possuiEstoque', 'qtdFiliais',
+    'produtos', 'microrregiao', 'siteInstagram', 'inscricaoEstadual', 'respNome', 'respCargo', 'respTelefone',
+    'respWhatsapp', 'respEmail', 'responsavelTexto', 'dataLead', 'dataApresentacao', 'dataInteresse', 'dataCadastro',
+    'dataInicioCred', 'dataCred', 'dataPrimeiraVenda', 'dataUltimaVenda', 'ativacoesMes', 'ativacoesAcum',
+  ];
+
+  it('Starlink tem as colunas do site de prospecção, só leitura', () => {
+    const sl = Object.fromEntries(COLUNAS.STARLINK.map((c) => [c.chave, c]));
+    for (const k of DO_SITE) {
+      expect(sl[k], k).toBeDefined();
+      expect(sl[k]!.editavel, k).toBe(false);
+      expect(sl[k]!.campo, k).toBeUndefined();
+    }
+    expect(sl.statusComercial!.padrao).toBe(true);
+    expect(sl.pendenciaVsm!.padrao).toBe(true);
+    expect(sl.dataCred!.tipo).toBe('data');
+    expect(sl.jaStarlink!.tipo).toBe('booleano3');
+    const fonte: FonteDaColuna = { ...starlink, campos: { ...starlink.campos, statusComercial: 'Em atendimento' } };
+    expect(valorDaColuna(fonte, 'statusComercial')).toBe('Em atendimento');
+    const chavesTim = COLUNAS.TIM.map((c) => c.chave);
+    for (const k of DO_SITE) expect(chavesTim).not.toContain(k);
+  });
+});
+
 describe('valorDaColuna', () => {
   it('comuns', () => {
     expect(valorDaColuna(tim, 'parceiro')).toBe('Loja do Zé');
