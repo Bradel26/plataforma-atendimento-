@@ -2,7 +2,7 @@
  * Lógica da gaveta do vínculo — pura, sem React (testada com vitest).
  * Tri-estado: `null` = não respondido, nunca NÃO; toda comparação é explícita.
  */
-import type { ColunaEsteira, TipoHistoricoEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
+import type { CamposStarlink, ColunaEsteira, EstruturaEsteira, TipoHistoricoEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
 
 /** Botão SIM/NÃO: clicar no valor ativo volta a vazio (`null`). */
 export function proximoTriEstado(atual: boolean | null, clicado: boolean): boolean | null {
@@ -115,3 +115,99 @@ export const ROTULO_TIPO_HISTORICO: Record<TipoHistoricoEsteira, string> = {
   IMPORTACAO: 'Importação',
   CORRECAO: 'Correção',
 };
+
+// ---------------------------------------------------------------------------
+// Cartão do site de prospecção (espelho)
+// ---------------------------------------------------------------------------
+
+/** Aviso da ficha de um cartão espelhado (o mesmo texto do 409 `CAMPO_ESPELHADO` da API). */
+export const AVISO_ESPELHO = 'Este dado vem do site de prospecção: altere lá, a plataforma copia em até 30 minutos.';
+
+/** Campo travado na ficha: cartão espelhado e campo que o espelho grava. */
+export function travadoPeloEspelho(detalhe: Pick<VinculoDetalhe, 'espelhado'>, estrutura: Pick<EstruturaEsteira, 'camposEspelhados'>, nome: string): boolean {
+  return detalhe.espelhado === true && (estrutura.camposEspelhados ?? []).includes(nome);
+}
+
+type ItemDoSite = { rotulo: string; valor: string };
+type CampoDoSite = [keyof CamposStarlink, string];
+
+const SECOES_DO_SITE: ReadonlyArray<{ titulo: string; campos: CampoDoSite[] }> = [
+  {
+    titulo: 'Comercial',
+    campos: [
+      ['statusComercial', 'Status comercial'],
+      ['statusVsm', 'Status VSM'],
+      ['pendenciaVsm', 'Pendência VSM'],
+      ['canal', 'Canal'],
+      ['prioridade', 'Prioridade'],
+      ['interesseParceiro', 'Interesse'],
+      ['idVsm', 'ID VSM'],
+      ['codigoRev', 'Código REV'],
+    ],
+  },
+  {
+    titulo: 'Perfil',
+    campos: [
+      ['capacidadeVendasMes', 'Capacidade de vendas/mês'],
+      ['jaStarlink', 'Já vende Starlink'],
+      ['expAntenas', 'Experiência com antenas'],
+      ['equipeTecnica', 'Equipe técnica'],
+      ['lojaFisica', 'Loja física'],
+      ['qtdFiliais', 'Filiais'],
+      ['possuiEstoque', 'Possui estoque'],
+      ['produtos', 'Produtos'],
+      ['microrregiao', 'Microrregião'],
+      ['siteInstagram', 'Site / Instagram'],
+      ['inscricaoEstadual', 'Inscrição estadual'],
+    ],
+  },
+  {
+    titulo: 'Contato do parceiro',
+    campos: [
+      ['respNome', 'Nome'],
+      ['respCargo', 'Cargo'],
+      ['respTelefone', 'Telefone'],
+      ['respWhatsapp', 'WhatsApp'],
+      ['respEmail', 'E-mail'],
+    ],
+  },
+  {
+    titulo: 'Funil no site',
+    campos: [
+      ['dataLead', 'Data do lead'],
+      ['dataApresentacao', 'Data da apresentação'],
+      ['dataInteresse', 'Data do interesse'],
+      ['dataCadastro', 'Data do cadastro'],
+      ['dataInicioCred', 'Início do credenciamento'],
+      ['dataCred', 'Credenciado em'],
+      ['dataPrimeiraVenda', 'Primeira venda'],
+      ['dataUltimaVenda', 'Última venda'],
+      ['ativacoesMes', 'Ativações no mês'],
+      ['ativacoesAcum', 'Ativações acumuladas'],
+      ['responsavelTexto', 'Responsável no site'],
+    ],
+  },
+];
+
+const DATA_ISO = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/** Valor para leitura: Sim/Não, data `dd/mm/aaaa` (o dia gravado, sem fuso), número e texto; vazio → nulo. */
+function textoDoSite(campo: keyof CamposStarlink, v: unknown): string | null {
+  if (v == null || v === '') return null;
+  if (typeof v === 'boolean') return v ? 'Sim' : 'Não';
+  if (typeof v === 'number') return String(v);
+  const s = String(v);
+  const m = String(campo).startsWith('data') ? DATA_ISO.exec(s) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
+}
+
+/** Blocos "do site de prospecção" da ficha: só os itens preenchidos; bloco vazio some. */
+export function secoesDoSite(c: CamposStarlink): Array<{ titulo: string; itens: ItemDoSite[] }> {
+  return SECOES_DO_SITE.flatMap(({ titulo, campos }) => {
+    const itens = campos.flatMap(([campo, rotulo]) => {
+      const valor = textoDoSite(campo, c[campo]);
+      return valor == null ? [] : [{ rotulo, valor }];
+    });
+    return itens.length ? [{ titulo, itens }] : [];
+  });
+}

@@ -1,7 +1,7 @@
 import type { CamposStarlink as Campos, EstruturaEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
 import { BotaoTriEstado } from './BotaoTriEstado';
 import { CampoData, CampoLeitura, CampoNumero, CampoSelecao, Secao } from './camposUi';
-import { campoEditavel } from './gavetaVinculo';
+import { AVISO_ESPELHO, campoEditavel, secoesDoSite, travadoPeloEspelho } from './gavetaVinculo';
 
 type TriEstado =
   | 'cnpjApto'
@@ -48,7 +48,9 @@ export function CamposStarlink({
   salvarCampos: (campos: Partial<Campos>) => void;
 }) {
   const c = vinculo.campos as Campos;
-  const pode = (nome: keyof Campos) => !leitura && campoEditavel(estrutura.colunas, nome);
+  // Cartão do site de prospecção: o que o espelho grava fica só leitura (a próxima rodada desfaria a edição).
+  const pode = (nome: keyof Campos) => !leitura && campoEditavel(estrutura.colunas, nome) && !travadoPeloEspelho(vinculo, estrutura, nome);
+  const doSite = secoesDoSite(c);
   const opcoes = (chave: string) => estrutura.colunas.find((col) => col.chave === chave)?.opcoes ?? [];
   const tri = (item: { campo: TriEstado; rotulo: string; dica?: string }) => (
     <BotaoTriEstado
@@ -63,6 +65,11 @@ export function CamposStarlink({
 
   return (
     <div className="flex flex-col gap-5">
+      {vinculo.espelhado && (
+        <p role="note" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          {AVISO_ESPELHO}
+        </p>
+      )}
       <Secao titulo="Entrada">
         <div className="grid gap-2.5 sm:grid-cols-2">
           <CampoSelecao
@@ -178,6 +185,18 @@ export function CamposStarlink({
           aoSalvar={(v) => v && salvarCampos({ motivoPerda: v as Campos['motivoPerda'] })}
         />
       </Secao>
+
+      {doSite.map((s) => (
+        <Secao key={s.titulo} titulo={`${s.titulo} (site de prospecção)`}>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {s.itens.map((i) => (
+              <CampoLeitura key={i.rotulo} rotulo={i.rotulo}>
+                {i.valor}
+              </CampoLeitura>
+            ))}
+          </div>
+        </Secao>
+      ))}
     </div>
   );
 }

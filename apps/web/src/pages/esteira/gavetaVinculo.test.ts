@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { ColunaEsteira } from '../../lib/esteiraTypes';
+import type { CamposStarlink, ColunaEsteira, EstruturaEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
 import {
   agruparAuditoria,
   campoEditavel,
   formatarValorAuditado,
   proximoTriEstado,
   rotuloDoCampoAuditado,
+  secoesDoSite,
+  travadoPeloEspelho,
 } from './gavetaVinculo';
 
 const COLUNAS: ColunaEsteira[] = [
@@ -106,5 +108,40 @@ describe('agruparAuditoria', () => {
     expect(grupos).toHaveLength(1);
     expect(grupos[0]!.justificativa).toBe('x');
     expect(grupos[0]!.mudancas).toEqual([]);
+  });
+});
+
+describe('ficha de cartão do site de prospecção', () => {
+  const vazio = {
+    statusComercial: null, statusVsm: null, pendenciaVsm: null, canal: null, idVsm: null, codigoRev: null, prioridade: null,
+    interesseParceiro: null, capacidadeVendasMes: null, jaStarlink: null, expAntenas: null, equipeTecnica: null, lojaFisica: null,
+    qtdFiliais: null, possuiEstoque: null, produtos: null, microrregiao: null, siteInstagram: null, inscricaoEstadual: null,
+    respNome: null, respCargo: null, respTelefone: null, respWhatsapp: null, respEmail: null, responsavelTexto: null,
+    dataLead: null, dataApresentacao: null, dataInteresse: null, dataCadastro: null, dataInicioCred: null, dataCred: null,
+    dataPrimeiraVenda: null, dataUltimaVenda: null, ativacoesMes: null, ativacoesAcum: null,
+  } as unknown as CamposStarlink;
+
+  it('travadoPeloEspelho: só cartão espelhado e campo da lista', () => {
+    const estrutura = { camposEspelhados: ['statusComercial', 'observacoes'] } as EstruturaEsteira;
+    const espelhado = { espelhado: true } as VinculoDetalhe;
+    const daPlataforma = { espelhado: false } as VinculoDetalhe;
+    expect(travadoPeloEspelho(espelhado, estrutura, 'statusComercial')).toBe(true);
+    expect(travadoPeloEspelho(espelhado, estrutura, 'observacoes')).toBe(true);
+    expect(travadoPeloEspelho(espelhado, estrutura, 'tipoCaptacao')).toBe(false);
+    expect(travadoPeloEspelho(daPlataforma, estrutura, 'statusComercial')).toBe(false);
+    expect(travadoPeloEspelho(daPlataforma, estrutura, 'observacoes')).toBe(false);
+  });
+
+  it('secoesDoSite: só o preenchido; data no dia certo; Sim/Não', () => {
+    const secoes = secoesDoSite({ ...vazio, statusComercial: 'Em atendimento', jaStarlink: false, dataCred: '2026-11-03T00:00:00.000Z' });
+    expect(secoes).toEqual([
+      { titulo: 'Comercial', itens: [{ rotulo: 'Status comercial', valor: 'Em atendimento' }] },
+      { titulo: 'Perfil', itens: [{ rotulo: 'Já vende Starlink', valor: 'Não' }] },
+      { titulo: 'Funil no site', itens: [{ rotulo: 'Credenciado em', valor: '03/11/2026' }] },
+    ]);
+  });
+
+  it('secoesDoSite: tudo vazio não mostra nada', () => {
+    expect(secoesDoSite(vazio)).toEqual([]);
   });
 });

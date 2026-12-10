@@ -29,6 +29,7 @@ import {
   dataCurta,
   formatarValorAuditado,
   rotuloDoCampoAuditado,
+  travadoPeloEspelho,
 } from './gavetaVinculo';
 import { parametroDaOperacao } from './estadoEsteira';
 import { colunasDoKanban, decidirMovimento, dialogoVazio, podeSoltar, textoParado, type ContextoDialogo } from './regrasMovimento';
@@ -252,7 +253,10 @@ function Cabecalho({
           <Badge key={t}>{t}</Badge>
         ))}
       </div>
-      {!leitura && (
+      {!leitura && detalhe.espelhado && (
+        <p className="text-xs text-slate-500">A etapa vem do site de prospecção: altere lá, a plataforma copia em até 30 minutos.</p>
+      )}
+      {!leitura && !detalhe.espelhado && (
         <Select
           aria-label="Mover para outra etapa"
           value=""
@@ -321,7 +325,8 @@ function AbaDados({
   const { usuario } = useAuth();
   const responsaveis = useResponsaveis();
   const p = detalhe.parceiro;
-  const editavel = (chave: string) => !leitura && estrutura.colunas.some((c) => c.chave === chave && c.editavel);
+  const editavel = (chave: string) =>
+    !leitura && estrutura.colunas.some((c) => c.chave === chave && c.editavel) && !travadoPeloEspelho(detalhe, estrutura, chave);
   return (
     <div className="flex flex-col gap-5">
       <Secao titulo="Cadastro central">

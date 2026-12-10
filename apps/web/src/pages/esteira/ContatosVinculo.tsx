@@ -45,6 +45,8 @@ export function ContatosVinculo({
   const [errosReagendar, setErrosReagendar] = useState<string[]>([]);
 
   const vencida = !!detalhe.proximaAcaoEm && detalhe.proximaAcaoEm < hoje;
+  // Cartão do site de prospecção: a próxima ação vem de lá (a API recusa a edição aqui).
+  const acaoDoSite = detalhe.espelhado;
 
   const registrar = async () => {
     const faltando: string[] = [];
@@ -142,7 +144,7 @@ export function ContatosVinculo({
           <span>
             Próxima ação ({dataBr(detalhe.proximaAcaoEm)}): <b>{detalhe.proximaAcao}</b>
           </span>
-          {!leitura && (
+          {!leitura && !acaoDoSite && (
             <span className="flex gap-2">
               <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={abrirReagendar}>
                 Reagendar
@@ -156,7 +158,7 @@ export function ContatosVinculo({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 px-3 py-2 text-slate-700">
           <span>Sem próxima ação agendada.{leitura ? '' : ' Registre um contato ou agende o próximo passo.'}</span>
-          {!leitura && (
+          {!leitura && !acaoDoSite && (
             <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={abrirReagendar}>
               Agendar
             </Button>
