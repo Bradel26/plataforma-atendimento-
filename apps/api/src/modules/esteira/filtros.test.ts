@@ -286,6 +286,12 @@ describe('filtros do site de prospecção', () => {
     expect(and(w)).toContainEqual({ starlink: { is: { canal: { in: ['Varejo (ex.: Fujioka, Gazin...)'] } } } });
   });
 
+  it('canal: valores antigos que as fichas dela guardam (Telecom, Varejo mercantil) também filtram', () => {
+    const w = whereDosFiltros('STARLINK', { starlink: { canal: ['TELECOM', 'VAREJO_MERCANTIL'] } }, agora);
+    expect(and(w)).toContainEqual({ starlink: { is: { canal: { in: ['Telecom', 'Varejo (mercantil)'] } } } });
+    expect(parseFiltros({ canal: 'TELECOM' })).toEqual({ starlink: { canal: ['TELECOM'] } });
+  });
+
   it('status comercial, status e pendência VSM viram o texto dela', () => {
     const w = whereDosFiltros(
       'STARLINK',

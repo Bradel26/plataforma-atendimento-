@@ -271,6 +271,7 @@ describe('contagem de filtros', () => {
 describe('filtros do site de prospecção', () => {
   it('normaliza: códigos conhecidos ficam, desconhecidos somem; booleano da URL', () => {
     expect(normalizarFiltros({ canal: 'VAREJO,XYZ', jaVendeu: 'true' })).toEqual({ starlink: { canal: ['VAREJO'], jaVendeu: true } });
+    expect(normalizarFiltros({ canal: 'TELECOM,VAREJO_MERCANTIL' })).toEqual({ starlink: { canal: ['TELECOM', 'VAREJO_MERCANTIL'] } });
     expect(
       normalizarFiltros({ starlink: { statusComercial: ['EM_ATENDIMENTO'], statusVsm: ['IMPOSSIBILITADO'], situacaoCadastro: ['CHAVE_PIX', 'X'] } }),
     ).toEqual({ starlink: { statusComercial: ['EM_ATENDIMENTO'], statusVsm: ['IMPOSSIBILITADO'], situacaoCadastro: ['CHAVE_PIX'] } });

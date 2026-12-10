@@ -483,4 +483,4 @@ export type PendenciaVsmCodigo =
   | 'FALTA_TREINAR_CONTRATO'
   | 'NAO_CADASTRADO_VIVENSIS'
   | 'SEM_CLASSIFICACAO';
-export type CanalCodigo = 'VAREJO' | 'ALAIDE' | 'BRADEL' | 'OUTRO_MEIO';
+export type CanalCodigo = 'TELECOM' | 'VAREJO_MERCANTIL' | 'VAREJO' | 'ALAIDE' | 'BRADEL' | 'OUTRO_MEIO';

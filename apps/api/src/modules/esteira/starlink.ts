@@ -100,8 +100,14 @@ export const PENDENCIAS_VSM = {
   SEM_CLASSIFICACAO: 'Sem classificação',
 } as const satisfies Record<string, string>;
 
-/** Canal (campo `canal` dela). */
+/**
+ * Canal (campo `canal` dela). Telecom e Varejo (mercantil) são os valores
+ * antigos que as fichas dela preservam (o site não renomeia em massa) — em
+ * 10/12, 964 dos 1011 cartões eram Telecom.
+ */
 export const CANAIS_SITE = {
+  TELECOM: 'Telecom',
+  VAREJO_MERCANTIL: 'Varejo (mercantil)',
   VAREJO: 'Varejo (ex.: Fujioka, Gazin...)',
   ALAIDE: 'Alaide',
   BRADEL: 'Bradel',
