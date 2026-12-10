@@ -4,7 +4,6 @@ import { ESTADO, SERIES } from '../../lib/viz';
 import type { PainelOperacao } from '../../lib/types';
 import { partesDoPainel, rotuloDaOperacao, rotuloDoMes } from '../esteira/indicadoresOperacao';
 import { BarraEmpilhada, Barras, ColunasAgrupadas, TituloSecao } from './blocos';
-import { PainelStarlink } from './PainelStarlink';
 
 const ESTADOS_RESUMIDOS = 8;
 
@@ -113,7 +112,6 @@ export function PainelOperacoes({ desde }: { desde: string }) {
           })}
         </div>
       </section>
-      {operacoes.map((o) => (o.starlink ? <PainelStarlink key={`sl-${o.funil.id}`} resumo={o.starlink} /> : null))}
     </>
   );
 }
