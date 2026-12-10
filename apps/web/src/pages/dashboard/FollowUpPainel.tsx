@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import type { IndicadorFollowUp } from '../../lib/types';
 import { ESTADO } from '../../lib/viz';
-import { consolidarFollowUp } from '../esteira/followUpEsteira';
+import { consolidarFollowUp, operacoesDoFollowUp } from '../esteira/followUpEsteira';
 import { Barras, BarraEmpilhada, Indicador, Selo, TituloSecao } from './blocos';
 
 const virgula = (n: number) => n.toFixed(1).replace('.', ',');
@@ -13,16 +13,16 @@ const ROTULO: Record<IndicadorFollowUp['operacao'], string> = { TIM: 'TIM', STAR
  * entao bate com ela), contatos registrados na janela do Dashboard e tempo sem contato,
  * por operacao e por responsavel. Sem operacoes visiveis a secao some, como `PainelOperacoes`.
  */
-export function FollowUpPainel({ desde }: { desde: string }) {
+export function FollowUpPainel({ desde, so, titulo = 'Follow-up dos parceiros' }: { desde: string; so?: IndicadorFollowUp['operacao']; titulo?: string }) {
   const [operacoes, setOperacoes] = useState<IndicadorFollowUp[] | null>(null);
   const [escolha, setEscolha] = useState<'TODAS' | IndicadorFollowUp['operacao']>('TODAS');
 
   useEffect(() => {
     void api
       .get<{ operacoes: IndicadorFollowUp[] }>(`/credenciamentos/follow-up?desde=${encodeURIComponent(desde)}`)
-      .then((r) => setOperacoes(r.operacoes))
+      .then((r) => setOperacoes(operacoesDoFollowUp(r.operacoes, so)))
       .catch(() => setOperacoes([]));
-  }, [desde]);
+  }, [desde, so]);
 
   if (!operacoes || operacoes.length === 0) return null;
 
@@ -51,7 +51,7 @@ export function FollowUpPainel({ desde }: { desde: string }) {
   return (
     <section aria-labelledby="sec-followup" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <TituloSecao id="sec-followup">Follow-up dos parceiros</TituloSecao>
+        <TituloSecao id="sec-followup">{titulo}</TituloSecao>
         {opcoes.length > 0 && <div className="inline-flex gap-1 rounded-lg bg-slate-100 p-1">{opcoes.map(botao)}</div>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

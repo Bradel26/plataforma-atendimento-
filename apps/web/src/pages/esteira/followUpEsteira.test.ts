@@ -4,6 +4,7 @@ import {
   GRUPOS_FOLLOWUP,
   TIPOS_CONTATO_WEB,
   consolidarFollowUp,
+  operacoesDoFollowUp,
   estadoDaAgenda,
   pendenciaStarlink,
   rotuloPrazo,
@@ -220,5 +221,38 @@ describe('estadoDaAgenda', () => {
   it('sem filtros (ou filtros que mostram todos), sem aviso', () => {
     expect(estadoDaAgenda(base, 8, false)).toEqual({ tipo: 'grupos', mostrando: null });
     expect(estadoDaAgenda(base, 8, true)).toEqual({ tipo: 'grupos', mostrando: null });
+  });
+});
+
+describe('operacoesDoFollowUp', () => {
+  const op = (operacao: IndicadorFollowUp['operacao'], vencidas: number): IndicadorFollowUp => ({
+    operacao,
+    vencidas,
+    paraHoje: 0,
+    proximas: 0,
+    futuras: 0,
+    parados: 0,
+    encerrados: 0,
+    contatosPorTipo: {},
+    diasMedioSemContato: null,
+    diasMedioSemContatoParados: null,
+    responsaveis: [],
+  });
+  const ambas = [op('TIM', 3), op('STARLINK', 7)];
+
+  it('sem operação escolhida devolve todas (painel com o seletor TIM + Starlink)', () => {
+    expect(operacoesDoFollowUp(ambas).map((o) => o.operacao)).toEqual(['TIM', 'STARLINK']);
+  });
+
+  it('dashboard principal só com a TIM: a Starlink fica no Campo Starlink', () => {
+    expect(operacoesDoFollowUp(ambas, 'TIM')).toEqual([op('TIM', 3)]);
+  });
+
+  it('Campo Starlink só com a Starlink', () => {
+    expect(operacoesDoFollowUp(ambas, 'STARLINK')).toEqual([op('STARLINK', 7)]);
+  });
+
+  it('quem não enxerga a operação pedida fica sem seção', () => {
+    expect(operacoesDoFollowUp([op('TIM', 3)], 'STARLINK')).toEqual([]);
   });
 });

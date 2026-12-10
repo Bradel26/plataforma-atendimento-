@@ -85,6 +85,14 @@ function mediaPonderada(pares: Array<{ valor: number | null; peso: number }>): n
 }
 
 /**
+ * Operacoes que o painel de follow-up mostra. Sem `so`, todas (com o seletor TIM + Starlink);
+ * o dashboard principal pede so a TIM e a aba Dashboard do Campo Starlink, so a Starlink.
+ */
+export function operacoesDoFollowUp(ops: IndicadorFollowUp[], so?: IndicadorFollowUp['operacao']): IndicadorFollowUp[] {
+  return so ? ops.filter((o) => o.operacao === so) : ops;
+}
+
+/**
  * "TIM + Starlink" do painel: soma as contagens e os contatos por tipo, pondera as medias
  * (dias sem contato pelos em acompanhamento, dos parados pelos parados, atraso do
  * responsavel pelas vencidas) e une os responsaveis pelo `id` (sem id = "Sem responsavel").

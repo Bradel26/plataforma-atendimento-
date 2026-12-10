@@ -6,6 +6,7 @@ import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
 import type { EstruturaEsteira, VinculoResumo } from '../../lib/esteiraTypes';
 import { DetalheVinculo } from '../esteira/DetalheVinculo';
+import { FollowUpPainel } from '../dashboard/FollowUpPainel';
 import { resumoParaAbrir } from './mapaCampo';
 import {
   CHIPS,
@@ -37,6 +38,8 @@ const pctBr = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigit
  * a gaveta da Esteira. A gestão vê a conferência da última rodada do espelho.
  */
 export function DashboardView({ podeAbrirCartao, podeVerConferencia }: { podeAbrirCartao: boolean; podeVerConferencia: boolean }) {
+  // Fixo na montagem: um `desde` novo a cada render refaria a busca do follow-up sem parar.
+  const [desde30Dias] = useState(() => new Date(Date.now() - 30 * 86_400_000).toISOString());
   const mostrar = useToast();
   const [chips, setChips] = useState<ChipsDashboard>({});
   const [dados, setDados] = useState<RespostaDashboard | null>(null);
@@ -259,6 +262,10 @@ export function DashboardView({ podeAbrirCartao, podeVerConferencia }: { podeAbr
           <Painel titulo="Conversão de leads em credenciamentos">
             <Conversao pontos={acumulado(dados.serieMensal)} />
           </Painel>
+
+          {/* Saiu do dashboard principal (que ficou so com a TIM). Contatos contam os ultimos 30 dias;
+              os chips acima nao filtram esta secao. */}
+          <FollowUpPainel desde={desde30Dias} so="STARLINK" titulo="Follow-up dos parceiros Starlink (contatos dos últimos 30 dias)" />
         </>
       )}
 

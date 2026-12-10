@@ -437,7 +437,8 @@ export function DashboardsPage() {
       {/* Visao geral dos parceiros, uma metade por operacao (TIM | Starlink).
           A janela de "novos no periodo" e a mesma do seletor acima. */}
       <PainelOperacoes desde={desdeDaJanela} />
-      <FollowUpPainel desde={desdeDaJanela} />
+      {/* A Starlink tem o seu na aba Dashboard do Campo Starlink. */}
+      <FollowUpPainel desde={desdeDaJanela} so="TIM" titulo="Follow-up dos parceiros TIM" />
     </div>
   );
 }
