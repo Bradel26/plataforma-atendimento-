@@ -66,7 +66,15 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
   const cnpjDe = new Map(cartoes.map((c) => [c.id, c.cnpj]));
 
   // Ligações por telefone/nome ficam em espera: se o cartão já for de outra empresa dela, são ambíguas.
-  const fracas: Array<{ idDela: number; nome: string; credenciamentoId: string }> = [];
+  const fracas: Array<{ idDela: number; nome: string; credenciamentoId: string; parceiro: CartaoEspelhado['parceiro'] }> = [];
+  // Mesmo estado e mesma cidade; cartão daqui sem cidade (ou sem UF) também vale: 640 de 925 estão assim.
+  const porNome = (p: CartaoEspelhado['parceiro']) => {
+    const cidade = normal(p.cidade);
+    return cartoes
+      .filter((c) => (!c.uf || c.uf === p.uf) && (!normal(c.cidade) || normal(c.cidade) === cidade) && (!p.cnpj || !c.cnpj))
+      .filter((c) => c.nomes.some((n) => mesmoNome(n, p.nome) || (p.empresa != null && mesmoNome(n, p.empresa))))
+      .map((c) => c.id);
+  };
   for (const { idDela, cartao } of empresas) {
     const p = cartao.parceiro;
     const ja = vinculos.get(idDela);
@@ -77,15 +85,8 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
       // CNPJ diferente dos dois lados = empresas diferentes, mesmo com o mesmo telefone.
       candidatos = (porTelefone.get(chaveDoTelefone(p.telefone) ?? '') ?? []).filter((id) => !p.cnpj || !cnpjDe.get(id) || cnpjDe.get(id) === p.cnpj);
     }
-    if (!candidatos.length && p.uf) {
-      // Mesmo estado e mesma cidade; cartão daqui sem cidade (ou sem UF) também vale: 640 de 925 estão assim.
-      const cidade = normal(p.cidade);
-      candidatos = cartoes
-        .filter((c) => (!c.uf || c.uf === p.uf) && (!normal(c.cidade) || normal(c.cidade) === cidade) && (!p.cnpj || !c.cnpj))
-        .filter((c) => c.nomes.some((n) => mesmoNome(n, p.nome) || (p.empresa != null && mesmoNome(n, p.empresa))))
-        .map((c) => c.id);
-    }
-    if (candidatos.length === 1 && !forte) fracas.push({ idDela, nome: p.nome, credenciamentoId: candidatos[0]! });
+    if (!candidatos.length && p.uf) candidatos = porNome(p);
+    if (candidatos.length === 1 && !forte) fracas.push({ idDela, nome: p.nome, credenciamentoId: candidatos[0]!, parceiro: p });
     else if (candidatos.length === 1) r.ligados.push({ idDela, credenciamentoId: candidatos[0]! });
     else if (candidatos.length > 1) r.ambiguos.push({ idDela, nome: p.nome, candidatos });
     else r.novos.push(idDela);
@@ -95,10 +96,19 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
   const nomesDe = new Map(cartoes.map((c) => [c.id, c.nomes]));
   const porCartao = new Map<string, typeof fracas>();
   for (const f of fracas) porCartao.set(f.credenciamentoId, [...(porCartao.get(f.credenciamentoId) ?? []), f]);
+  // Antes de criar cartão: a filial pode já ter o seu aqui, sem telefone (importação de 04/12), pelo nome na cidade.
+  const ligadosAntes = new Set([...vinculos.values()]);
+  const separar = (f: (typeof fracas)[number]) => {
+    const livres = f.parceiro.uf ? porNome(f.parceiro).filter((id) => id !== f.credenciamentoId && !ocupados.has(id) && !ligadosAntes.has(id)) : [];
+    if (livres.length === 1) {
+      r.ligados.push({ idDela: f.idDela, credenciamentoId: livres[0]! });
+      ocupados.add(livres[0]!);
+    } else r.separados.push(f.idDela);
+  };
   for (const [credenciamentoId, grupo] of porCartao) {
     if (ocupados.has(credenciamentoId)) {
       // O cartão já é de outra empresa dela: estas são outras empresas.
-      r.separados.push(...grupo.map((f) => f.idDela));
+      grupo.forEach(separar);
       continue;
     }
     if (grupo.length === 1) {
@@ -109,7 +119,7 @@ export function casarEmpresas(empresas: Array<{ idDela: number; cartao: CartaoEs
     const doCartao = grupo.filter((f) => (nomesDe.get(credenciamentoId) ?? []).some((n) => mesmoNome(n, f.nome)));
     if (doCartao.length === 1) {
       r.ligados.push({ idDela: doCartao[0]!.idDela, credenciamentoId });
-      r.separados.push(...grupo.filter((f) => f !== doCartao[0]).map((f) => f.idDela));
+      grupo.filter((f) => f !== doCartao[0]).forEach(separar);
     } else {
       r.ambiguos.push(...grupo.map((f) => ({ idDela: f.idDela, nome: f.nome, candidatos: [credenciamentoId] })));
     }

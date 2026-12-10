@@ -68,6 +68,34 @@ describe('casarEmpresas', () => {
     expect(r.ambiguos).toEqual([]);
   });
 
+  it('filial com cartão próprio já cadastrado aqui (mesmo nome, mesma cidade, sem telefone) liga nele em vez de criar outro', () => {
+    const r = casarEmpresas(
+      [
+        dela(172, { nome: 'BRADEL GOIAS DISTRIBUICAO LTDA.', telefone: '(62) 3333-4444', cidade: 'Goiania', uf: 'GO' }),
+        dela(512, { nome: 'BRADEL MARANHAO ELETRO-ELETRONICOS LTDA.', telefone: '(62) 3333-4444', cidade: 'Sao Luis', uf: 'MA' }),
+      ],
+      [
+        cartao('a', { telefones: ['6233334444'], nomes: ['BRADEL GOIAS DISTRIBUICAO LTDA'], cidade: 'Goiania', uf: 'GO' }),
+        cartao('b', { nomes: ['BRADEL MARANHAO ELETRO-ELETRONICOS LTDA.'], cidade: 'Sao Luis', uf: 'MA' }),
+      ],
+      new Map(),
+    );
+    expect(r.ligados).toEqual([
+      { idDela: 172, credenciamentoId: 'a' },
+      { idDela: 512, credenciamentoId: 'b' },
+    ]);
+    expect(r.separados).toEqual([]);
+  });
+
+  it('o cartão de mesmo nome que já é de outra empresa dela não serve: a filial ganha cartão próprio', () => {
+    const r = casarEmpresas(
+      [dela(7, {}), dela(8, {}), dela(1, { nome: 'DIGISAT DISTRIBUIDORA LTDA', telefone: '(98) 3333-4444', cidade: 'Imperatriz', uf: 'MA' })],
+      [cartao('a', { telefones: ['9833334444'] }), cartao('b', { nomes: ['DIGISAT DISTRIBUIDORA LTDA'], cidade: 'Imperatriz', uf: 'MA' })],
+      new Map([[7, 'a'], [8, 'b']]),
+    );
+    expect(r.separados).toEqual([1]);
+  });
+
   it('duas empresas dela com o nome do cartão livre continuam ambíguas (não dá para saber qual é)', () => {
     const r = casarEmpresas(
       [dela(1, { nome: 'DIGISAT DISTRIBUIDORA LTDA', telefone: '(98) 3333-4444' }), dela(2, { nome: 'DIGISAT DISTRIBUIDORA LTDA', telefone: '(98) 3333-4444' })],
