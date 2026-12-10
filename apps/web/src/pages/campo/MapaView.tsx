@@ -9,17 +9,19 @@ import { DetalheVinculo } from '../esteira/DetalheVinculo';
 import {
   CALOR,
   CALOR_ESCURO_ZERO,
-  GRUPOS_DO_MAPA,
-  ORIGENS_DO_MAPA,
+  CANAIS_DO_MAPA,
+  LEGENDA_STATUS,
+  METRICAS_APURACAO,
   PENDENCIAS_DO_MAPA,
   POTENCIAIS_DO_MAPA,
   SEGMENTOS_DO_MAPA,
+  RESPONSAVEIS_DO_MAPA,
   SITUACOES_CADASTRO_DO_MAPA,
-  ROTULO_DA_ETAPA,
+  STATUS_SITE,
   UFS_DO_MAPA,
   agruparPorRegiao,
+  apuracao,
   centroideDoPath,
-  corDaEtapa,
   filtrarMarcadores,
   formulariosPorEstado,
   nivelDeCalor,
@@ -27,7 +29,8 @@ import {
   renumerarPorCidade,
   resumoParaAbrir,
   type FiltroMapa,
-  type PendenciaVsm,
+  type MetricaApuracao,
+  type PendenciaSite,
   type GeoEstado,
   type GeoVisaoGeral,
   type MarcadorMapa,
@@ -51,8 +54,8 @@ function geometria<T>(arquivo: string): Promise<T> {
 }
 
 const NOME_UF: Record<string, string> = { PA: 'Pará', TO: 'Tocantins', MA: 'Maranhão', GO: 'Goiás' };
-/** Linhas da lista desenhadas de uma vez (o resto entra ao refinar a busca/filtros). */
-const LIMITE_DA_LISTA = 300;
+const ROTULO_DO_SEGMENTO = new Map(SEGMENTOS_DO_MAPA);
+const pctBr = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const ALTURA_DO_MAPA = 700;
 
 type Dica = { x: number; y: number; titulo: string; linhas: string[] };
@@ -60,10 +63,10 @@ type Caixa = { x: number; y: number; w: number; h: number };
 
 /**
  * Mapa do Campo Starlink, no formato do site de prospecção: filtros à
- * esquerda, mapa de calor por microrregião no centro (bolinha por parceiro na
- * cor da etapa; com um estado escolhido, desce para o estado com nome e total
+ * esquerda, mapa de calor por microrregião no centro (bolinha por empresa na
+ * cor do status comercial dela; com um estado escolhido, desce para o estado com nome e total
  * de cada microrregião), indicadores por estado à direita e a lista dos
- * parceiros embaixo. A consulta traz a carteira Starlink inteira uma vez; os
+ * empresas embaixo. A consulta traz a carteira Starlink inteira uma vez; os
  * filtros rodam aqui, na hora.
  */
 export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
@@ -125,12 +128,11 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
   // O mapa mostra o filtro sem a microrregião (para ela continuar no contexto, em destaque);
   // a lista e os indicadores, com ela.
   const doMapa = useMemo(() => filtrarMarcadores(todos, { ...filtro, microrregiao: undefined }), [todos, filtro]);
-  const daLista = useMemo(() => filtrarMarcadores(todos, filtro), [todos, filtro]);
-  const calor = useMemo(() => agruparPorRegiao(doMapa), [doMapa]);
-  const responsaveis = useMemo(
-    () => [...new Set(todos.map((m) => m.responsavel).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b)),
-    [todos],
+  const daLista = useMemo(
+    () => filtrarMarcadores(todos, filtro).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    [todos, filtro],
   );
+  const calor = useMemo(() => agruparPorRegiao(doMapa), [doMapa]);
   const microrregioes = useMemo(
     () => (filtro.uf && visaoGeral ? visaoGeral.regioes.filter((r) => r.uf === filtro.uf).map((r) => r.n).sort((a, b) => a.localeCompare(b)) : []),
     [filtro.uf, visaoGeral],
@@ -186,26 +188,6 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               ))}
             </Select>
           </Campo>
-          <Campo rotulo="Etapa">
-            <Select value={filtro.grupo ?? ''} onChange={(e) => mudar({ grupo: e.target.value || undefined })}>
-              <option value="">Todas</option>
-              {GRUPOS_DO_MAPA.map((g) => (
-                <option key={g.chave} value={g.chave}>
-                  {g.rotulo}
-                </option>
-              ))}
-            </Select>
-          </Campo>
-          <Campo rotulo="Responsável">
-            <Select value={filtro.responsavel ?? ''} onChange={(e) => mudar({ responsavel: e.target.value || undefined })}>
-              <option value="">Todos</option>
-              {responsaveis.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </Select>
-          </Campo>
           <Campo rotulo="Segmento">
             <Select value={filtro.segmento ?? ''} onChange={(e) => mudar({ segmento: e.target.value || undefined })}>
               <option value="">Todos</option>
@@ -216,12 +198,12 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               ))}
             </Select>
           </Campo>
-          <Campo rotulo="Origem">
-            <Select value={filtro.origem ?? ''} onChange={(e) => mudar({ origem: e.target.value || undefined })}>
-              <option value="">Todas</option>
-              {ORIGENS_DO_MAPA.map(([v, r]) => (
-                <option key={v} value={v}>
-                  {r}
+          <Campo rotulo="Status comercial">
+            <Select value={filtro.status ?? ''} onChange={(e) => mudar({ status: e.target.value || undefined })}>
+              <option value="">Todos</option>
+              {STATUS_SITE.map((st) => (
+                <option key={st} value={st}>
+                  {st}
                 </option>
               ))}
             </Select>
@@ -239,7 +221,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
           <Campo rotulo="Pendência (VSM)">
             <Select
               value={filtro.pendencia ?? ''}
-              onChange={(e) => mudar({ pendencia: (e.target.value || undefined) as PendenciaVsm | undefined })}
+              onChange={(e) => mudar({ pendencia: (e.target.value || undefined) as PendenciaSite | undefined })}
             >
               <option value="">Todas</option>
               {PENDENCIAS_DO_MAPA.map(([v, r]) => (
@@ -264,6 +246,26 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               <option value="">Todos</option>
               <option value="sim">Sim</option>
               <option value="nao">Não</option>
+            </Select>
+          </Campo>
+          <Campo rotulo="Responsável">
+            <Select value={filtro.responsavel ?? ''} onChange={(e) => mudar({ responsavel: e.target.value || undefined })}>
+              <option value="">Todos</option>
+              {RESPONSAVEIS_DO_MAPA.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </Select>
+          </Campo>
+          <Campo rotulo="Canal">
+            <Select value={filtro.canal ?? ''} onChange={(e) => mudar({ canal: e.target.value || undefined })}>
+              <option value="">Todos</option>
+              {CANAIS_DO_MAPA.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </Select>
           </Campo>
           <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300">
@@ -291,7 +293,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
             ? `Microrregião: ${filtro.microrregiao} · ${filtro.uf}`
             : filtro.uf
               ? `${NOME_UF[filtro.uf]} por microrregião · clique numa região para filtrar`
-              : 'Concentração de parceiros por microrregião · bolinhas = parceiros por etapa'
+              : 'Concentração de empresas por microrregião · bolinhas = empresas por status'
         }
       >
         {!pronto ? (
@@ -312,18 +314,18 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
           />
         )}
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
-          <span>Menos parceiros</span>
+          <span>Menos empresas</span>
           {CALOR.slice(1).map((c) => (
             <i key={c} className="inline-block h-2.5 w-6 rounded-sm" style={{ background: c }} aria-hidden />
           ))}
-          <span>Mais parceiros</span>
+          <span>Mais empresas</span>
           {filtro.uf && <span className="text-slate-400">· escala relativa ao estado</span>}
         </div>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
-          {GRUPOS_DO_MAPA.map((g) => (
-            <span key={g.chave} className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white dark:ring-slate-900" style={{ background: g.cor }} aria-hidden />
-              {g.rotulo}
+          {LEGENDA_STATUS.map((l) => (
+            <span key={l.status} className="flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white dark:ring-slate-900" style={{ background: l.cor }} aria-hidden />
+              {l.status}
             </span>
           ))}
         </div>
@@ -336,25 +338,17 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
           semLocalizacao={dados?.semLocalizacao ?? 0}
           ufAtivo={filtro.uf}
           aoEscolherUf={(uf) => mudar({ uf: filtro.uf === uf ? undefined : uf, microrregiao: undefined })}
-          origemAtiva={filtro.origem}
-          aoEscolherFormularios={(uf) =>
-            mudar(
-              filtro.uf === uf && filtro.origem === 'FORMULARIO'
-                ? { uf: undefined, origem: undefined, microrregiao: undefined }
-                : { uf, origem: 'FORMULARIO', microrregiao: undefined },
-            )
-          }
         />
       </div>
 
       {/* Lista */}
       <div className="lg:col-span-2 2xl:col-span-3">
         <Cartao
-          titulo={`Parceiros (${daLista.length})`}
+          titulo={`Empresas (${daLista.length})`}
           acao={
             <Input
               type="search"
-              placeholder="Buscar nome, cidade, responsável…"
+              placeholder="Buscar nome, cidade, telefone…"
               value={filtro.busca ?? ''}
               onChange={(e) => mudar({ busca: e.target.value || undefined })}
               className="w-72 max-w-full"
@@ -417,48 +411,80 @@ function Campo({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   );
 }
 
-const METRICAS: ReadonlyArray<{ chave: string; rotulo: string; titulo: string; vale: (m: MarcadorMapa) => boolean }> = [
-  { chave: 'parceiros', rotulo: 'Parceiros', titulo: 'Total de parceiros no mapa', vale: () => true },
-  {
-    chave: 'contatados',
-    rotulo: 'Contatados',
-    titulo: 'Parceiros já contatados',
-    vale: (m) => m.etapa !== 'SL_AGUARDANDO' && m.etapa !== 'SL_NURTURE' && m.etapa !== 'SL_DESCARTADO',
-  },
-  { chave: 'prontos', rotulo: 'Pronto p/ venda', titulo: 'Parceiros prontos para venda', vale: (m) => m.etapa === 'SL_PRONTO_VENDA' },
-  { chave: 'pendencias', rotulo: 'Pendências', titulo: 'Com pendência (MEI/CNAE)', vale: (m) => m.etapa === 'SL_MEI' || m.etapa === 'SL_ALT_CNAE' },
-];
+function CartaoDoEstado({
+  uf,
+  valor,
+  largura,
+  rodape,
+  pct,
+  cor,
+  ativo,
+  titulo,
+  aoClicar,
+}: {
+  uf: string;
+  valor: number;
+  largura: number;
+  rodape: string;
+  pct: number;
+  cor: string;
+  ativo: boolean;
+  titulo: string;
+  aoClicar: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={ativo}
+      title={titulo}
+      onClick={aoClicar}
+      className={`rounded-lg border p-3 text-left transition ${
+        ativo ? 'ring-1' : 'border-slate-200 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'
+      }`}
+      style={ativo ? { borderColor: cor, ['--tw-ring-color' as string]: cor } : undefined}
+    >
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="text-base font-extrabold tracking-wide text-slate-900 dark:text-slate-100">{uf}</span>
+        <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{valor}</span>
+      </span>
+      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <span className="block h-full rounded-full" style={{ width: `${Math.min(100, largura)}%`, background: cor }} />
+      </span>
+      <span className="mt-1.5 flex justify-between gap-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+        <span>{rodape}</span>
+        <span className="font-semibold" style={{ color: cor }}>
+          {pctBr(pct)}
+        </span>
+      </span>
+    </button>
+  );
+}
 
+/** Apuração ao lado do mapa, como no site: métrica, número geral, cartões por estado e o bloco de formulários. */
 function Indicadores({
   marcadores,
   semLocalizacao,
   ufAtivo,
   aoEscolherUf,
-  origemAtiva,
-  aoEscolherFormularios,
 }: {
   marcadores: readonly MarcadorMapa[];
   semLocalizacao: number;
   ufAtivo: string | undefined;
   aoEscolherUf: (uf: string) => void;
-  origemAtiva: string | undefined;
-  aoEscolherFormularios: (uf: string) => void;
 }) {
+  const [chave, setChave] = useState<MetricaApuracao>('EMPRESAS');
+  const metrica = METRICAS_APURACAO.find((m) => m.chave === chave) ?? METRICAS_APURACAO[0]!;
+  const ap = apuracao(marcadores, chave);
   const formularios = formulariosPorEstado(marcadores);
-  const doVsm = marcadores.filter((m) => m.origem === 'VSM').length;
-  const [chave, setChave] = useState('parceiros');
-  const metrica = METRICAS.find((m) => m.chave === chave) ?? METRICAS[0]!;
-  const base = marcadores.length;
-  const valem = marcadores.filter(metrica.vale);
-  const total = valem.length;
-  const porUf = UFS_DO_MAPA.map((uf) => ({ uf, valor: valem.filter((m) => m.uf === uf).length, base: marcadores.filter((m) => m.uf === uf).length }));
-  const maxUf = Math.max(1, ...porUf.map((u) => u.valor));
-  const pct = (v: number, b: number) => (b ? `${((v / b) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '0%');
+  const empresas = chave === 'EMPRESAS';
+  const maxUf = Math.max(1, ...ap.estados.map((e) => e.valor));
+  const maxForm = Math.max(1, ...formularios.estados.map((e) => e.n));
+  const outras = ap.total - ap.totalVsm;
   return (
     <Cartao titulo="Apuração da prospecção" subtitulo="Com os filtros atuais">
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label="Métrica">
-          {METRICAS.map((m) => (
+          {METRICAS_APURACAO.map((m) => (
             <button
               key={m.chave}
               type="button"
@@ -474,105 +500,87 @@ function Indicadores({
             </button>
           ))}
         </div>
-        <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
+        <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60" style={{ borderLeft: `4px solid ${metrica.cor}` }}>
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{metrica.titulo}</p>
-          <p className="text-5xl font-extrabold leading-tight tabular-nums text-slate-900 dark:text-slate-50">{total}</p>
+          <p className="text-5xl font-extrabold leading-tight tabular-nums" style={{ color: metrica.cor }}>
+            {ap.total}
+          </p>
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            {chave === 'parceiros' ? (
+            {empresas ? (
               <>
-                <strong className="tabular-nums">{doVsm}</strong> VSM + <strong className="tabular-nums">{base - doVsm}</strong> de outras origens
+                <strong className="tabular-nums">{ap.totalVsm}</strong> VSM
+                {outras > 0 && (
+                  <>
+                    {' '}
+                    + <strong className="tabular-nums">{outras}</strong> de outras origens
+                  </>
+                )}{' '}
+                · <strong>{pctBr(ap.pctGeral)}</strong> do universo VSM ({ap.totalVsm}/{ap.universoTotal})
               </>
             ) : (
               <>
-                <strong>{pct(total, base)}</strong> dos {base} parceiros da seleção
+                <strong>{pctBr(ap.pctGeral)}</strong> das {ap.base} empresas da seleção
               </>
             )}
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-            <div className="h-full rounded-full bg-[#0a2540] dark:bg-blue-400" style={{ width: chave === 'parceiros' ? '100%' : pct(total, base).replace(',', '.') }} />
+            <div className="h-full rounded-full" style={{ width: `${Math.min(100, ap.pctGeral)}%`, background: metrica.cor }} />
           </div>
         </div>
         <div>
           <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Por estado</p>
           <div className="grid grid-cols-2 gap-2">
-            {porUf.map((u) => {
-              const ativo = ufAtivo === u.uf;
-              return (
-                <button
-                  key={u.uf}
-                  type="button"
-                  aria-pressed={ativo}
-                  title={`Filtrar ${NOME_UF[u.uf]}`}
-                  onClick={() => aoEscolherUf(u.uf)}
-                  className={`rounded-lg border p-3 text-left transition ${
-                    ativo
-                      ? 'border-blue-500 ring-1 ring-blue-500 dark:border-blue-400'
-                      : 'border-slate-200 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'
-                  }`}
-                >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="text-base font-extrabold tracking-wide text-slate-900 dark:text-slate-100">{u.uf}</span>
-                    <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{u.valor}</span>
-                  </span>
-                  <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <span className="block h-full rounded-full bg-[#2f6fd0]" style={{ width: `${(u.valor / maxUf) * 100}%` }} />
-                  </span>
-                  <span className="mt-1.5 flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    <span>{chave === 'parceiros' ? `${pct(u.valor, total)} do total` : `${u.valor} / ${u.base}`}</span>
-                    <span className="font-semibold text-[#2f6fd0] dark:text-blue-400">{chave === 'parceiros' ? pct(u.valor, total) : pct(u.valor, u.base)}</span>
-                  </span>
-                </button>
-              );
-            })}
+            {ap.estados.map((e) => (
+              <CartaoDoEstado
+                key={e.uf}
+                uf={e.uf}
+                valor={e.valor}
+                largura={empresas ? e.pct : (e.valor / maxUf) * 100}
+                rodape={empresas ? `${e.vsm} VSM / ${e.universo || '—'}${e.outras > 0 ? ` · +${e.outras} outras` : ''}` : `${pctBr(e.pct)} do total`}
+                pct={e.pct}
+                cor={metrica.cor}
+                ativo={ufAtivo === e.uf}
+                titulo={`${NOME_UF[e.uf]} — clique para filtrar o mapa e a lista por este estado`}
+                aoClicar={() => aoEscolherUf(e.uf)}
+              />
+            ))}
           </div>
         </div>
-        <div className="rounded-xl border-l-4 border-[#e8811f] bg-slate-50 p-4 dark:bg-slate-800/60">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total de parceiros de formulários</p>
-          <p className="text-5xl font-extrabold leading-tight tabular-nums text-[#e8811f]">{formularios.total}</p>
-          <p className="text-xs text-slate-600 dark:text-slate-400">captados pelo formulário de credenciamento</p>
-        </div>
-        <div>
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Formulários por estado</p>
-          {formularios.total === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum parceiro de formulário nos filtros atuais.</p>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              {formularios.estados.map((u) => {
-                const ativo = ufAtivo === u.uf && origemAtiva === 'FORMULARIO';
-                const fatia = `${u.pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
-                return (
-                  <button
-                    key={u.uf}
-                    type="button"
-                    aria-pressed={ativo}
-                    title={`${NOME_UF[u.uf] ?? u.uf}: parceiros de formulário — clique para filtrar o mapa e a lista`}
-                    onClick={() => aoEscolherFormularios(u.uf)}
-                    className={`rounded-lg border p-3 text-left transition ${
-                      ativo
-                        ? 'border-[#e8811f] ring-1 ring-[#e8811f]'
-                        : 'border-slate-200 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-500'
-                    }`}
-                  >
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className="text-base font-extrabold tracking-wide text-slate-900 dark:text-slate-100">{u.uf}</span>
-                      <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">{u.n}</span>
-                    </span>
-                    <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <span className="block h-full rounded-full bg-[#e8811f]" style={{ width: `${u.pct}%` }} />
-                    </span>
-                    <span className="mt-1.5 flex justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                      <span>{fatia} do total</span>
-                      <span className="font-semibold text-[#e8811f]">{fatia}</span>
-                    </span>
-                  </button>
-                );
-              })}
+        {empresas && (
+          <>
+            <div className="rounded-xl border-l-4 border-[#e8811f] bg-slate-50 p-4 dark:bg-slate-800/60">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total de empresas de formulários</p>
+              <p className="text-5xl font-extrabold leading-tight tabular-nums text-[#e8811f]">{formularios.total}</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">captadas pelo formulário de credenciamento</p>
             </div>
-          )}
-        </div>
+            <div>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Formulários por estado</p>
+              {formularios.total === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">Nenhuma empresa de formulários nos filtros atuais.</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {formularios.estados.map((u) => (
+                    <CartaoDoEstado
+                      key={u.uf}
+                      uf={u.uf}
+                      valor={u.n}
+                      largura={(u.n / maxForm) * 100}
+                      rodape={`${pctBr(u.pct)} do total`}
+                      pct={u.pct}
+                      cor="#e8811f"
+                      ativo={ufAtivo === u.uf}
+                      titulo={`${NOME_UF[u.uf] ?? u.uf}: empresas captadas por formulário — clique para filtrar o mapa e a lista`}
+                      aoClicar={() => aoEscolherUf(u.uf)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
         {semLocalizacao > 0 && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            <strong className="tabular-nums">{semLocalizacao}</strong> parceiro{semLocalizacao === 1 ? '' : 's'} da carteira fora do mapa: sem
+            <strong className="tabular-nums">{semLocalizacao}</strong> empresa{semLocalizacao === 1 ? '' : 's'} da carteira fora do mapa: sem
             cidade, cidade não reconhecida ou fora de PA, TO, MA e GO.
           </p>
         )}
@@ -582,22 +590,23 @@ function Indicadores({
 }
 
 function ListaDeParceiros({ itens, podeAbrir, aoAbrir }: { itens: MarcadorMapa[]; podeAbrir: boolean; aoAbrir: (m: MarcadorMapa) => void }) {
-  if (!itens.length) return <EmptyState titulo="Nenhum parceiro para os filtros atuais" descricao="Mude ou limpe os filtros para ver mais parceiros." />;
-  const visiveis = itens.slice(0, LIMITE_DA_LISTA);
+  if (!itens.length) return <EmptyState titulo="Nenhuma empresa para os filtros atuais" descricao="Mude ou limpe os filtros para ver mais empresas." />;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-700">
-            <th className="py-2 pr-3">Parceiro</th>
+            <th className="py-2 pr-3">Empresa</th>
             <th className="py-2 pr-3">Cidade/UF</th>
-            <th className="hidden py-2 pr-3 md:table-cell">Microrregião</th>
-            <th className="py-2 pr-3">Etapa</th>
+            <th className="hidden py-2 pr-3 md:table-cell">Segmento</th>
+            <th className="hidden py-2 pr-3 md:table-cell">Potencial</th>
+            <th className="py-2 pr-3">Status</th>
+            <th className="hidden py-2 pr-3 lg:table-cell">Contato</th>
             <th className="py-2">Responsável</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {visiveis.map((m) => (
+          {itens.map((m) => (
             <tr
               key={m.id}
               onClick={() => aoAbrir(m)}
@@ -611,27 +620,31 @@ function ListaDeParceiros({ itens, podeAbrir, aoAbrir }: { itens: MarcadorMapa[]
                 ) : (
                   m.nome
                 )}
+                {m.jaVendeu && (
+                  <span className="ml-1.5 font-bold text-[#2e9e5b]" title="Já fez venda">
+                    ✓
+                  </span>
+                )}
               </td>
               <td className="py-2 pr-3 text-slate-600 dark:text-slate-400">
                 {m.cidade} · {m.uf}
               </td>
-              <td className="hidden py-2 pr-3 text-slate-600 md:table-cell dark:text-slate-400">{m.microrregiao}</td>
+              <td className="hidden py-2 pr-3 text-slate-600 md:table-cell dark:text-slate-400">
+                {(m.segmento && ROTULO_DO_SEGMENTO.get(m.segmento)) ?? '—'}
+              </td>
+              <td className="hidden py-2 pr-3 text-slate-600 md:table-cell dark:text-slate-400">{m.faixa ?? '—'}</td>
               <td className="py-2 pr-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2 py-0.5 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-300">
-                  <span className="inline-block h-2 w-2 rounded-full" style={{ background: corDaEtapa(m.etapa) }} aria-hidden />
-                  {ROTULO_DA_ETAPA[m.etapa] ?? m.etapa}
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+                  <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: m.cor }} aria-hidden />
+                  {m.status ?? '—'}
                 </span>
               </td>
-              <td className="py-2 text-slate-600 dark:text-slate-400">{m.responsavel ?? '—'}</td>
+              <td className="hidden py-2 pr-3 whitespace-nowrap text-slate-600 lg:table-cell dark:text-slate-400">{m.telefone ?? '—'}</td>
+              <td className="py-2 text-slate-600 dark:text-slate-400">{m.responsavelSite ?? m.responsavel ?? '—'}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {itens.length > visiveis.length && (
-        <p className="pt-3 text-xs text-slate-500">
-          Mostrando {visiveis.length} de {itens.length}. Use a busca ou os filtros para achar os demais.
-        </p>
-      )}
     </div>
   );
 }
@@ -722,7 +735,7 @@ function Desenho({
       x: e.clientX,
       y: e.clientY,
       titulo: `${n} · ${uf}`,
-      linhas: [`Parceiros: ${r?.total ?? 0}`, ...(r?.prontos ? [`Pronto p/ venda: ${r.prontos}`] : []), 'Clique para filtrar'],
+      linhas: [`Empresas: ${r?.total ?? 0}`, ...(r?.credenciados ? [`Pronto para venda: ${r.credenciados}`] : []), 'Clique para filtrar'],
     });
   };
 
@@ -805,7 +818,7 @@ function Desenho({
                 cx={pos[0]}
                 cy={pos[1]}
                 r={2.9 * px}
-                fill={corDaEtapa(m.etapa)}
+                fill={m.cor}
                 stroke={escuro ? '#0e141c' : '#fff'}
                 strokeWidth={0.8}
                 vectorEffect="non-scaling-stroke"
@@ -815,7 +828,7 @@ function Desenho({
                     x: e.clientX,
                     y: e.clientY,
                     titulo: m.nome,
-                    linhas: [`${m.cidade} · ${m.uf}`, ROTULO_DA_ETAPA[m.etapa] ?? m.etapa, ...(m.responsavel ? [`Responsável: ${m.responsavel}`] : [])],
+                    linhas: [`${m.cidade} · ${m.uf}`, m.status ?? 'Sem status', ...((m.responsavelSite ?? m.responsavel) ? [`Responsável: ${m.responsavelSite ?? m.responsavel}`] : [])],
                   })
                 }
                 onMouseLeave={() => aoDica(null)}

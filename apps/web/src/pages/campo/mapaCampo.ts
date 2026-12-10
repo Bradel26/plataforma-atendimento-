@@ -30,10 +30,27 @@ export type MarcadorMapa = {
   segmento: string | null;
   situacaoCadastro: string | null;
   trabalhaTelecom: boolean;
+  /** Status comercial dela (texto do site) e a cor dele. */
+  status: string | null;
+  cor: string;
+  /** Classes do site (pendência Vivensis e origem do contato). */
+  pendenciaClasse: PendenciaSite;
+  origemClasse: OrigemSite;
+  canal: string | null;
+  /** Responsável com o nome do site dela. */
+  responsavelSite: string | null;
+  telefone: string | null;
+  jaStarlink: boolean | null;
+  /** Rótulo da faixa de potencial. */
+  faixa: string | null;
 };
 /** Status Vivensis do site de prospecção (lido de treinamento + contrato na API). */
 export type PendenciaVsm = 'SEM_PENDENCIA' | 'FALTA_TREINAR' | 'FALTA_CONTRATO' | 'FALTA_TREINAR_CONTRATO' | 'SEM_CLASSIFICACAO';
-export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number };
+/** Pendência Vivensis do site (classes do Dashboard dela). */
+export type PendenciaSite = PendenciaVsm | 'NAO_CADASTRADO_VIVENSIS';
+export type OrigemSite = 'VSM' | 'FORMULARIO' | 'OUTROS';
+/** `credenciados` = status "Pronto para venda". */
+export type RegiaoMapa = { uf: string; microrregiao: string; total: number; prontos: number; credenciados: number };
 
 /** `GET /api/campo/mapa`: parceiros Starlink por microrregião (PA/TO/MA/GO). */
 export type RespostaMapa = {
@@ -71,59 +88,27 @@ export function nivelDeCalor(total: number, max: number): number {
 /** Cores do site de prospecção (o pessoal já conhece): calor e status. */
 export const CALOR = ['#f1f3f6', '#ffeda0', '#fed976', '#feb24c', '#fd8d3c', '#f03b20', '#bd0026'] as const;
 export const CALOR_ESCURO_ZERO = '#222b38';
-const COR = { amarelo: '#e8b800', azul: '#2f6fd0', roxo: '#7c5cc4', verde: '#2e9e5b', laranja: '#e8811f', vermelho: '#cc3a26', cinza: '#9aa0ac' };
 
-/**
- * Grupos de etapa do mapa (cor da bolinha, legenda e filtro): as cores de
- * status do site de prospecção sobre as etapas da esteira Starlink.
- */
-export const GRUPOS_DO_MAPA: ReadonlyArray<{ chave: string; rotulo: string; cor: string; etapas: readonly string[] }> = [
-  { chave: 'aguardando', rotulo: 'Aguardando contato', cor: COR.amarelo, etapas: ['SL_AGUARDANDO'] },
-  { chave: 'atendimento', rotulo: 'Em atendimento', cor: COR.azul, etapas: ['SL_EM_ATENDIMENTO'] },
-  {
-    chave: 'credenciamento',
-    rotulo: 'Credenciamento até contrato',
-    cor: COR.roxo,
-    etapas: ['SL_CREDENCIAMENTO', 'SL_TREINAMENTO', 'SL_PARCEIRO', 'SL_CONTRATO'],
-  },
-  { chave: 'pronto', rotulo: 'Pronto p/ venda', cor: COR.verde, etapas: ['SL_PRONTO_VENDA'] },
-  { chave: 'pendencia', rotulo: 'Pendência (MEI/CNAE)', cor: COR.laranja, etapas: ['SL_MEI', 'SL_ALT_CNAE'] },
-  { chave: 'saida', rotulo: 'Saída (nurture/descartado)', cor: COR.vermelho, etapas: ['SL_NURTURE', 'SL_DESCARTADO'] },
+/** Status comercial dela, na ordem do site, com a cor da bolinha e da legenda. */
+export const STATUS_SITE = ['Aguardando contato', 'Em atendimento', 'Pronto para venda', 'Não interessado', 'Sem retorno'] as const;
+export const LEGENDA_STATUS: ReadonlyArray<{ status: string; cor: string }> = [
+  { status: 'Aguardando contato', cor: '#e8b800' },
+  { status: 'Em atendimento', cor: '#2f6fd0' },
+  { status: 'Pronto para venda', cor: '#2e9e5b' },
+  { status: 'Não interessado', cor: '#cc3a26' },
+  { status: 'Sem retorno', cor: '#e8811f' },
 ];
+/** Sem status (cinza do site). */
+export const COR_SEM_STATUS = '#9a948a';
 
-const COR_POR_ETAPA = new Map(GRUPOS_DO_MAPA.flatMap((g) => g.etapas.map((e) => [e, g.cor] as const)));
-
-/** Cor da bolinha pela etapa; desconhecida, cinza. */
-export const corDaEtapa = (chave: string): string => COR_POR_ETAPA.get(chave) ?? COR.cinza;
-
-/** Etapas dos grupos marcados no filtro (vazio = todas). */
-export const etapasDosGrupos = (grupos: readonly string[]): string[] =>
-  GRUPOS_DO_MAPA.filter((g) => grupos.includes(g.chave)).flatMap((g) => [...g.etapas]);
-
-/** Nome da etapa para a lista (o catálogo da esteira, sem renomeação da organização). */
-export const ROTULO_DA_ETAPA: Record<string, string> = {
-  SL_AGUARDANDO: 'Aguardando contato',
-  SL_EM_ATENDIMENTO: 'Em atendimento',
-  SL_CREDENCIAMENTO: 'Em credenciamento',
-  SL_TREINAMENTO: 'Em treinamento',
-  SL_PARCEIRO: 'Parceiro',
-  SL_CONTRATO: 'Contrato assinado',
-  SL_PRONTO_VENDA: 'Pronto p/ venda',
-  SL_MEI: 'Quer abrir MEI',
-  SL_ALT_CNAE: 'Alteração de CNAE',
-  SL_NURTURE: 'Nurture',
-  SL_DESCARTADO: 'Descartado',
-};
+/** Revendas mapeáveis no VSM por estado (universo da cobertura, como no site). */
+export const UNIVERSO_VSM: Record<string, number> = { PA: 287, TO: 120, MA: 170, GO: 220 };
+/** Equipe de prospecção do site (opções do filtro Responsável). */
+export const RESPONSAVEIS_DO_MAPA = ['Leandro', 'Ronaldo', 'Luis Carlos', 'Mateus', 'Sunamita', 'Elionay', 'Alessandra', 'Marcio Daniel'] as const;
+/** Canais (texto do site; Telecom e Varejo (mercantil) são valores antigos que ela manteve). */
+export const CANAIS_DO_MAPA = ['Telecom', 'Varejo (mercantil)', 'Varejo (ex.: Fujioka, Gazin...)', 'Alaide', 'Bradel', 'Outro meio'] as const;
 
 /** Opções dos filtros, com os nomes do site de prospecção. */
-export const ORIGENS_DO_MAPA: ReadonlyArray<[string, string]> = [
-  ['VSM', 'VSM'],
-  ['FORMULARIO', 'Formulário'],
-  ['PROSPECCAO_ATIVA', 'Prospecção ativa'],
-  ['INDICACAO', 'Indicação'],
-  ['EVENTO', 'Evento'],
-  ['INBOUND_SITE', 'Site (inbound)'],
-];
 export const POTENCIAIS_DO_MAPA: ReadonlyArray<[string, string]> = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map(
   (n) => [`MAIS_${n}`, `${n}+ vendas/mês`],
 );
@@ -147,11 +132,12 @@ export const SITUACOES_CADASTRO_DO_MAPA: ReadonlyArray<[string, string]> = [
   ['NAO_CADASTRADO', 'Não cadastrado ainda'],
   ['OUTRO', 'Outro'],
 ];
-export const PENDENCIAS_DO_MAPA: ReadonlyArray<[PendenciaVsm, string]> = [
+export const PENDENCIAS_DO_MAPA: ReadonlyArray<[PendenciaSite, string]> = [
   ['SEM_PENDENCIA', 'Sem pendência'],
   ['FALTA_TREINAR', 'Falta treinar'],
   ['FALTA_CONTRATO', 'Falta assinar contrato'],
   ['FALTA_TREINAR_CONTRATO', 'Falta treinar e assinar contrato'],
+  ['NAO_CADASTRADO_VIVENSIS', 'Não cadastrado Vivensis'],
   ['SEM_CLASSIFICACAO', 'Sem classificação'],
 ];
 
@@ -207,58 +193,65 @@ export const resumoParaAbrir = (id: string, nome: string): VinculoResumo => ({ i
 // Filtros (no navegador: a consulta traz a carteira inteira uma vez)
 // ---------------------------------------------------------------------------
 
+/** Os filtros do Mapa dela, na ordem da tela. */
 export type FiltroMapa = {
   uf?: string;
   microrregiao?: string;
-  grupo?: string;
-  responsavel?: string;
-  soProntos?: boolean;
-  /** Início do funil: aguardando contato ou em atendimento. */
-  soPotenciais?: boolean;
-  busca?: string;
-  origem?: string;
+  segmento?: string;
+  /** Status comercial (texto do site). */
+  status?: string;
   potencial?: string;
-  pendencia?: PendenciaVsm;
+  pendencia?: PendenciaSite;
+  situacaoCadastro?: string;
   /** Já fez venda: 'nao' inclui quem não respondeu (como no site dela). */
   vendeu?: 'sim' | 'nao';
-  segmento?: string;
-  situacaoCadastro?: string;
-  /** Só quem trabalha com internet/telecom. */
+  /** Nome do site dela. */
+  responsavel?: string;
+  canal?: string;
+  /** Atalhos (caixas): só "Pronto para venda"; só aguardando contato ou em atendimento; internet/telecom. */
+  soProntos?: boolean;
+  soPotenciais?: boolean;
   soTelecom?: boolean;
+  /** Nome, cidade ou telefone. */
+  busca?: string;
 };
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-const POTENCIAIS = new Set(['SL_AGUARDANDO', 'SL_EM_ATENDIMENTO']);
+const POTENCIAIS = new Set(['Aguardando contato', 'Em atendimento']);
+const soDigitos = (s: string) => s.replace(/\D/g, '');
 
 export function filtrarMarcadores(marcadores: readonly MarcadorMapa[], f: FiltroMapa): MarcadorMapa[] {
-  const etapasDoGrupo = f.grupo ? new Set(etapasDosGrupos([f.grupo])) : null;
   const busca = f.busca ? semAcento(f.busca) : '';
+  const buscaDigitos = soDigitos(busca);
   return marcadores.filter(
     (m) =>
       (!f.uf || m.uf === f.uf) &&
       (!f.microrregiao || m.microrregiao === f.microrregiao) &&
-      (!etapasDoGrupo || etapasDoGrupo.has(m.etapa)) &&
-      (!f.responsavel || m.responsavel === f.responsavel) &&
-      (!f.soProntos || m.etapa === 'SL_PRONTO_VENDA') &&
-      (!f.soPotenciais || POTENCIAIS.has(m.etapa)) &&
-      (!f.origem || m.origem === f.origem) &&
-      (!f.potencial || m.potencial === f.potencial) &&
-      (!f.pendencia || m.pendencia === f.pendencia) &&
-      (!f.vendeu || m.jaVendeu === (f.vendeu === 'sim')) &&
       (!f.segmento || m.segmento === f.segmento) &&
+      (!f.status || m.status === f.status) &&
+      (!f.potencial || m.potencial === f.potencial) &&
+      (!f.pendencia || m.pendenciaClasse === f.pendencia) &&
       (!f.situacaoCadastro || m.situacaoCadastro === f.situacaoCadastro) &&
-      (!f.soTelecom || m.trabalhaTelecom) &&
-      (!busca || [m.nome, m.cidade, m.responsavel ?? ''].some((t) => semAcento(t).includes(busca))),
+      (!f.vendeu || m.jaVendeu === (f.vendeu === 'sim')) &&
+      (!f.responsavel || m.responsavelSite === f.responsavel) &&
+      (!f.canal || m.canal === f.canal) &&
+      (!f.soProntos || m.status === 'Pronto para venda') &&
+      (!f.soPotenciais || POTENCIAIS.has(m.status ?? '')) &&
+      (!f.soTelecom || m.trabalhaTelecom || m.jaStarlink === true) &&
+      (!busca ||
+        [m.nome, m.cidade].some((t) => semAcento(t).includes(busca)) ||
+        (buscaDigitos.length >= 3 && soDigitos(m.telefone ?? '').includes(buscaDigitos))),
   );
 }
 
-/** Total e prontos por `UF|microrregião` dos marcadores (já filtrados). */
+/** Total e credenciados por `UF|microrregião` dos marcadores (já filtrados). */
 export function agruparPorRegiao(marcadores: readonly MarcadorMapa[]): { regioes: Record<string, RegiaoMapa>; max: number } {
   const regioes: Record<string, RegiaoMapa> = {};
   for (const m of marcadores) {
-    const r = (regioes[`${m.uf}|${m.microrregiao}`] ??= { uf: m.uf, microrregiao: m.microrregiao, total: 0, prontos: 0 });
+    const r = (regioes[`${m.uf}|${m.microrregiao}`] ??= { uf: m.uf, microrregiao: m.microrregiao, total: 0, prontos: 0, credenciados: 0 });
     r.total += 1;
     if (m.etapa === 'SL_PRONTO_VENDA') r.prontos += 1;
+    if (m.status === 'Pronto para venda') r.credenciados += 1;
   }
   return { regioes, max: Object.values(regioes).reduce((x, r) => Math.max(x, r.total), 0) };
 }
@@ -269,12 +262,80 @@ export function formulariosPorEstado(marcadores: readonly MarcadorMapa[]): {
   estados: Array<{ uf: string; n: number; pct: number }>;
 } {
   const porUf = new Map<string, number>();
-  for (const m of marcadores) if (m.origem === 'FORMULARIO') porUf.set(m.uf, (porUf.get(m.uf) ?? 0) + 1);
+  for (const m of marcadores) if (m.origemClasse === 'FORMULARIO') porUf.set(m.uf, (porUf.get(m.uf) ?? 0) + 1);
   const total = [...porUf.values()].reduce((a, b) => a + b, 0);
   const estados = [...porUf]
     .map(([uf, n]) => ({ uf, n, pct: (n / total) * 100 }))
     .sort((a, b) => b.n - a.n || a.uf.localeCompare(b.uf));
   return { total, estados };
+}
+
+// ---------------------------------------------------------------------------
+// Apuração (painel ao lado do mapa, como no site)
+// ---------------------------------------------------------------------------
+
+export type MetricaApuracao = 'EMPRESAS' | 'CONTATADAS' | 'QUALIFICADAS' | 'VENDAS';
+export const METRICAS_APURACAO: ReadonlyArray<{ chave: MetricaApuracao; rotulo: string; titulo: string; cor: string }> = [
+  { chave: 'EMPRESAS', rotulo: 'Empresas', titulo: 'TOTAL DE EMPRESAS PROSPECTADAS', cor: '#2f6fd0' },
+  { chave: 'CONTATADAS', rotulo: 'Contatadas', titulo: 'EMPRESAS CONTATADAS', cor: '#e8b800' },
+  { chave: 'QUALIFICADAS', rotulo: 'Qualificadas', titulo: 'OPORTUNIDADES QUALIFICADAS', cor: '#e8811f' },
+  { chave: 'VENDAS', rotulo: 'Vendas', titulo: 'VENDAS REALIZADAS', cor: '#2e9e5b' },
+];
+
+export type EstadoApuracao = { uf: string; valor: number; vsm: number; universo: number; pct: number; outras: number };
+export type Apuracao = {
+  total: number;
+  totalVsm: number;
+  universoTotal: number;
+  /** Empresas: % do universo VSM; demais: % das empresas da seleção. */
+  pctGeral: number;
+  /** Empresas da seleção (base das outras métricas). */
+  base: number;
+  estados: EstadoApuracao[];
+};
+
+const umaCasa = (n: number) => Math.round(n * 10) / 10;
+
+/** Vale para a métrica? Pelo NOME do status, como no site (a cor é só visual). */
+function vale(m: MarcadorMapa, metrica: MetricaApuracao): boolean {
+  const st = (m.status ?? '').trim();
+  if (metrica === 'CONTATADAS') return st !== '' && st !== 'Aguardando contato';
+  if (metrica === 'QUALIFICADAS') return st === 'Em atendimento' || st === 'Pronto para venda';
+  if (metrica === 'VENDAS') return m.jaVendeu;
+  return true;
+}
+
+/**
+ * Apuração dos marcadores já filtrados, por estado (PA, TO, MA, GO). Empresas:
+ * o % do estado é a cobertura do universo VSM (só origem VSM); nas outras
+ * métricas, a fatia do estado no total da métrica.
+ */
+export function apuracao(marcadores: readonly MarcadorMapa[], metrica: MetricaApuracao): Apuracao {
+  const valor: Record<string, number> = {};
+  const vsm: Record<string, number> = {};
+  let total = 0;
+  let totalVsm = 0;
+  for (const m of marcadores) {
+    if (!vale(m, metrica)) continue;
+    total += 1;
+    valor[m.uf] = (valor[m.uf] ?? 0) + 1;
+    if (m.origemClasse === 'VSM') {
+      totalVsm += 1;
+      vsm[m.uf] = (vsm[m.uf] ?? 0) + 1;
+    }
+  }
+  const universoTotal = UFS_DO_MAPA.reduce((s, uf) => s + (UNIVERSO_VSM[uf] ?? 0), 0);
+  const estados = UFS_DO_MAPA.map((uf) => {
+    const v = valor[uf] ?? 0;
+    const nVsm = vsm[uf] ?? 0;
+    const universo = UNIVERSO_VSM[uf] ?? 0;
+    const pct = metrica === 'EMPRESAS' ? (universo ? umaCasa((nVsm / universo) * 100) : 0) : total ? umaCasa((v / total) * 100) : 0;
+    return { uf, valor: v, vsm: nVsm, universo, pct, outras: v - nVsm };
+  });
+  const base = marcadores.length;
+  const pctGeral =
+    metrica === 'EMPRESAS' ? (universoTotal ? umaCasa((totalVsm / universoTotal) * 100) : 0) : base ? umaCasa((total / base) * 100) : 0;
+  return { total, totalVsm, universoTotal, pctGeral, base, estados };
 }
 
 /** Distância entre bolinhas vizinhas da mesma cidade, em pixels de tela (espiral de girassol). */
