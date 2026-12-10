@@ -3110,6 +3110,8 @@ model CredenciamentoStarlink {
   dataUltimaVenda     DateTime? @map("data_ultima_venda") @db.Date
   ativacoesMes        Int?      @map("ativacoes_mes")
   ativacoesAcum       Int?      @map("ativacoes_acum")
+  /// origem_contato dela, em texto (as classes VSM/Formulário/Outros do Dashboard saem daqui).
+  origemContato       String?   @map("origem_contato")
 
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
 
@@ -3373,6 +3375,8 @@ model EspelhoExecucao {
   /// Nomes de responsável dela sem usuário na plataforma.
   semResponsavel     Json      @default("[]") @map("sem_responsavel")
   erro               String?
+  /// Conferência do Dashboard contra o `/api/dashboard` dela (ver `campo/painel/conferencia.ts`).
+  conferencia        Json?
 
   organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
 

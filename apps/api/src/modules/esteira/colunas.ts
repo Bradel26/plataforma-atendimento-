@@ -334,6 +334,7 @@ function colunasDoSite(): ColunaDeCampo[] {
     data('dataUltimaVenda', 'Última venda'),
     numero('ativacoesMes', 'Ativações no mês'),
     numero('ativacoesAcum', 'Ativações acumuladas'),
+    texto('origemContato', 'Origem (site)'),
   ];
 }
 

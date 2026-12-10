@@ -161,6 +161,7 @@ export function mapearEmpresa(e: EmpresaSiteAntigo): CartaoEspelhado {
     dataUltimaVenda: dataDela(e.data_ultima_venda),
     ativacoesMes: inteiro(e.ativacoes_mes),
     ativacoesAcum: inteiro(e.ativacoes_acum),
+    origemContato: texto(e.origem_contato),
   };
 
   return {

@@ -239,3 +239,10 @@ describe('dataDela', () => {
     expect(dataDela(v)).toEqual(esperado);
   });
 });
+
+describe('mapearEmpresa — origem bruta', () => {
+  it('grava a origem bruta do site (para as classes do Dashboard)', () => {
+    expect(mapearEmpresa(empresa({ origem_contato: ' VSM Vivensis ' })).campos.origemContato).toBe('VSM Vivensis');
+    expect(mapearEmpresa(empresa({ origem_contato: '' })).campos.origemContato).toBeNull();
+  });
+});
