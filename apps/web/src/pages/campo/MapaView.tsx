@@ -3,7 +3,7 @@ import { Alerta, Button, EmptyState, Input, Select } from '../../components/ui';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import { useTema } from '../../features/tema/TemaProvider';
-import { ApiError, api } from '../../lib/api';
+import { ApiError, api, baixarArquivo } from '../../lib/api';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { EstruturaEsteira, VinculoResumo } from '../../lib/esteiraTypes';
 import { DetalheVinculo } from '../esteira/DetalheVinculo';
@@ -353,7 +353,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       <div className="lg:col-span-2 2xl:col-span-3">
         <Cartao
           titulo={`Empresas (${daLista.length})`}
-          acao={<div className="flex flex-wrap gap-2"><a className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium" href="/api/campo/modelo">Baixar modelo 40 colunas</a><Input type="search" placeholder="Buscar nome, CNPJ, REV, cidade, telefone…" value={filtro.busca ?? ''} onChange={(e) => mudar({ busca: e.target.value || undefined })} className="w-72 max-w-full" /><Button variante="neutro" tamanho="sm" disabled={!daLista.length} onClick={() => baixarCsvMapa(daLista)}>Exportar CSV</Button></div>}
+          acao={<div className="flex flex-wrap gap-2"><Button variante="neutro" tamanho="sm" onClick={() => void baixarArquivo('/campo/modelo', 'modelo-starlink.xlsx').catch(() => mostrar('erro', 'Não foi possível baixar o modelo'))}>Baixar modelo 40 colunas</Button><Input type="search" placeholder="Buscar nome, CNPJ, REV, cidade, telefone…" value={filtro.busca ?? ''} onChange={(e) => mudar({ busca: e.target.value || undefined })} className="w-72 max-w-full" /><Button variante="neutro" tamanho="sm" disabled={!daLista.length} onClick={() => baixarCsvMapa(daLista)}>Exportar CSV</Button></div>}
         >
           <ListaDeParceiros itens={daLista} podeAbrir={podeAbrirCartao} aoAbrir={abrir} aoDestacar={setDestaque} />
         </Cartao>

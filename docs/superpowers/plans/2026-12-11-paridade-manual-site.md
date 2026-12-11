@@ -43,7 +43,7 @@ Agenda
 - [x] Etiqueta de Situação do cadastro no cartão; mensagem "Tudo em dia 🎉"; busca sem acento; Pendência VSM por trecho.
 
 Conciliação
-- [x] Ambíguos do espelho entram na fila; duplicidades da importação seguem a comparação da fila.
+- [x] Ambíguos do espelho e correspondências ambíguas da importação entram na fila; importação pede resolver o par antes de repetir a linha. IDs VSM diferentes são protegidos também na fusão.
 - [x] Cadastral: VSM vence Formulário; "já vendeu" = OU dos dois lados.
 - [x] Tela pede motivo ao recusar.
 - [x] Mestre sugerido: Formulário → sem ID VSM → mais antiga.
@@ -62,6 +62,14 @@ Produtividade
 ## Notas de andamento
 
 Implementação retomada em 11/12/2026. Criada migração `20261211120000_ficha_starlink`; nenhuma migração foi aplicada e nada foi publicado. Verificação limitada a `git diff --check`; testes e typecheck não foram executados.
+
+### Conclusão da revisão em 11/12/2026
+
+O parágrafo anterior registra somente o primeiro commit (`fa5c0bf`). Na continuação foram corrigidos o schema da relação User/contato, a exclusão de filial, a autenticação do download do modelo, o reconhecimento e a gravação das 40 colunas, a proteção dos comerciais, as correspondências ambíguas e a busca REV na Agenda. Contagem de filiais agora é transacional.
+
+Validações realizadas: Prisma Client gerado; typecheck de API, ponte e web aprovado; build da API e web aprovado; suíte completa com 240 arquivos e 2.775 testes aprovados; teste adicional dos comerciais (incluindo Não e zero) aprovado. `git diff --check` sem erros.
+
+Limitação de ambiente: Docker Desktop local indisponível. A migração SQL não foi aplicada a banco local ou de produção e não houve validação visual autenticada com dados. A publicação continua pendente de autorização conforme o início deste documento.
 
 
 Verificação do item 7: 948 testes passaram; typecheck de API, ponte e web passou. Revisão de segurança automática ficou indisponível (HTTP 429).

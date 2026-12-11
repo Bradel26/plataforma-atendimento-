@@ -121,11 +121,14 @@ const COMUNS_IMPORTAVEIS = new Set(['parceiro', 'cnpj', 'cpf', 'telefone', 'cida
 /** A importação grava a coluna? Comuns acima e campos editáveis da operação. */
 export const importavel = (c: ColunaEsteira): boolean => COMUNS_IMPORTAVEIS.has(c.chave) || !!c.campo?.startsWith('campos.') || c.chave === 'idVsm';
 
-const importaveis = (operacao: Operacao) => COLUNAS[operacao].filter(importavel);
+export const CADASTRAIS_MODELO = ['nomeFantasia', 'email', 'logradouro', 'cep', 'latitude', 'longitude'] as const;
+const importaveis = (operacao: Operacao) => [...COLUNAS[operacao].filter(importavel), ...(operacao === 'STARLINK' ? CADASTRAIS_MODELO.map((chave): ColunaEsteira => ({ chave, rotulo: chave, tipo: 'texto', editavel: false, padrao: false, ordenavel: false })) : [])];
 
 /** Coluna importável por cabeçalho: "Rótulo (chave)", chave ou rótulo, nesta ordem de preferência. */
 function colunaDoCabecalho(cabecalho: string, colunas: ColunaEsteira[]): ColunaEsteira | null {
-  if (normalizar(cabecalho) === 'razao social') return colunas.find((x) => x.chave === 'parceiro') ?? null;
+  const aliases: Record<string, string> = { razaosocial: 'parceiro', telefonecomercial: 'telefone', whatsapp: 'respWhatsapp', emailcomercial: 'email', endereco: 'logradouro', responsavelnome: 'respNome', responsavelcargo: 'respCargo', responsaveltelefone: 'respTelefone', responsavelwhatsapp: 'respWhatsapp', responsavelemail: 'respEmail', responsavelinterno: 'responsavel', qtdfiliais: 'qtdFiliais', capacidadevendasmes: 'capacidadeVendasMes', interesse: 'interesseParceiro', origemcontato: 'origemLead', jaFezVenda: 'jaVendeu', jafezvenda: 'jaVendeu', trabalhacomtelecom: 'trabalhaTelecom' };
+  const alias = aliases[normalizar(cabecalho)];
+  if (alias) return colunas.find((x) => x.chave === alias) ?? null;
   const entreParenteses = /\(([^()]+)\)\s*$/.exec(cabecalho)?.[1];
   if (entreParenteses) {
     const n = normalizar(entreParenteses);
@@ -139,7 +142,7 @@ function colunaDoCabecalho(cabecalho: string, colunas: ColunaEsteira[]): ColunaE
 
 /** Cabeçalho da planilha → chave da coluna importável da operação (nulo: ignorado). */
 export function mapearCabecalhos(cabecalhos: string[], colunas: ColunaEsteira[]): Record<string, string | null> {
-  const candidatas = colunas.filter(importavel);
+  const candidatas = [...colunas.filter(importavel), ...(colunas.some((c) => c.chave === 'idVsm') ? importaveis('STARLINK').filter((c) => CADASTRAIS_MODELO.includes(c.chave as typeof CADASTRAIS_MODELO[number])) : [])];
   return Object.fromEntries(cabecalhos.map((h) => [h, colunaDoCabecalho(h, candidatas)?.chave ?? null]));
 }
 
@@ -155,6 +158,7 @@ export function chaveImportavelEmAlguma(chave: string): boolean {
 export type ParceiroImportado = { cnpj?: string; cpf?: string; telefone?: string; nome?: string; cidade?: string; uf?: string; idVsm?: string };
 
 export type LinhaImportada = {
+  cadastro?: Record<string, string | number>;
   /** Linha na planilha (a 1 é o cabeçalho). */
   linha: number;
   erros: string[];
@@ -224,6 +228,10 @@ function valorDoCampo(coluna: ColunaEsteira, campo: string, texto: string, erros
     return undefined;
   };
   switch (coluna.tipo) {
+    case 'numero': {
+      const n = Number(texto.replace(',', '.'));
+      return Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000 ? n : erro('use um inteiro de 0 a 1000000');
+    }
     case 'booleano': {
       const v = simNao(texto);
       return v === null ? erro(`use Sim ou Não ("${texto}")`) : v;
@@ -283,6 +291,16 @@ export function validarLinha(
     }
 
     switch (coluna.chave) {
+      case 'nomeFantasia': case 'email': case 'logradouro': case 'cep': case 'latitude': case 'longitude': {
+        r.cadastro ??= {};
+        if (coluna.chave === 'latitude' || coluna.chave === 'longitude') {
+          const n = Number(texto.replace(',', '.'));
+          if (!Number.isFinite(n) || Math.abs(n) > (coluna.chave === 'latitude' ? 90 : 180)) r.erros.push(`${coluna.chave}: coordenada inválida`);
+          else r.cadastro[coluna.chave] = n;
+        } else if (texto.length > 500) r.erros.push(`${coluna.chave}: texto muito longo`);
+        else r.cadastro[coluna.chave] = texto;
+        break;
+      }
       case 'idVsm':
         r.parceiro.idVsm = texto;
         break;
@@ -341,7 +359,7 @@ export function validarLinha(
     }
   }
 
-  if (!r.parceiro.cnpj && !r.parceiro.cpf && !r.parceiro.telefone) r.erros.push('Informe CNPJ, CPF ou telefone');
+  if (!r.parceiro.cnpj && !r.parceiro.cpf && !r.parceiro.telefone && !(operacao === 'STARLINK' && (r.parceiro.idVsm || (r.parceiro.nome && r.parceiro.uf && r.parceiro.cidade)))) r.erros.push(operacao === 'TIM' ? 'Informe CNPJ, CPF ou telefone' : 'Informe CNPJ, CPF, telefone, ID VSM ou razão social com UF e cidade');
   return r;
 }
 

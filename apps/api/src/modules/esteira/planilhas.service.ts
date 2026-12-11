@@ -225,6 +225,7 @@ export async function importar(
     }
     try {
       const entrada: EntradaDeImportacao = {
+        cadastro: l.cadastro,
         parceiro: l.parceiro,
         etapa: l.etapa,
         responsavelId: responsavelDaLinha(l, usuarios),

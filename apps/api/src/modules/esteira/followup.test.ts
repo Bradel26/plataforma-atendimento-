@@ -224,7 +224,7 @@ describe('soValoresDaAgenda', () => {
 
   it('cobre as colunas das etiquetas da Agenda (TIM e Starlink)', () => {
     expect([...VALORES_DA_AGENDA].sort()).toEqual(
-      ['contrato', 'dep', 'faixaPotencial', 'instalacoesVsm', 'jaVendeu', 'origemLead', 'prioridade', 'prontoVenda', 'statusComercial', 'tipoCaptacao', 'treinamento', 'vendaLiberada', 'vendasVsm', 'vsm'].sort(),
+      ['codigoRev', 'idVsm', 'situacaoCadastro', 'pendenciaVsm', 'contrato', 'dep', 'faixaPotencial', 'instalacoesVsm', 'jaVendeu', 'origemLead', 'prioridade', 'prontoVenda', 'statusComercial', 'tipoCaptacao', 'treinamento', 'vendaLiberada', 'vendasVsm', 'vsm'].sort(),
     );
   });
 });

@@ -110,7 +110,7 @@ const estagioSelect = { id: true, nome: true, chave: true, tipoEtapa: true, dias
 /** O que a leitura do vínculo carrega (card, linha e detalhe montam a partir disto). */
 export const inclusao = {
   contato: { select: { id: true, nome: true, telefone: true, cpf: true, cidade: true, uf: true } },
-  conta: { select: { id: true, nome: true, cnpj: true, nomeFantasia: true, inscricaoEstadual: true, telefone: true, email: true, site: true, logradouro: true, numero: true, complemento: true, bairro: true, cep: true, cidade: true, uf: true, latitude: true, longitude: true } },
+  conta: { select: { id: true, nome: true, razaoSocial: true, cnpj: true, nomeFantasia: true, inscricaoEstadual: true, telefone: true, email: true, site: true, logradouro: true, numero: true, complemento: true, bairro: true, cep: true, cidade: true, uf: true, latitude: true, longitude: true } },
   estagio: { select: estagioSelect },
   estagioAntesDaSaida: { select: { chave: true } },
   responsavel: { select: { id: true, nome: true } },
@@ -1146,6 +1146,7 @@ export async function adicionarNota(operacao: Operacao, id: string, textoNota: s
  * não pode ser futura (400 sem gravar nada). Na Starlink vale como primeiro contato.
  */
 export async function registrarContato(operacao: Operacao, id: string, input: ContatoInput): Promise<VinculoDetalhe> {
+  if (input.responsavelId) await exigirUsuarioDaOrganizacao(input.responsavelId);
   const v = await carregarVisivel(operacao, id);
   // Cartão espelhado: a rodada seguinte do espelho regravaria próxima ação e último contato
   // com os do site, e o contato não chega lá. Registra-se no site; o espelho copia o histórico.
@@ -1222,10 +1223,10 @@ export async function listarFiliaisConta(operacao: Operacao, id: string) {
   return { filiais, qtdFiliais: filiais.length };
 }
 
-async function sincronizarQuantidadeDeFiliais(contaId: string): Promise<number> {
-  const qtdFiliais = await prisma.accountFilial.count({ where: { contaId } });
-  const ids = await prisma.credenciamento.findMany({ where: { contaId, operacao: 'STARLINK' }, select: { id: true } });
-  if (ids.length) await prisma.credenciamentoStarlink.updateMany({ where: { credenciamentoId: { in: ids.map((v) => v.id) } }, data: { qtdFiliais } });
+async function sincronizarQuantidadeDeFiliais(tx: ClienteDeEscrita, contaId: string): Promise<number> {
+  const qtdFiliais = await tx.accountFilial.count({ where: { contaId } });
+  const ids = await tx.credenciamento.findMany({ where: { contaId, operacao: 'STARLINK' }, select: { id: true } });
+  if (ids.length) await tx.credenciamentoStarlink.updateMany({ where: { credenciamentoId: { in: ids.map((v) => v.id) } }, data: { qtdFiliais } });
   return qtdFiliais;
 }
 
@@ -1234,8 +1235,12 @@ export async function adicionarFilialConta(operacao: Operacao, id: string, input
   const v = await carregarVisivel(operacao, id);
   await exigirForaDoEspelho(v.id, ['qtdFiliais']);
   if (!v.contaId) throw badRequest('Associe uma empresa ao cartão antes de cadastrar filiais');
-  const filial = await prisma.accountFilial.create({ data: { contaId: v.contaId, ...input } });
-  return { filial, qtdFiliais: await sincronizarQuantidadeDeFiliais(v.contaId) };
+  const contaId = v.contaId;
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM contas WHERE id = ${contaId} FOR UPDATE`;
+    const filial = await tx.accountFilial.create({ data: { contaId, ...input } });
+    return { filial, qtdFiliais: await sincronizarQuantidadeDeFiliais(tx, contaId) };
+  });
 }
 
 export async function removerFilialConta(operacao: Operacao, id: string, filialId: string) {
@@ -1245,8 +1250,12 @@ export async function removerFilialConta(operacao: Operacao, id: string, filialI
   if (!v.contaId) throw notFound('Filial não encontrada');
   const filial = await prisma.accountFilial.findFirst({ where: { id: filialId, contaId: v.contaId }, select: { id: true } });
   if (!filial) throw notFound('Filial não encontrada');
-  await prisma.accountFilial.delete({ where: { id: filial.id } });
-  return { qtdFiliais: await sincronizarQuantidadeDeFiliais(v.contaId) };
+  const contaId = v.contaId;
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM contas WHERE id = ${contaId} FOR UPDATE`;
+    await tx.accountFilial.delete({ where: { id: filial.id } });
+    return { qtdFiliais: await sincronizarQuantidadeDeFiliais(tx, contaId) };
+  });
 }
 
 export async function editarCadastroEmpresa(operacao: Operacao, id: string, input: CadastroEmpresaInput): Promise<VinculoDetalhe> {
@@ -1376,12 +1385,21 @@ const pontoDoVinculo = (v: VinculoDb): PontoDePartida<EstagioDb> => ({
  * outra operação nunca é tocado.
  */
 async function acharVinculoDoParceiro(ctx: ContextoDeImportacao, p: EntradaDeImportacao['parceiro']): Promise<VinculoDb | null> {
-  const buscar = (where: Prisma.CredenciamentoWhereInput) =>
-    prisma.credenciamento.findFirst({
+  const buscar = async (where: Prisma.CredenciamentoWhereInput): Promise<VinculoDb | null> => {
+    if (ctx.operacao === 'STARLINK') {
+      const candidatos = await prisma.credenciamento.findMany({ where: { AND: [ctx.carteira, { operacao: ctx.operacao, arquivadoEm: null }, where] }, include: inclusao, orderBy: { criadoEm: 'asc' }, take: 10 });
+      if (candidatos.length > 1) {
+        if (!ctx.previa) await prisma.registroEsteira.create({ data: { operacao: 'STARLINK', acao: 'IMPORTACAO', usuarioId: usuarioAtualOuNulo()?.id ?? null, detalhe: { ambiguos: [{ candidatos: candidatos.map((v) => v.id) }], motivo: 'Correspondência ambígua na importação' } } });
+        throw new AppError(409, 'IMPORTACAO_AMBIGUA', 'Há mais de um cadastro correspondente. Resolva o par na Conciliação e importe novamente.');
+      }
+      return candidatos[0] ?? null;
+    }
+    return prisma.credenciamento.findFirst({
       where: { AND: [ctx.carteira, { operacao: ctx.operacao, arquivadoEm: null }, where] },
       include: inclusao,
       orderBy: { criadoEm: 'asc' },
     });
+  };
   if (p.cnpj) {
     const porCnpj = await buscar({ conta: { is: { cnpj: p.cnpj } } });
     if (porCnpj) return porCnpj;
@@ -1390,10 +1408,11 @@ async function acharVinculoDoParceiro(ctx: ContextoDeImportacao, p: EntradaDeImp
     const porIdVsm = await buscar({ starlink: { is: { idVsm: p.idVsm } } });
     if (porIdVsm) return porIdVsm;
   }
-  if (!p.cnpj && p.nome && p.uf && p.cidade) {
+  if (ctx.operacao === 'STARLINK' && p.nome && p.uf && p.cidade) {
     const porCadastro = await buscar({
       AND: [
-        { OR: [{ conta: { is: { razaoSocial: { equals: p.nome, mode: 'insensitive' } } } }, { conta: { is: { nome: { equals: p.nome, mode: 'insensitive' } } } }] },
+        { OR: [{ conta: { is: { cnpj: null } } }, { contaId: null }] },
+        { OR: [{ conta: { is: { razaoSocial: { equals: p.nome, mode: 'insensitive' } } } }, { conta: { is: { nome: { equals: p.nome, mode: 'insensitive' } } } }, { contaId: null, contato: { nome: { equals: p.nome, mode: 'insensitive' } } }] },
         { OR: [{ conta: { is: { uf: { equals: p.uf, mode: 'insensitive' } } } }, { contato: { uf: { equals: p.uf, mode: 'insensitive' } } }] },
         { OR: [{ conta: { is: { cidade: { equals: p.cidade, mode: 'insensitive' } } } }, { contato: { cidade: { equals: p.cidade, mode: 'insensitive' } } }] },
       ],
@@ -1418,6 +1437,28 @@ async function gravarPlano(tx: ClienteDeEscrita, v: VinculoDb, g: Gravacao, agor
   return g.movimento != null;
 }
 
+async function cadastroDaImportacao(tx: ClienteDeEscrita, v: VinculoDb, entrada: EntradaDeImportacao) {
+  if (v.operacao !== 'STARLINK') return;
+  const p = entrada.parceiro;
+  const dados: Record<string, string | number> = { ...entrada.cadastro };
+  if (p.telefone) dados.telefone = p.telefone;
+  if (p.cidade) dados.cidade = p.cidade;
+  if (p.uf) dados.uf = p.uf;
+  const campos = entrada.campos as Partial<CamposStarlink>;
+  if (campos.inscricaoEstadual) dados.inscricaoEstadual = campos.inscricaoEstadual;
+  if (campos.siteInstagram) dados.site = campos.siteInstagram;
+  if (!v.conta?.cnpj && p.cnpj) dados.cnpj = p.cnpj;
+  if (!v.conta?.razaoSocial && p.nome) dados.razaoSocial = p.nome;
+  if (v.contaId) await tx.account.update({ where: { id: v.contaId }, data: dados });
+  else if (p.nome) {
+    const conta = await tx.account.create({ data: { nome: p.nome, ...dados }, select: { id: true } });
+    await tx.credenciamento.update({ where: { id: v.id }, data: { contaId: conta.id } });
+    await tx.contact.update({ where: { id: v.contatoId }, data: { contaId: conta.id } });
+  }
+  if (p.cidade || p.uf || p.telefone) await tx.contact.update({ where: { id: v.contatoId }, data: { ...(p.cidade ? { cidade: p.cidade } : {}), ...(p.uf ? { uf: p.uf } : {}), ...(p.telefone ? { telefone: p.telefone, telefoneNormalizado: numeroNormalizado(p.telefone) } : {}) } });
+  if (p.idVsm && !v.starlink?.idVsm) await tx.credenciamentoStarlink.update({ where: { credenciamentoId: v.id }, data: { idVsm: p.idVsm } });
+}
+
 /**
  * Importa uma linha: cria ou atualiza o vínculo desta operação (idempotente).
  * Na prévia faz as mesmas leituras e validações e não grava nada. Erro de
@@ -1435,9 +1476,14 @@ export async function importarVinculo(ctx: ContextoDeImportacao, entrada: Entrad
 
   const existente = await acharVinculoDoParceiro(ctx, entrada.parceiro);
   if (existente) {
+    if (operacao === 'STARLINK') {
+      await exigirForaDoEspelho(existente.id, ['importacao']);
+      if (existente.responsavelId) entrada = { ...entrada, responsavelId: undefined };
+      if (existente.observacoes) entrada = { ...entrada, observacoes: undefined };
+    }
     const gravacao = gravacaoDoPlano(planejarImportacao(pontoDoVinculo(existente), entrada, agora), usuarioId);
     if (!ctx.previa) {
-      const moveu = await prisma.$transaction((tx) => gravarPlano(tx, existente, gravacao, agora));
+      const moveu = await prisma.$transaction(async (tx) => { const moveu = await gravarPlano(tx, existente, gravacao, agora); await cadastroDaImportacao(tx, existente, entrada); return moveu; });
       if (moveu && estagioIniciaCiclo(gravacao.movimento!.para)) await iniciarCicloSemFalhar(existente.id);
     }
     return 'ATUALIZADO';
@@ -1481,6 +1527,7 @@ export async function importarVinculo(ctx: ContextoDeImportacao, entrada: Entrad
       const criado = await tx.credenciamento.findFirstOrThrow({ where: { id: novoId }, include: inclusao });
       // Replaneja sobre o vínculo gravado (mesmo resultado, com os campos reais para a auditoria).
       await gravarPlano(tx, criado, gravacaoDoPlano(planejarImportacao(pontoDoVinculo(criado), entrada, agora), usuarioId), agora);
+      await cadastroDaImportacao(tx, criado, entrada);
     },
   });
   if (planoInicial.movimento && estagioIniciaCiclo(planoInicial.movimento.para)) await iniciarCicloSemFalhar(id);

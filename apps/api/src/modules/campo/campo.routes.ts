@@ -1,3 +1,4 @@
+import { COLUNAS_MODELO_STARLINK } from '../esteira/modeloStarlink';
 import { Router, type RequestHandler } from 'express';
 import { asyncHandler } from '../../http/async-handler';
 import { requireAuth, requireRole } from '../../http/middleware/auth';
@@ -50,10 +51,7 @@ export const campoRoutes = Router();
 campoRoutes.use(requireAuth);
 campoRoutes.use(requireModulo('campo'));
 
-const COLUNAS_MODELO_STARLINK = [
-  'Razão social','Nome fantasia','CNPJ','Inscrição estadual','Telefone comercial','WhatsApp','E-mail comercial','Site/Instagram','Endereço','CEP','Cidade','UF','Microrregião','Latitude','Longitude',
-  'Responsável (nome)','Responsável (cargo)','Responsável (telefone)','Responsável (WhatsApp)','Responsável (email)','Segmento','Produtos','Trabalha com telecom?','Equipe técnica?','Experiência com antenas?','Já vende Starlink?','Loja física?','Possui estoque?','Qtd. filiais','Capacidade vendas/mês','Faixa potencial','Já fez venda?','Interesse','Origem contato','Canal','Responsável interno','Prioridade','Status comercial','ID VSM','Observações',
-];
+
 const exigirStarlink: RequestHandler = asyncHandler(async (_req, _res, next) => {
   const acesso = await acessoDoUsuarioAtual();
   if (!acesso.STARLINK) throw forbidden('Você não tem acesso à operação Starlink');

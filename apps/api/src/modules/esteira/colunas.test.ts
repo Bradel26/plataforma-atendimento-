@@ -78,12 +78,13 @@ describe('colunas do site de prospecção', () => {
     'dataInicioCred', 'dataCred', 'dataPrimeiraVenda', 'dataUltimaVenda', 'ativacoesMes', 'ativacoesAcum',
   ];
 
-  it('Starlink tem as colunas do site de prospecção, só leitura', () => {
+  it('Starlink permite editar o cadastro local e protege identificadores e dados do sistema', () => {
     const sl = Object.fromEntries(COLUNAS.STARLINK.map((c) => [c.chave, c]));
     for (const k of DO_SITE) {
       expect(sl[k], k).toBeDefined();
-      expect(sl[k]!.editavel, k).toBe(false);
-      expect(sl[k]!.campo, k).toBeUndefined();
+      const protegido = ['idVsm', 'codigoRev', 'responsavelTexto', 'ativacoesMes', 'ativacoesAcum'].includes(k) || k.startsWith('data');
+      expect(sl[k]!.editavel, k).toBe(!protegido);
+      expect(sl[k]!.campo, k).toBe(protegido ? undefined : `campos.${k}`);
     }
     expect(sl.statusComercial!.padrao).toBe(true);
     expect(sl.pendenciaVsm!.padrao).toBe(true);

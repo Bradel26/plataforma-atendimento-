@@ -21,6 +21,7 @@ import {
   camposParaCompletar,
   chaveDoPar,
   escolherPrincipal,
+  pontuar,
   encontrarPares,
   type FichaConciliacao,
   type ParConciliacao,
@@ -78,7 +79,7 @@ function ficha(v: CartaoDb): FichaConciliacao {
     cpf: v.contato.cpf,
     cnpj: v.conta?.cnpj ?? null,
     idVsm: v.starlink?.idVsm ?? null,
-    origemContato: v.starlink?.origemContato ?? null,
+    origemContato: v.starlink?.origemContato ?? v.starlink?.origemLead ?? null,
     camposPreenchidos: Object.values(camposStarlinkDe(v.starlink)).filter((x) => x != null).length,
     nomes,
     fantasia: v.conta?.nomeFantasia ?? null,
@@ -125,10 +126,11 @@ async function cartoesVisiveis(ids?: string[]): Promise<CartaoDb[]> {
 }
 
 export async function listarConciliacao(): Promise<RespostaConciliacao> {
-  const [cartoes, recusas, execucaoEspelho] = await Promise.all([
+  const [cartoes, recusas, execucaoEspelho, importacoes] = await Promise.all([
     cartoesVisiveis(),
     prisma.conciliacaoDecisao.findMany({ where: { decisao: 'RECUSADO' }, select: { vinculoA: true, vinculoB: true } }),
     prisma.espelhoExecucao.findFirst({ where: { erro: null, simulacao: false }, orderBy: { iniciadaEm: 'desc' }, select: { ambiguos: true } }),
+    prisma.registroEsteira.findMany({ where: { operacao: 'STARLINK', acao: 'IMPORTACAO', detalhe: { path: ['ambiguos'], not: Prisma.DbNull } }, orderBy: { criadoEm: 'desc' }, take: 500, select: { detalhe: true } }),
   ]);
   const recusados = new Set(recusas.map((r) => chaveDoPar(r.vinculoA, r.vinculoB)));
   const porId = new Map(cartoes.map((c) => [c.id, c]));
@@ -136,6 +138,10 @@ export async function listarConciliacao(): Promise<RespostaConciliacao> {
   const adicionados = new Set(pares.map((p) => p.chave));
   const porCandidato = new Map<string, string[]>();
   const ambiguos = Array.isArray(execucaoEspelho?.ambiguos) ? execucaoEspelho.ambiguos as Array<{ candidatos?: unknown }> : [];
+  for (const registro of importacoes) {
+    const detalhe = registro.detalhe as { ambiguos?: Array<{ candidatos?: unknown }> } | null;
+    if (Array.isArray(detalhe?.ambiguos)) ambiguos.push(...detalhe.ambiguos);
+  }
   for (const amb of ambiguos) {
     const ids = Array.isArray(amb.candidatos) ? amb.candidatos.filter((id): id is string => typeof id === 'string' && porId.has(id)) : [];
     if (ids.length > 1) porCandidato.set(ids.join('|'), ids);
@@ -143,6 +149,7 @@ export async function listarConciliacao(): Promise<RespostaConciliacao> {
   for (const ids of porCandidato.values()) for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     const a = ids[i]!, b = ids[j]!, chave = chaveDoPar(a, b);
     if (adicionados.has(chave) || recusados.has(chave)) continue;
+    if (pontuar(ficha(porId.get(a)!), ficha(porId.get(b)!)).sinais.idVsmDiferente) continue;
     const principal = escolherPrincipal(ficha(porId.get(a)!), ficha(porId.get(b)!));
     pares.push({ chave, a, b, score: 45, sinais: {}, decisivo: false, confianca: 'POSSIVEL', principal });
     adicionados.add(chave);
@@ -168,6 +175,7 @@ function diaIso(d: Date | null): string | null {
 
 export async function fundirCartoes(principalId: string, absorvidoId: string, observacao: string | null): Promise<{ principalId: string }> {
   const [principal, absorvido] = await carregarPar(principalId, absorvidoId);
+  if (pontuar(ficha(principal), ficha(absorvido)).sinais.idVsmDiferente) throw badRequest('Cadastros com IDs VSM diferentes não podem ser fundidos');
   const usuario = usuarioAtual();
 
   // 1) Completa o principal pelo caminho normal de edição (etapa derivada + auditoria).
@@ -199,8 +207,8 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
 
   // 2) Move o histórico de conversa do absorvido, arquiva e registra a decisão.
   const agora = new Date();
-  const origemPrincipal = String(principal.starlink?.origemContato ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-  const origemAbsorvido = String(absorvido.starlink?.origemContato ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const origemPrincipal = String(principal.starlink?.origemContato ?? principal.starlink?.origemLead ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const origemAbsorvido = String(absorvido.starlink?.origemContato ?? absorvido.starlink?.origemLead ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const vsm = origemPrincipal.includes('vsm') && origemAbsorvido.includes('formulario') ? principal :
     origemAbsorvido.includes('vsm') && origemPrincipal.includes('formulario') ? absorvido : null;
   const [vinculoA, vinculoB] = principal.id < absorvido.id ? [principal.id, absorvido.id] : [absorvido.id, principal.id];
@@ -215,12 +223,18 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
     .join(' · ');
 
   await prisma.$transaction(async (tx) => {
+    // Libera a unicidade do cartão por conta antes de associar a conta canônica.
+    await tx.credenciamento.update({ where: { id: absorvido.id }, data: { arquivadoEm: agora } });
     // Quando um formulário e um registro VSM são conciliados, o cadastro do VSM
     // é a fonte cadastral prioritária. Só copia valores informados.
     if (vsm) {
       const contato = vsm.contato;
       const conta = vsm.conta;
-      if (principal.contaId && conta) {
+      if (vsm.contaId && vsm.contaId !== principal.contaId) {
+        // O CNPJ é único: associar a conta VSM evita copiá-lo para outra conta.
+        await tx.credenciamento.update({ where: { id: principal.id }, data: { contaId: vsm.contaId } });
+        await tx.contact.update({ where: { id: principal.contatoId }, data: { contaId: vsm.contaId } });
+      } else if (principal.contaId && conta) {
         const dadosConta = Object.fromEntries(Object.entries({
           nome: conta.nome, razaoSocial: conta.razaoSocial, nomeFantasia: conta.nomeFantasia,
           cnpj: conta.cnpj, telefone: conta.telefone, email: conta.email, cidade: conta.cidade,

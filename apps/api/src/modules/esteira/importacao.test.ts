@@ -8,6 +8,12 @@ import { CAMPOS_TIM_VAZIO, type CamposTim } from './tim';
 
 const AGORA = new Date('2026-10-24T15:00:00Z');
 
+it('importação Starlink preserva comerciais preenchidos, inclusive Não e zero', () => {
+  const p = starlink('SL_AGUARDANDO', { statusComercial: 'Em atendimento', jaVendeu: false, capacidadeVendasMes: 0 });
+  const resultado = planejarImportacao(p, { parceiro: {}, campos: { statusComercial: 'Sem retorno', jaVendeu: true, capacidadeVendasMes: 50, canal: 'Varejo' } }, AGORA);
+  expect(resultado.starlink).toMatchObject({ statusComercial: 'Em atendimento', jaVendeu: false, capacidadeVendasMes: 0, canal: 'Varejo' });
+});
+
 /** Funil com todas as etapas do catálogo (id = chave), ativas salvo as indicadas. */
 const estagios = (operacao: Operacao, inativas: ChaveEtapa[] = []): EstagioDoPlano[] =>
   ETAPAS[operacao].map((e) => ({ id: e.chave, chave: e.chave, ativa: !inativas.includes(e.chave) }));

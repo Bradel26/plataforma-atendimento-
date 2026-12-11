@@ -108,7 +108,8 @@ function correspondeBusca(l: LinhaFollowUp, busca: string): boolean {
   const termo = buscaNormalizada(busca);
   if (!termo) return true;
   const textos = [l.parceiro.nome, l.parceiro.cnpj, l.parceiro.cpf, l.parceiro.telefone, l.parceiro.cidade, l.parceiro.uf, l.responsavel?.nome, l.etapa.nome, ...Object.values(l.valores).map((v) => String(v ?? ''))];
-  return textos.some((v) => buscaNormalizada(String(v ?? '')).includes(termo));
+  const compacto = termo.replace(/[\s-]/g, '');
+  return textos.some((v) => buscaNormalizada(String(v ?? '')).includes(termo) || buscaNormalizada(String(v ?? '')).replace(/[\s-]/g, '').includes(compacto));
 }
 
 /**

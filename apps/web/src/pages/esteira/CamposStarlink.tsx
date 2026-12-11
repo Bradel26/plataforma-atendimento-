@@ -141,7 +141,7 @@ export function CamposStarlink({
           <CampoTexto rotulo="Produtos" valor={c.produtos} maximo={1000} desabilitado={!pode('produtos')} aoSalvar={(v) => salvarCampos({ produtos: v })} />
           <CampoTexto rotulo="Site / Instagram" valor={c.siteInstagram} maximo={500} desabilitado={!pode('siteInstagram')} aoSalvar={(v) => salvarCampos({ siteInstagram: v })} />
           <CampoNumero rotulo="Capacidade de vendas por mês" valor={c.capacidadeVendasMes} desabilitado={!pode('capacidadeVendasMes')} aoSalvar={(v) => salvarCampos({ capacidadeVendasMes: v })} />
-          {faixaSugerida && <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2"><strong>💡 Sugestão de potencial: {pontos}%</strong> <button type="button" disabled={!pode('faixaPotencial')} onClick={() => salvarCampos({ faixaPotencial: faixaSugerida })} className="ml-2 rounded bg-white px-2 py-1 font-semibold ring-1 ring-amber-300">{c.faixaPotencial ? 'Trocar' : 'Usar sugestão'}</button></div>}
+          {faixaSugerida && <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2"><strong>💡 Sugestão de potencial: {pontos} vendas/mês</strong> <button type="button" disabled={!pode('faixaPotencial')} onClick={() => salvarCampos({ faixaPotencial: faixaSugerida })} className="ml-2 rounded bg-white px-2 py-1 font-semibold ring-1 ring-amber-300">{c.faixaPotencial ? 'Trocar' : 'Usar sugestão'}</button></div>}
           <CampoNumero rotulo="Quantidade de filiais" valor={c.qtdFiliais} desabilitado={!pode('qtdFiliais')} aoSalvar={(v) => salvarCampos({ qtdFiliais: v })} />
           {([['jaStarlink', 'Já vende Starlink'], ['expAntenas', 'Experiência com antenas'], ['equipeTecnica', 'Equipe técnica'], ['lojaFisica', 'Loja física'], ['possuiEstoque', 'Possui estoque']] as const).map(([campo, rotulo]) => (
             <BotaoTriEstado key={campo} rotulo={rotulo} valor={c[campo]} desabilitado={!pode(campo)} aoMudar={(v) => salvarCampos({ [campo]: v })} />
@@ -273,7 +273,7 @@ function FiliaisConta({ vinculo, leitura, aoMudarQtd }: { vinculo: VinculoDetalh
   const remover = async (f: Filial) => {
     if (!window.confirm(`Excluir a filial ${f.nome || f.cidade}?`)) return;
     setOcupado(true);
-    try { const r = await api.delete<{ qtdFiliais: number }>(`${base}/${f.id}`); setFiliais((itens) => itens.filter((x) => x.id !== f.id)); aoMudarQtd(r.qtdFiliais); }
+    try { const r = await api.del<{ qtdFiliais: number }>(`${base}/${f.id}`); setFiliais((itens) => itens.filter((x) => x.id !== f.id)); aoMudarQtd(r.qtdFiliais); }
     catch (e) { mostrar('erro', e instanceof ApiError ? e.message : 'Não foi possível excluir a filial'); }
     finally { setOcupado(false); }
   };

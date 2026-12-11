@@ -15,6 +15,7 @@ import { efeitosDeEntradaTim, type CamposTim } from './tim';
 
 /** Uma linha já validada da planilha (ver `validarLinha`), com o responsável resolvido. */
 export type EntradaDeImportacao = {
+  cadastro?: Record<string, string | number>;
   parceiro: { cnpj?: string; cpf?: string; telefone?: string; nome?: string; cidade?: string; uf?: string; idVsm?: string };
   etapa?: ChaveEtapa;
   /** Omitido: não informado (mantém o atual). */
