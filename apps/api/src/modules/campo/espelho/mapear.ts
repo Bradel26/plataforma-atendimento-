@@ -60,7 +60,7 @@ function origemLead(v: unknown): OrigemLeadStarlink | null {
 const VIVENSIS: Record<string, VivensisStatus> = { Aprovado: 'APROVADO', Reprovado: 'REPROVADO', Pendente: 'PENDENTE' };
 
 const MOTIVOS: Record<string, MotivoPerdaStarlink> = {
-  Preço: 'OUTRO',
+  Preço: 'PRECO',
   'Sem interesse': 'SEM_INTERESSE',
   Concorrência: 'OUTRO_PARCEIRO',
   'Sem perfil': 'SEM_PERFIL',

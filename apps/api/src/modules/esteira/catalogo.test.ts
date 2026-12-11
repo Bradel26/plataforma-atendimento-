@@ -40,9 +40,9 @@ describe('ETAPAS', () => {
 });
 
 describe('MOTIVOS_PERDA', () => {
-  it('4 recuperaveis e 5 definitivos', () => {
+  it('5 recuperaveis e 5 definitivos', () => {
     const rec = Object.entries(MOTIVOS_PERDA).filter(([, v]) => v.classe === 'RECUPERAVEL').map(([k]) => k).sort();
-    expect(rec).toEqual(['NAO_RESPONDEU', 'OUTRO_PARCEIRO', 'SEM_CONTATO', 'SEM_ESTRUTURA']);
+    expect(rec).toEqual(['NAO_RESPONDEU', 'OUTRO_PARCEIRO', 'PRECO', 'SEM_CONTATO', 'SEM_ESTRUTURA']);
     expect(Object.values(MOTIVOS_PERDA).filter((v) => v.classe === 'DEFINITIVO')).toHaveLength(5);
   });
 });

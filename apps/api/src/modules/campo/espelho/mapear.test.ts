@@ -114,7 +114,7 @@ describe('mapearEmpresa — status comercial', () => {
   });
 
   it.each([
-    ['Preço', 'OUTRO'],
+    ['Preço', 'PRECO'],
     ['Sem interesse', 'SEM_INTERESSE'],
     ['Concorrência', 'OUTRO_PARCEIRO'],
     ['Sem perfil', 'SEM_PERFIL'],

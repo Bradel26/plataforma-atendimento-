@@ -82,6 +82,7 @@ export type MotivoPerdaStarlink =
   | 'SEM_PERFIL'
   | 'CNPJ_IRREGULAR'
   | 'REPROVADO_VIVENSIS'
+  | 'PRECO'
   | 'OUTRO';
 
 // ---------------------------------------------------------------------------

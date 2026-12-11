@@ -82,6 +82,7 @@ export const MOTIVOS_PERDA: Record<MotivoPerdaStarlink, { rotulo: string; classe
   NAO_RESPONDEU: { rotulo: 'Não respondeu', classe: 'RECUPERAVEL' },
   SEM_CONTATO: { rotulo: 'Sem contato', classe: 'RECUPERAVEL' },
   OUTRO_PARCEIRO: { rotulo: 'Foi para outro parceiro', classe: 'RECUPERAVEL' },
+  PRECO: { rotulo: 'Preço', classe: 'RECUPERAVEL' },
   SEM_ESTRUTURA: { rotulo: 'Sem estrutura', classe: 'RECUPERAVEL' },
   SEM_INTERESSE: { rotulo: 'Sem interesse', classe: 'DEFINITIVO' },
   SEM_PERFIL: { rotulo: 'Sem perfil', classe: 'DEFINITIVO' },
