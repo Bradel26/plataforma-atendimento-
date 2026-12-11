@@ -30,6 +30,7 @@ import {
   type IndiceDaBase,
 } from './prospeccao';
 import { buscarNaReceita } from './receita.service';
+import { localDoMunicipio, municipiosDaMicrorregiao } from '../mapa/mapa';
 import { normalizarPlaceGoogle, type PlaceGoogle } from './varredura';
 
 const SERPER = 'https://google.serper.dev';
@@ -41,7 +42,15 @@ const CAMPOS_DO_PLACES = [
 ].join(',');
 const TEMPO_LIMITE_MS = 15_000;
 
-export type PedidoDeBusca = { termo: string; uf: string; cidade: string; escopo: Escopo };
+export type PedidoDeBusca = { termo: string; uf: string; cidade: string; escopo: Escopo; microrregiao?: string };
+
+/** Microrregião e ponto do município de cada achado (mini-mapa e filtros); não inventa coordenada. */
+function comLocal(lista: Candidato[]): Candidato[] {
+  return lista.map((c) => {
+    const l = localDoMunicipio(c.uf, c.cidade);
+    return { ...c, microrregiao: l?.microrregiao ?? '', ponto: l?.ponto ?? null };
+  });
+}
 export type ResultadoDaBusca = {
   pesquisaId: string;
   consulta: string;
@@ -115,7 +124,13 @@ async function chamarSerper(caminho: '/places' | '/search', corpo: Record<string
 }
 
 async function buscarNaWeb(p: PedidoDeBusca, consulta: string): Promise<Candidato[]> {
-  if (p.escopo === 'RECEITA') return buscarNaReceita({ termo: p.termo, uf: p.uf, cidade: p.cidade });
+  if (p.escopo === 'RECEITA') {
+    const mr = p.microrregiao?.trim();
+    if (mr && !p.cidade.trim() && p.uf) {
+      return buscarNaReceita({ termo: p.termo, uf: p.uf, cidade: '', cidades: municipiosDaMicrorregiao(p.uf, mr) });
+    }
+    return buscarNaReceita({ termo: p.termo, uf: p.uf, cidade: p.cidade });
+  }
   const fontes = fontesDaProspeccao();
   const candidatos: Candidato[] = [];
   if (p.escopo !== 'SOCIAL' && fontes.maps) candidatos.push(...(await buscarNoMaps(consulta)));
@@ -190,13 +205,14 @@ export async function buscar(p: PedidoDeBusca): Promise<ResultadoDaBusca> {
     if (p.uf && c.uf && c.uf !== p.uf) continue;
     filtrados.push({ ...c, cidade: c.cidade || p.cidade, uf: c.uf || p.uf });
   }
-  const resultados = marcarJaNaBase(filtrados, await indiceDaBase());
+  const resultados = comLocal(marcarJaNaBase(filtrados, await indiceDaBase()));
   const novos = resultados.filter((r) => !r.jaNaBase).length;
   const chave = chaveDaPesquisa(p);
   const dados = {
     termo: p.termo,
     uf: p.uf,
     cidade: p.cidade,
+    microrregiao: p.microrregiao?.trim() ?? '',
     escopo: p.escopo,
     consulta,
     total: resultados.length,
@@ -220,6 +236,7 @@ export type PesquisaResumo = {
   termo: string;
   uf: string;
   cidade: string;
+  microrregiao: string;
   escopo: string;
   total: number;
   novos: number;
@@ -230,7 +247,7 @@ export async function listarPesquisas(): Promise<PesquisaResumo[]> {
   const linhas = await prisma.prospeccaoPesquisa.findMany({
     orderBy: { atualizadoEm: 'desc' },
     take: 200,
-    select: { id: true, termo: true, uf: true, cidade: true, escopo: true, total: true, novos: true, atualizadoEm: true },
+    select: { id: true, termo: true, uf: true, cidade: true, microrregiao: true, escopo: true, total: true, novos: true, atualizadoEm: true },
   });
   return linhas.map((l) => ({ ...l, atualizadoEm: l.atualizadoEm.toISOString() }));
 }
@@ -239,7 +256,7 @@ export async function listarPesquisas(): Promise<PesquisaResumo[]> {
 export async function abrirPesquisa(id: string): Promise<ResultadoDaBusca> {
   const p = await prisma.prospeccaoPesquisa.findFirst({ where: { id } });
   if (!p) throw notFound('Pesquisa não encontrada');
-  const resultados = marcarJaNaBase(p.resultados as unknown as Candidato[], await indiceDaBase());
+  const resultados = comLocal(marcarJaNaBase(p.resultados as unknown as Candidato[], await indiceDaBase()));
   return {
     pesquisaId: p.id,
     consulta: p.consulta,

@@ -210,3 +210,15 @@ describe('excluirPesquisa', () => {
     await expect(excluirPesquisa('p-2')).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('buscar por microrregião', () => {
+  it('sem cidade, busca nos municípios da microrregião, guarda a microrregião e devolve o ponto do mapa', async () => {
+    const r = await buscar({ termo: 'Starlink', uf: 'PA', cidade: '', microrregiao: 'Marabá', escopo: 'RECEITA' });
+    const pedido = (buscarNaReceita.mock.calls.at(-1) as unknown as [{ cidades?: string[] }])[0];
+    expect(pedido.cidades).toEqual(expect.arrayContaining(['Marabá', 'Abel Figueiredo']));
+    const gravado = (upsert.mock.calls.at(-1) as unknown as [{ create: Record<string, unknown> }])[0].create;
+    expect(gravado).toMatchObject({ microrregiao: 'Marabá' });
+    expect(r.resultados[0]).toMatchObject({ microrregiao: 'Marabá' });
+    expect(r.resultados[0]!.ponto).toHaveLength(2);
+  });
+});

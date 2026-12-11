@@ -29,6 +29,7 @@ import {
 import { importarEmpresasReceita, totalDaReceita } from './prospeccao/receita.service';
 import {
   aprovarPendente,
+  aprovarPendentes,
   descartarPendentes,
   estadoDaVarredura,
   importarPendentes,
@@ -193,6 +194,7 @@ const buscaSchema = z.object({
     .regex(/^([A-Z]{2})?$/, 'UF inválida')
     .default(''),
   cidade: z.string().trim().max(120).default(''),
+  microrregiao: z.string().trim().max(120).default(''),
   escopo: z.enum(['MAPS', 'SOCIAL', 'AMBOS', 'RECEITA']).default('MAPS'),
 });
 const cadastroSchema = z.object({
@@ -342,6 +344,18 @@ campoRoutes.post(
 );
 
 const descarteSchema = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(500) });
+
+/** "Salvar todos na base": até 100 por chamada (a tela manda em lotes), cada um vira cartão na carteira de quem salvou. */
+campoRoutes.post(
+  '/prospeccao/pendentes/aprovar',
+  exigirStarlink,
+  exigirEdicaoStarlink,
+  limparCachesNasGravacoes,
+  asyncHandler(async (req, res) => {
+    const { ids } = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(100) }).parse(req.body);
+    res.json(await aprovarPendentes(ids));
+  }),
+);
 
 campoRoutes.post(
   '/prospeccao/pendentes/descartar',

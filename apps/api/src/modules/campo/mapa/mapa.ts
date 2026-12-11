@@ -118,6 +118,34 @@ export function normalizarMunicipio(s: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/**
+ * Município do mapa (nome oficial, microrregião e ponto na visão geral). `null` quando
+ * a cidade não está nos 4 estados do mapa: quem chama não inventa coordenada.
+ */
+export function localDoMunicipio(
+  uf: string | null | undefined,
+  cidade: string | null | undefined,
+): { municipio: string; microrregiao: string; ponto: [number, number] | null } | null {
+  const u = (uf ?? '').trim().toUpperCase();
+  const c = normalizarMunicipio(cidade ?? '');
+  if (!u || !c) return null;
+  const achado = MUNICIPIOS[`${u}|${c}`];
+  if (!achado) return null;
+  const [x, y] = achado.geral ?? CENTROIDES[`${u}|${achado.regiao}`] ?? [];
+  return { municipio: achado.municipio, microrregiao: achado.regiao, ponto: x !== undefined && y !== undefined ? [x, y] : null };
+}
+
+/** Municípios de uma microrregião do estado (nomes oficiais), para buscar por microrregião. */
+export function municipiosDaMicrorregiao(uf: string, microrregiao: string): string[] {
+  const u = uf.trim().toUpperCase();
+  const alvo = normalizarMunicipio(microrregiao);
+  const nomes = new Set<string>();
+  for (const [k, m] of Object.entries(MUNICIPIOS)) {
+    if (k.startsWith(`${u}|`) && normalizarMunicipio(m.regiao) === alvo) nomes.add(m.municipio);
+  }
+  return [...nomes].sort((p, q) => p.localeCompare(q, 'pt-BR'));
+}
+
 export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
   const regioes: Record<string, RegiaoMapa> = {};
   const marcadores: MarcadorMapa[] = [];

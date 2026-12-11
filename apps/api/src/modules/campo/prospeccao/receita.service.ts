@@ -56,7 +56,7 @@ export async function importarEmpresasReceita(lista: EmpresaReceita[]): Promise<
 }
 
 /** Busca na base da Receita: estado, cidade e termo (nome da empresa ou o ramo: "Starlink", "CFTV"...). */
-export async function buscarNaReceita(p: { termo: string; uf: string; cidade: string }): Promise<Candidato[]> {
+export async function buscarNaReceita(p: { termo: string; uf: string; cidade: string; cidades?: string[] }): Promise<Candidato[]> {
   const termo = p.termo.trim();
   const grupos = gruposDoTermo(termo);
   const filtroDoTermo: Prisma.ProspeccaoEmpresaReceitaWhereInput[] = [];
@@ -71,6 +71,8 @@ export async function buscarNaReceita(p: { termo: string; uf: string; cidade: st
     where: {
       ...(p.uf ? { uf: p.uf.toUpperCase() } : {}),
       ...(p.cidade && p.uf ? { cidadeChave: chaveDaCidade(p.uf, p.cidade) } : {}),
+      // Microrregião: os municípios dela (sem cidade escolhida).
+      ...(!p.cidade && p.uf && p.cidades ? { cidadeChave: { in: p.cidades.map((c) => chaveDaCidade(p.uf, c)) } } : {}),
       ...(filtroDoTermo.length ? { OR: filtroDoTermo } : {}),
     },
     orderBy: [{ prioridade: 'asc' }, { inicioAtividade: 'asc' }],

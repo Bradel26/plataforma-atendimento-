@@ -11,6 +11,8 @@ import { log } from '../../../lib/log';
 import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import geo from '../mapa/geo-indice.json';
+import { localDoMunicipio } from '../mapa/mapa';
+import { responsavelDoTerritorio } from './territorio';
 import { linkSeguro, marcarJaNaBase, montarConsulta, nomeBloqueado, perfilProvavel, type Candidato } from './prospeccao';
 import { buscarNoMaps, cadastrarAchado, fontesDaProspeccao, indiceDaBase } from './prospeccao.service';
 import { candidatoDaReceita, escolherDaCidade, type EmpresaReceita } from './receita';
@@ -219,6 +221,9 @@ export type Pendente = {
   encontradoEm: string;
   /** Entrou na base por outro caminho depois de achado. */
   jaNaBase: boolean;
+  /** Microrregião do município (vazio fora do mapa) e o consultor do território, como no site dela. */
+  microrregiao: string;
+  responsavel: string;
 };
 
 export async function listarPendentes(): Promise<Pendente[]> {
@@ -230,11 +235,13 @@ export async function listarPendentes(): Promise<Pendente[]> {
   const indice = await indiceDaBase();
   return linhas.map((l) => {
     const [marcado] = marcarJaNaBase([{ nome: l.nome, cidade: l.cidade, telefone: l.telefone, cnpj: l.cnpj ?? undefined } as Candidato], indice);
+    const microrregiao = localDoMunicipio(l.uf, l.cidade)?.microrregiao ?? '';
     return {
       id: l.id, nome: l.nome, tipo: l.tipo, endereco: l.endereco, cidade: l.cidade, uf: l.uf, telefone: l.telefone,
       whatsapp: l.whatsapp, site: l.site, fonte: l.fonte, rede: l.rede, perfil: l.perfil, cnpj: l.cnpj, razaoSocial: l.razaoSocial,
       email: l.email, origem: l.origem, termo: l.termo,
       encontradoEm: l.encontradoEm.toISOString(), jaNaBase: marcado!.jaNaBase,
+      microrregiao, responsavel: responsavelDoTerritorio(l.uf, microrregiao),
     };
   });
 }
@@ -276,6 +283,25 @@ export async function aprovarPendente(id: string): Promise<{ vinculoId: string }
     await prisma.prospeccaoPendente.update({ where: { id }, data: { aprovadoEm: null } }).catch(() => undefined);
     throw e;
   }
+}
+
+/**
+ * "Salvar todos na base": aprova um por um (cada um vira cartão na carteira de quem
+ * salvou). Quem já foi revisado por outra pessoa conta como falha e não para o lote.
+ */
+export async function aprovarPendentes(ids: string[]): Promise<{ aprovados: number; falhas: number }> {
+  let aprovados = 0;
+  let falhas = 0;
+  for (const id of ids) {
+    try {
+      await aprovarPendente(id);
+      aprovados += 1;
+    } catch (e) {
+      falhas += 1;
+      if (!(e instanceof AppError)) log.warn('prospeccao', 'achado não aprovado no lote', { id, motivo: e instanceof Error ? e.message : 'desconhecido' });
+    }
+  }
+  return { aprovados, falhas };
 }
 
 /** Fica gravado como descartado: a varredura não traz a mesma empresa de novo. */

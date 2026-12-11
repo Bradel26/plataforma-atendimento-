@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { aprovarPendente, descartarPendentes, fontesDaVarredura, importarPendentes, rodarVarredura } from './varredura.service';
+import { aprovarPendente, aprovarPendentes, descartarPendentes, fontesDaVarredura, importarPendentes, listarPendentes, rodarVarredura } from './varredura.service';
 
 /*
  * Varredura diária sem internet nem banco: o Google Places e o prisma são
@@ -223,5 +223,30 @@ describe('fontesDaVarredura com o espelho do site de prospecção', () => {
     ambiente.SITE_ANTIGO_URL = 'https://site.exemplo';
     ambiente.ESPELHO_ORGANIZACAO_ID = 'org-dona-do-site';
     expect((await fontesDaVarredura()).maps).toBe(true);
+  });
+});
+
+describe('listarPendentes', () => {
+  it('cada achado vem com a microrregião e o consultor do território, como no site dela', async () => {
+    pendente.findMany.mockResolvedValueOnce([
+      { id: 'p-1', nome: 'Sat Sul', tipo: '', endereco: '', cidade: 'Marabá', uf: 'PA', telefone: '', whatsapp: false, site: '', fonte: '', rede: null, perfil: '', cnpj: null, razaoSocial: null, email: null, origem: 'RECEITA', termo: '', encontradoEm: new Date('2026-12-09T09:00:00Z') },
+      { id: 'p-2', nome: 'Antenas Belém', tipo: '', endereco: '', cidade: 'Belém', uf: 'PA', telefone: '', whatsapp: false, site: '', fonte: '', rede: null, perfil: '', cnpj: null, razaoSocial: null, email: null, origem: 'RECEITA', termo: '', encontradoEm: new Date('2026-12-09T09:00:00Z') },
+      { id: 'p-3', nome: 'Sem cidade', tipo: '', endereco: '', cidade: '', uf: 'GO', telefone: '', whatsapp: false, site: '', fonte: '', rede: null, perfil: '', cnpj: null, razaoSocial: null, email: null, origem: 'RECEITA', termo: '', encontradoEm: new Date('2026-12-09T09:00:00Z') },
+    ] as never);
+    const lista = await listarPendentes();
+    expect(lista.map((p) => [p.id, p.microrregiao, p.responsavel])).toEqual([
+      ['p-1', 'Marabá', 'Leandro'],
+      ['p-2', 'Belém', 'Luis Carlos'],
+      ['p-3', '', 'Leandro'],
+    ]);
+  });
+});
+
+describe('aprovarPendentes (salvar todos)', () => {
+  it('aprova um por um e conta quem já tinha sido revisado, sem parar no meio', async () => {
+    pendente.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    const r = await aprovarPendentes(['p-1', 'p-2', 'p-3']);
+    expect(r).toEqual({ aprovados: 2, falhas: 1 });
+    expect(criarVinculo).toHaveBeenCalledTimes(2);
   });
 });

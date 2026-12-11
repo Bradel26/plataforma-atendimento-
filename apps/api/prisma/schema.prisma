@@ -3229,6 +3229,8 @@ model ProspeccaoPesquisa {
   termo         String
   uf            String
   cidade        String
+  /// Busca por microrregião (sem cidade); vazio nas demais.
+  microrregiao  String   @default("")
   escopo        String
   consulta      String
   total         Int

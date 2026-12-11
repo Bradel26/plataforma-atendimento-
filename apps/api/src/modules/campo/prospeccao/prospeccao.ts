@@ -31,6 +31,10 @@ export type Candidato = {
   cnpj?: string;
   razaoSocial?: string;
   email?: string;
+  /** Microrregião do município (vazio fora do mapa). Preenchido na resposta, não gravado. */
+  microrregiao?: string;
+  /** Ponto do município no mapa geral (mini-mapa dos resultados); `null` fora do mapa. */
+  ponto?: [number, number] | null;
 };
 
 export const NOME_DO_ESTADO: Record<string, string> = {
@@ -52,9 +56,10 @@ export function normalizar(s: string | null | undefined): string {
 }
 
 /** "instalador de antena Rio Verde GO"; sem cidade usa o nome do estado. */
-export function montarConsulta(p: { termo: string; cidade: string; uf: string }): string {
+export function montarConsulta(p: { termo: string; cidade: string; uf: string; microrregiao?: string }): string {
   const uf = p.uf.trim().toUpperCase();
-  const local = p.cidade.trim() || NOME_DO_ESTADO[uf] || '';
+  const mr = p.microrregiao?.trim();
+  const local = p.cidade.trim() || (mr ? `microrregião ${mr}` : '') || NOME_DO_ESTADO[uf] || '';
   return [p.termo.trim() || TERMO_PADRAO, local, uf].filter(Boolean).join(' ');
 }
 
@@ -205,6 +210,9 @@ export function marcarJaNaBase(candidatos: Candidato[], base: IndiceDaBase): Can
   });
 }
 
-export function chaveDaPesquisa(p: { termo: string; cidade: string; uf: string; escopo: Escopo }): string {
-  return [normalizar(p.uf), normalizar(p.cidade), normalizar(p.termo), p.escopo].join('|');
+export function chaveDaPesquisa(p: { termo: string; cidade: string; uf: string; escopo: Escopo; microrregiao?: string }): string {
+  const partes = [normalizar(p.uf), normalizar(p.cidade), normalizar(p.termo), p.escopo];
+  // Só entra quando há microrregião: as pesquisas antigas mantêm a mesma chave.
+  if (p.microrregiao?.trim()) partes.push(`mr:${normalizar(p.microrregiao)}`);
+  return partes.join('|');
 }
