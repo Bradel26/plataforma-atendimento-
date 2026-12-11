@@ -131,7 +131,8 @@ export async function listarConciliacao(): Promise<RespostaConciliacao> {
     cartoesVisiveis(),
     prisma.conciliacaoDecisao.findMany({ where: { decisao: 'RECUSADO' }, select: { vinculoA: true, vinculoB: true } }),
     prisma.espelhoExecucao.findFirst({ where: { erro: null, simulacao: false }, orderBy: { iniciadaEm: 'desc' }, select: { ambiguos: true } }),
-    prisma.registroEsteira.findMany({ where: { operacao: 'STARLINK', acao: 'IMPORTACAO', detalhe: { path: ['ambiguos'], not: Prisma.DbNull } }, orderBy: { criadoEm: 'desc' }, take: 500, select: { detalhe: true } }),
+    // Sem filtro JSON no banco (forma nunca usada no projeto): os registros sem "ambiguos" são ignorados abaixo.
+    prisma.registroEsteira.findMany({ where: { operacao: 'STARLINK', acao: 'IMPORTACAO' }, orderBy: { criadoEm: 'desc' }, take: 500, select: { detalhe: true } }),
   ]);
   const recusados = new Set(recusas.map((r) => chaveDoPar(r.vinculoA, r.vinculoB)));
   const porId = new Map(cartoes.map((c) => [c.id, c]));
