@@ -119,6 +119,8 @@ export function planejarImportacao<E extends EstagioDoPlano>(
 // ---------------------------------------------------------------------------
 
 export const MOTIVO_ESPELHO = 'Espelho do site de prospecção';
+/** Histórico da sincronização com as planilhas da pasta de rede (manual 13). */
+export const MOTIVO_PLANILHA_DEP = 'Planilhas da pasta de rede';
 
 /** Campos Starlink que só a plataforma tem: seguem editáveis num cartão espelhado. */
 const SO_DA_PLATAFORMA: ReadonlyArray<keyof CamposStarlink> = ['tipoCaptacao', 'mei', 'altCnae'];
@@ -258,4 +260,49 @@ export function planejarEspelho<E extends EstagioDoPlano>(
       ...(trocouMotivo ? { motivoSituacao, classeMotivo } : {}),
     },
   };
+}
+
+export type PlanoDePlanilha<E extends EstagioDoPlano> = {
+  movimento: { para: E; motivoSituacao: string | null; classeMotivo: ClasseMotivo | null } | null;
+  starlink: CamposStarlink;
+};
+
+/**
+ * Sincronização com as planilhas da pasta de rede (manual 13): os campos que a
+ * planilha mudou (`mudancas`, já com as regras de "substitui"/"só preenche"
+ * aplicadas em `campo/planilhas/regras.ts`) sobre os do cartão, e a etapa
+ * derivada deles, como no espelho. Sem `aplicarTravas`: a pendência que volta
+ * (contrato não assinado de novo) também volta a etapa. Status comercial,
+ * perda e responsável nunca vêm da planilha, então a perda não muda aqui.
+ */
+export function planejarPlanilha<E extends EstagioDoPlano>(p: PontoDePartida<E>, mudancas: Partial<CamposStarlink>): PlanoDePlanilha<E> {
+  const depois: CamposStarlink = { ...p.starlink, ...semIndefinidos(mudancas) };
+  const destino = derivarEtapaStarlink(depois);
+  const para = p.estagios.find((e) => e.chave === destino);
+  if (!para) throw proibido(`A etapa ${etapa(destino).nome} não está configurada nesta esteira`);
+  if (para.id === p.estagioId) return { movimento: null, starlink: depois };
+  const perdido = depois.perdido === true && depois.motivoPerda != null;
+  return {
+    movimento: {
+      para,
+      motivoSituacao: perdido ? MOTIVOS_PERDA[depois.motivoPerda!].rotulo : null,
+      classeMotivo: perdido ? MOTIVOS_PERDA[depois.motivoPerda!].classe : null,
+    },
+    starlink: depois,
+  };
+}
+
+/**
+ * O cartão do site sem os campos que vêm das planilhas da pasta de rede (`donos`,
+ * "starlink.x", "conta.x", "contato.x"): para eles a plataforma é a fonte, e o
+ * espelho mantém o valor daqui. O resto (status comercial, contatos, próxima
+ * ação, o que ela muda à mão) continua vindo do site.
+ */
+export function semDonosDaPlanilha<C extends { campos: Partial<CamposStarlink>; parceiro: { cidade?: string; uf?: string } }>(cartao: C, donos: ReadonlySet<string>): C {
+  if (!donos.size) return cartao;
+  const campos = Object.fromEntries(Object.entries(cartao.campos).filter(([c]) => !donos.has(`starlink.${c}`))) as Partial<CamposStarlink>;
+  const parceiro = { ...cartao.parceiro };
+  if (donos.has('contato.cidade') || donos.has('conta.cidade')) delete parceiro.cidade;
+  if (donos.has('contato.uf') || donos.has('conta.uf')) delete parceiro.uf;
+  return { ...cartao, campos, parceiro };
 }

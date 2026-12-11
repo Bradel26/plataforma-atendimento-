@@ -56,6 +56,9 @@ import {
   espelhoAtivo,
   MOTIVO_IMPORTACAO,
   planejarEspelho,
+  planejarPlanilha,
+  semDonosDaPlanilha,
+  MOTIVO_PLANILHA_DEP,
   type ContatoDaPlataforma,
   planejarImportacao,
   type EntradaDoEspelho,
@@ -1595,9 +1598,13 @@ export async function espelharVinculo(
   alvo: { credenciamentoId: string } | null,
   cartao: CartaoDoEspelho,
   responsavelId: string | null,
-  /** contatoProprio: filial dela que divide o telefone com outro cartão; o contato desse telefone não é dela. */
-  opcoes: { contatoProprio?: boolean } = {},
+  /**
+   * contatoProprio: filial dela que divide o telefone com outro cartão; o contato desse telefone não é dela.
+   * donosDaPlanilha: campos do cartão que vêm das planilhas da pasta de rede; o espelho não os regrava.
+   */
+  opcoes: { contatoProprio?: boolean; donosDaPlanilha?: string[] } = {},
 ): Promise<ResultadoDoEspelho> {
+  if (alvo && opcoes.donosDaPlanilha?.length) cartao = semDonosDaPlanilha(cartao, new Set(opcoes.donosDaPlanilha));
   const agora = new Date();
   const usuarioId = usuarioAtualOuNulo()?.id ?? null;
   const gravacaoDe = (v: VinculoDb, contatoDaqui: ContatoDaPlataforma | null = null): Gravacao => {
@@ -1679,4 +1686,105 @@ export async function espelharVinculo(
   });
   if (destino && estagioIniciaCiclo(destino)) await iniciarCicloSemFalhar(id);
   return { id, resultado: 'CRIADO' };
+}
+
+// ---------------------------------------------------------------------------
+// Planilhas da pasta de rede (manual 13)
+// ---------------------------------------------------------------------------
+
+/** O que a sincronização muda num cartão (ver `campo/planilhas/regras.ts`). */
+export type AlteracoesDaPlanilha = {
+  starlink: Partial<CamposStarlink>;
+  conta: Partial<Record<'razaoSocial' | 'cnpj' | 'nomeFantasia' | 'inscricaoEstadual' | 'telefone' | 'email' | 'cep' | 'logradouro' | 'numero' | 'complemento' | 'cidade' | 'uf', string | null>>;
+  contato: Partial<Record<'cidade' | 'uf', string>>;
+  /** Campos que a planilha trouxe preenchidos: o espelho do site deixa de regravá-los. */
+  donos: string[];
+};
+
+/**
+ * Grava as alterações da planilha num cartão lido (na transação dada): campos
+ * Starlink e etapa derivada (`planejarPlanilha`), conta e contato com auditoria,
+ * e a lista de campos que passam a vir da planilha. Devolve o destino do
+ * movimento, se houve.
+ */
+async function gravarAlteracoesDaPlanilha(tx: ClienteDeEscrita, v: VinculoDb, a: AlteracoesDaPlanilha, agora: Date): Promise<EstagioDb | null> {
+  const plano = planejarPlanilha(pontoDoVinculo(v), a.starlink);
+  const conta = v.conta ? soOQueMudou(v.conta as Record<string, unknown>, a.conta) : {};
+  const contato = soOQueMudou(v.contato as Record<string, unknown>, a.contato);
+  const g: Gravacao = {
+    usuarioId: usuarioAtualOuNulo()?.id ?? null,
+    movimento: plano.movimento
+      ? {
+          para: plano.movimento.para,
+          tipo: 'IMPORTACAO',
+          motivo: MOTIVO_PLANILHA_DEP,
+          observacao: null,
+          motivoSituacao: plano.movimento.motivoSituacao,
+          classeMotivo: plano.movimento.classeMotivo,
+        }
+      : null,
+    starlink: plano.starlink,
+    auditoriaExtra: [
+      ...Object.entries(conta).map(([campo, para]) => ({ campo: `conta.${campo}`, de: (v.conta as Record<string, unknown>)[campo] ?? null, para })),
+      ...Object.entries(contato).map(([campo, para]) => ({ campo: `contato.${campo}`, de: (v.contato as Record<string, unknown>)[campo] ?? null, para })),
+    ],
+  };
+  if (g.movimento || auditoriaDaGravacao(v, g).length > 0) await gravar(tx, v, g, agora);
+  if (v.conta && Object.keys(conta).length) await tx.account.update({ where: { id: v.conta.id }, data: conta });
+  if (Object.keys(contato).length) await tx.contact.update({ where: { id: v.contato.id }, data: contato });
+  if (a.donos.length) {
+    const atual = await tx.planilhaDono.findFirst({ where: { credenciamentoId: v.id }, select: { id: true, campos: true } });
+    const campos = [...new Set([...(atual?.campos ?? []), ...a.donos])].sort();
+    if (!atual) await tx.planilhaDono.create({ data: { credenciamentoId: v.id, campos } });
+    else if (campos.length !== atual.campos.length) await tx.planilhaDono.update({ where: { id: atual.id }, data: { campos } });
+  }
+  return plano.movimento?.para ?? null;
+}
+
+/** Atualiza um cartão Starlink com o que a planilha mudou. Roda no contexto do usuário técnico. */
+export async function atualizarDaPlanilha(credenciamentoId: string, a: AlteracoesDaPlanilha): Promise<void> {
+  const agora = new Date();
+  const v = await prisma.credenciamento.findFirst({ where: { id: credenciamentoId, operacao: 'STARLINK' }, include: inclusao });
+  if (!v) throw notFound('Cartão da planilha não encontrado');
+  const destino = await prisma.$transaction((tx) => gravarAlteracoesDaPlanilha(tx, v, a, agora));
+  if (destino && estagioIniciaCiclo(destino)) await iniciarCicloSemFalhar(v.id);
+}
+
+/**
+ * Empresa nova do consolidado (manual 13.2): nasce como a ficha nova da tela
+ * (código REV, "Aguardando contato", responsável pelo território), com origem
+ * Formulário, e recebe na mesma transação o que a planilha traz.
+ */
+export async function criarDaPlanilha(
+  parceiro: { nome: string; empresa: string | null; cnpj?: string; telefone?: string; email?: string; cidade?: string; uf?: string },
+  a: AlteracoesDaPlanilha,
+): Promise<string> {
+  const agora = new Date();
+  const funil = await funilDaOperacao('STARLINK');
+  const primeira = etapaInicial('STARLINK', funil);
+  const input: CriarVinculoInput = {
+    nome: parceiro.nome,
+    empresa: parceiro.cnpj ? (parceiro.empresa ?? parceiro.nome) : undefined,
+    cnpj: parceiro.cnpj,
+    telefone: parceiro.telefone,
+    email: parceiro.email,
+    cidade: parceiro.cidade,
+    uf: parceiro.uf,
+    origemLead: 'FORMULARIO',
+  };
+  const plano = await planejarParceiro(input);
+  await conferirSemVinculo('STARLINK', plano);
+  let destino: EstagioDb | null = null;
+  const id = await criarComPlano('STARLINK', funil.id, primeira.id, plano, input, {
+    tipoHistorico: 'IMPORTACAO',
+    origemTim: 'PLANILHA',
+    fichaNova: true,
+    depoisDeCriar: async (tx, novoId) => {
+      // findFirst, não findUnique: a extensão de isolamento desvia o findUnique para fora da transação.
+      const criado = await tx.credenciamento.findFirstOrThrow({ where: { id: novoId }, include: inclusao });
+      destino = await gravarAlteracoesDaPlanilha(tx, criado, a, agora);
+    },
+  });
+  if (destino && estagioIniciaCiclo(destino)) await iniciarCicloSemFalhar(id);
+  return id;
 }

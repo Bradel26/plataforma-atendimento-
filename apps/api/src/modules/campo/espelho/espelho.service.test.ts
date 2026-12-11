@@ -17,6 +17,7 @@ const { db, espelharVinculo, importarPendentes, conferirComOSite } = vi.hoisted(
     contato: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     usuario: { findMany: vi.fn() },
     pendente: { findMany: vi.fn(), deleteMany: vi.fn() },
+    dono: { findMany: vi.fn() },
   },
   espelharVinculo: vi.fn(),
   importarPendentes: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('../../../lib/prisma', () => ({
     credenciamentoContato: db.contato,
     user: db.usuario,
     prospeccaoPendente: db.pendente,
+    planilhaDono: db.dono,
   },
 }));
 
@@ -91,6 +93,7 @@ beforeEach(() => {
   db.usuario.findMany.mockResolvedValue([{ id: 'u-ana', nome: 'Ana Souza' }]);
   db.pendente.findMany.mockResolvedValue([]);
   db.pendente.deleteMany.mockResolvedValue({ count: 0 });
+  db.dono.findMany.mockResolvedValue([]);
   espelharVinculo.mockImplementation(async (alvo: { credenciamentoId: string } | null) =>
     alvo ? { id: alvo.credenciamentoId, resultado: 'ATUALIZADO' } : { id: 'novo-1', resultado: 'CRIADO' });
   importarPendentes.mockResolvedValue({ recebidos: 0, importados: 0, jaNaBase: 0, repetidos: 0 });
@@ -141,7 +144,7 @@ describe('rodarEspelho', () => {
     const r = await rodarEspelho(cliente, { gravar: true });
 
     expect(espelharVinculo).toHaveBeenCalledTimes(2);
-    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.objectContaining({ parceiro: expect.objectContaining({ uf: 'GO' }) }), null);
+    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.objectContaining({ parceiro: expect.objectContaining({ uf: 'GO' }) }), null, { donosDaPlanilha: undefined });
     expect(espelharVinculo).toHaveBeenCalledWith(null, expect.objectContaining({ parceiro: expect.objectContaining({ uf: 'MA' }) }), null, { contatoProprio: true });
     expect(r).toMatchObject({ criados: 1, atualizados: 1, ambiguos: 0 });
   });
@@ -164,7 +167,7 @@ describe('rodarEspelho', () => {
 
     const r = await rodarEspelho(cliente, { gravar: true });
 
-    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.objectContaining({ responsavelNome: 'Ana' }), 'u-ana');
+    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.objectContaining({ responsavelNome: 'Ana' }), 'u-ana', { donosDaPlanilha: undefined });
     const chave = { organizacaoId_idSiteAntigo: { organizacaoId: 'org-1', idSiteAntigo: 1 } };
     expect(db.vinculo.upsert).toHaveBeenCalledWith({
       where: chave,
@@ -173,6 +176,16 @@ describe('rodarEspelho', () => {
     });
     expect(db.vinculo.update).toHaveBeenCalledWith({ where: chave, data: { atualizadoEmDela: '2026-12-09 10:00:00' } });
     expect(r).toMatchObject({ atualizados: 1, semResponsavel: [] });
+  });
+
+  it('campos que vêm das planilhas da pasta de rede vão para a gravação do cartão (o espelho não os regrava)', async () => {
+    empresas = [empresa(1)];
+    db.vinculo.findMany.mockResolvedValue([{ idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-01 08:00:00' }]);
+    db.dono.findMany.mockResolvedValue([{ credenciamentoId: 'c-1', campos: ['starlink.vendasVsm', 'contato.cidade'] }]);
+
+    await rodarEspelho(cliente, { gravar: true });
+
+    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.anything(), null, { donosDaPlanilha: ['starlink.vendasVsm', 'contato.cidade'] });
   });
 
   it('contato importado em 04/12 é ligado, não duplicado', async () => {
@@ -276,7 +289,7 @@ describe('rodarEspelho', () => {
     const r = await rodarEspelho(cliente, { gravar: true });
 
     expect(r.semResponsavel).toEqual(['Beto']);
-    expect(espelharVinculo).toHaveBeenCalledWith(null, expect.anything(), null);
+    expect(espelharVinculo).toHaveBeenCalledWith(null, expect.anything(), null, { donosDaPlanilha: undefined });
   });
 
   it('pendentes: importa os dela e tira da fila os do site que não vieram mais', async () => {
@@ -306,7 +319,7 @@ describe('rodarEspelho', () => {
 
     await rodarEspelho(cliente, { gravar: true });
 
-    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.anything(), null);
+    expect(espelharVinculo).toHaveBeenCalledWith({ credenciamentoId: 'c-1' }, expect.anything(), null, { donosDaPlanilha: undefined });
   });
 
   it('ficha com 403 (SEM_ACESSO) aborta a rodada, mas o vínculo do cartão criado já ficou gravado', async () => {

@@ -82,6 +82,9 @@ const COM_ORGANIZACAO = new Set([
   // Espelho do site de prospecção: tabelas raiz, com organizacao e CHECK proprio.
   'EspelhoVinculo',
   'EspelhoExecucao',
+  // Planilhas da pasta de rede: tabelas raiz, com organizacao e CHECK proprio.
+  'PlanilhaSincronizacao',
+  'PlanilhaDono',
 ]);
 
 /** Operacoes que leem ou alteram por filtro: ganham `where`. */

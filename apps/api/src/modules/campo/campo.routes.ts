@@ -16,6 +16,8 @@ import { limparCachesNasGravacoes } from '../esteira/cachesDaEsteira';
 import { parseFiltros } from '../esteira/filtros';
 import { escopoDaQuery } from '../esteira/consultas.service';
 import { configDoEspelho, EspelhoIndisponivel, rodarEspelhoDaOrganizacao } from './espelho/espelho.agendador';
+import { organizacaoDasPlanilhas } from './planilhas/planilhas.agente';
+import { arquivosDoPedido, receberPlanilhas, sincronizarDoPedido } from './planilhas/planilhas.routes';
 import { fundirCartoes, listarConciliacao, recusarPar } from './conciliacao/conciliacao.service';
 import { mapaDaOperacao } from './mapa/mapa.service';
 import { produtividadeDoCampo } from './produtividade/produtividade.service';
@@ -190,6 +192,35 @@ campoRoutes.post(
       const [status, mensagem] = ERROS_DO_ESPELHO[err.codigo];
       throw new AppError(status, err.codigo, mensagem);
     }
+  }),
+);
+
+/**
+ * Planilhas da pasta de rede (manual 13): a gestão vê os últimos envios do agente
+ * (simulados ou gravados) e pode enviar os arquivos à mão se o agente parar.
+ */
+campoRoutes.get(
+  '/planilhas',
+  ...exigirGestaoStarlink,
+  asyncHandler(async (_req, res) => {
+    const execucoes = await prisma.planilhaSincronizacao.findMany({ orderBy: { iniciadaEm: 'desc' }, take: 16 });
+    res.json({
+      configurado: organizacaoDasPlanilhas() === organizacaoAtual(),
+      agenteConfigurado: !!env.PLANILHAS_TOKEN,
+      gravando: env.PLANILHAS_GRAVAR,
+      execucoes,
+    });
+  }),
+);
+
+campoRoutes.post(
+  '/planilhas/enviar',
+  ...exigirGestaoStarlink,
+  limitar({ nome: 'planilhas-manual', janelaSegundos: 10 * 60, maximo: 10 }),
+  receberPlanilhas,
+  asyncHandler(async (req, res) => {
+    const forcar = String((req.body as Record<string, unknown> | undefined)?.forcar ?? '') === '1';
+    res.json(await sincronizarDoPedido(organizacaoAtual(), arquivosDoPedido(req), forcar));
   }),
 );
 

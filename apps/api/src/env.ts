@@ -82,6 +82,18 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  /**
+   * Planilhas da pasta de rede (manual 13): o agente num computador da Bradel envia
+   * o consolidado e a Vivensis com esta chave (Authorization: Bearer). Sem ela, a
+   * rota responde 503. Organização: PLANILHAS_ORGANIZACAO_ID ou a do espelho.
+   */
+  PLANILHAS_TOKEN: z.string().min(32).optional(),
+  PLANILHAS_ORGANIZACAO_ID: z.string().min(1).optional(),
+  /** false: o envio só calcula e registra o que mudaria, sem gravar (padrão). */
+  PLANILHAS_GRAVAR: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   OPORTUNIDADE_IA_ORGANIZACAO_ID: z.string().uuid().optional(),
   /**
    * Pasta do front compilado, relativa ao cwd da API. Quando ela existe, a

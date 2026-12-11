@@ -151,14 +151,17 @@ export async function rodarEspelho(
       throw new ErroEspelho('LISTA_INCOMPLETA', `LISTA_INCOMPLETA: o site devolveu ${empresas.length} empresas, a rodada anterior teve ${anterior.empresasDela}`);
     }
 
-    const [vinculos, cartoesDb, usuarios] = await Promise.all([
+    const [vinculos, cartoesDb, usuarios, donosDb] = await Promise.all([
       prisma.espelhoVinculo.findMany({ select: { idSiteAntigo: true, credenciamentoId: true, atualizadoEmDela: true, credenciamento: { select: { arquivadoEm: true } } } }),
       prisma.credenciamento.findMany({
         where: { operacao: 'STARLINK', arquivadoEm: null },
         select: { id: true, conta: { select: { cnpj: true, nome: true, nomeFantasia: true } }, contato: { select: { nome: true, telefone: true, cidade: true, uf: true } } },
       }),
       prisma.user.findMany({ where: { ativo: true }, select: { id: true, nome: true } }),
+      // Campos que vêm das planilhas da pasta de rede: a plataforma é a fonte deles.
+      prisma.planilhaDono.findMany({ select: { credenciamentoId: true, campos: true } }),
     ]);
+    const donosDe = new Map(donosDb.map((d) => [d.credenciamentoId, d.campos]));
     const cartoes: CartaoParaCasar[] = cartoesDb.map((c) => ({
       id: c.id,
       cnpj: c.conta?.cnpj ?? null,
@@ -206,7 +209,7 @@ export async function rodarEspelho(
       try {
         feito = separado
           ? await espelharVinculo(null, cartao, responsavelId, { contatoProprio: true })
-          : await espelharVinculo(alvo ? { credenciamentoId: alvo } : null, cartao, responsavelId);
+          : await espelharVinculo(alvo ? { credenciamentoId: alvo } : null, cartao, responsavelId, { donosDaPlanilha: alvo ? donosDe.get(alvo) : undefined });
       } catch (erro) {
         pendencias.push({ idDela, nome: cartao.parceiro.nome, candidatos: alvo ? [alvo] : [], motivo: erro instanceof Error ? erro.message : String(erro) });
         continue;

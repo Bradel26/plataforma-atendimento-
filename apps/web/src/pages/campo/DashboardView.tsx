@@ -8,6 +8,7 @@ import type { EstruturaEsteira, VinculoResumo } from '../../lib/esteiraTypes';
 import { DetalheVinculo } from '../esteira/DetalheVinculo';
 import { FollowUpPainel } from '../dashboard/FollowUpPainel';
 import { resumoParaAbrir } from './mapaCampo';
+import { PlanilhasDep } from './PlanilhasDep';
 import {
   CHIPS,
   COR,
@@ -164,6 +165,7 @@ export function DashboardView({
       </section>
 
       {podeVerConferencia && conferencia && <LinhaDaConferencia c={conferencia} />}
+      {podeVerConferencia && <PlanilhasDep />}
 
       {!dados ? (
         <SkeletonBloco className="h-[600px]" />

@@ -43,6 +43,7 @@ import { funnelsRoutes, opportunitiesRoutes } from './modules/crm/opportunities.
 import { credenciamentosRoutes } from './modules/crm/credenciamentos.routes';
 import { esteirasRoutes } from './modules/esteira/esteiras.routes';
 import { campoRoutes } from './modules/campo/campo.routes';
+import { planilhasAgenteRoutes } from './modules/campo/planilhas/planilhas.routes';
 import { preferenciasRoutes } from './modules/esteira/preferencias.routes';
 import { cicloParceiroRoutes } from './modules/crm/cicloParceiro.routes';
 import { produtosInstaladosRoutes } from './modules/crm/produtos-instalados.routes';
@@ -181,6 +182,8 @@ export function createApp() {
   app.use('/api/esteiras', esteirasRoutes);
   // Campo Starlink: mapa (rota e prospecção depois), modulo proprio.
   app.use('/api/campo', campoRoutes);
+  // Agente da pasta de rede: autentica pela chave própria, sem sessão (ver planilhas.routes.ts).
+  app.use('/api/planilhas-dep', planilhasAgenteRoutes);
   app.use('/api/preferencias', preferenciasRoutes);
   // Ciclo de vida do parceiro apos o credenciamento.
   app.use('/api/ciclo-parceiro', cicloParceiroRoutes);

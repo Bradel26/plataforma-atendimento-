@@ -171,6 +171,8 @@ export const api = {
     for (const [chave, valor] of Object.entries(extras ?? {})) corpo.append(chave, valor);
     return enviar<T>(path, { method: 'POST', body: corpo });
   },
+  /** Multipart montado por quem chama (vários arquivos num envio). */
+  formulario: <T>(path: string, corpo: FormData) => enviar<T>(path, { method: 'POST', body: corpo }),
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),

@@ -51,7 +51,7 @@ function origemLead(v: unknown): OrigemLeadStarlink | null {
   return origemLeadDoTexto(texto(v));
 }
 
-const VIVENSIS: Record<string, VivensisStatus> = { Aprovado: 'APROVADO', Reprovado: 'REPROVADO', Pendente: 'PENDENTE' };
+export const VIVENSIS: Record<string, VivensisStatus> = { Aprovado: 'APROVADO', Reprovado: 'REPROVADO', Pendente: 'PENDENTE' };
 
 const MOTIVOS: Record<string, MotivoPerdaStarlink> = {
   Preço: 'PRECO',
@@ -63,7 +63,7 @@ const MOTIVOS: Record<string, MotivoPerdaStarlink> = {
 };
 
 /** Trilho pela pendência VSM (mesma regra da importação de 04/12). */
-function trilhoDaPendencia(p: string | null): Partial<CamposStarlink> {
+export function trilhoDaPendencia(p: string | null): Partial<CamposStarlink> {
   switch (p) {
     case 'Sem pendência':
       return { cnpjApto: true, treinamento: true, parceiro: true, contrato: true };

@@ -120,6 +120,8 @@ model Organizacao {
   empresasReceita             ProspeccaoEmpresaReceita[]
   espelhoVinculos             EspelhoVinculo[]
   espelhoExecucoes            EspelhoExecucao[]
+  planilhaSincronizacoes      PlanilhaSincronizacao[]
+  planilhaDonos               PlanilhaDono[]
   filiais                     Filial[]
   camposCustomizados          CampoCustomizado[]
   mensagensRapidas            MensagemRapida[]
@@ -1964,6 +1966,7 @@ model Credenciamento {
   auditoria           CredenciamentoAuditoria[]
   cicloParceiro       CicloParceiro?
   espelhoVinculos     EspelhoVinculo[]
+  planilhaDono        PlanilhaDono[]
   contato             Contact                   @relation(fields: [contatoId], references: [id], onDelete: Cascade)
   conta               Account?                  @relation(fields: [contaId], references: [id], onDelete: SetNull)
   funil               Funnel                    @relation(fields: [funilId], references: [id], onDelete: Cascade)
@@ -3413,4 +3416,53 @@ model EspelhoExecucao {
 
   @@index([organizacaoId, iniciadaEm])
   @@map("espelho_execucoes")
+}
+
+/// Planilha da pasta de rede (Matriz\Back office\Dep) recebida do agente (manual 13):
+/// uma linha por arquivo enviado. `simulacao` = calculou e registrou sem gravar.
+model PlanilhaSincronizacao {
+  id             String    @id @default(uuid())
+  organizacaoId  String    @default("") @map("organizacao_id")
+  iniciadaEm     DateTime  @default(now()) @map("iniciada_em")
+  terminadaEm    DateTime? @map("terminada_em")
+  simulacao      Boolean
+  /// CONSOLIDADO | VIVENSIS
+  arquivo        String
+  nomeArquivo    String    @map("nome_arquivo")
+  /// SHA-256 do arquivo: o mesmo arquivo de novo não é reprocessado.
+  impressao      String
+  linhas         Int       @default(0)
+  criados        Int       @default(0)
+  atualizados    Int       @default(0)
+  semMudanca     Int       @default(0) @map("sem_mudanca")
+  naoEncontrados Int       @default(0) @map("nao_encontrados")
+  /// [{ linha, nome, motivo, candidatos }]: linhas sem cartão certo (ambíguas, sem chave).
+  pendencias     Json      @default("[]")
+  /// { "starlink.vendasVsm": 12, ... }: em quantos cartões cada campo mudou.
+  campos         Json      @default("{}")
+  /// Alguns exemplos por campo [{ cartao, nome, campo, de, para }], para conferir.
+  exemplos       Json      @default("[]")
+  erro           String?
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@index([organizacaoId, arquivo, iniciadaEm])
+  @@map("planilha_sincronizacoes")
+}
+
+/// Campos do cartão que vêm das planilhas ("starlink.x", "conta.x", "contato.x"):
+/// a plataforma é a fonte deles e o espelho do site não os regrava.
+model PlanilhaDono {
+  id               String   @id @default(uuid())
+  organizacaoId    String   @default("") @map("organizacao_id")
+  credenciamentoId String   @map("credenciamento_id")
+  campos           String[] @default([])
+  atualizadoEm     DateTime @default(now()) @updatedAt @map("atualizado_em")
+
+  organizacao    Organizacao    @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, credenciamentoId])
+  @@index([credenciamentoId])
+  @@map("planilha_donos")
 }
