@@ -80,6 +80,7 @@ import {
 } from './movimento';
 import {
   CAMPOS_STARLINK_VAZIO,
+  CANAIS_SITE,
   aplicarTravas,
   avaliarMudancaStarlink,
   derivarEtapaStarlink,
@@ -1057,7 +1058,7 @@ export async function editarCampos(operacao: Operacao, id: string, input: Editar
     const antes = camposStarlink(v);
     const patchCampos = semIndefinidos(input.campos as Partial<CamposStarlink>);
     if (patchCampos.segmento === 'MOVEIS_ELETRO') {
-      if (!antes.canal && patchCampos.canal === undefined) patchCampos.canal = 'Varejo';
+      if (!antes.canal && patchCampos.canal === undefined) patchCampos.canal = CANAIS_SITE.VAREJO;
       if (!v.responsavelId && input.responsavelId === undefined && vinculo.responsavelId === undefined) {
         const sunamita = await prisma.user.findFirst({ where: { nome: { contains: 'Sunamita', mode: 'insensitive' }, ativo: true }, select: { id: true } });
         if (sunamita) vinculo.responsavelId = sunamita.id;

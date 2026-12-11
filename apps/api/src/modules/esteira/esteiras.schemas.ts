@@ -14,6 +14,21 @@ import { z } from 'zod';
 import { cnpjValido } from '../crm/cnpj';
 import { ETAPAS } from './catalogo';
 import { TIPOS_CONTATO, diaValido } from './followup';
+import { CANAIS_SITE, PENDENCIAS_VSM, STATUS_COMERCIAL, STATUS_VSM_SITE } from './starlink';
+
+/** Texto de uma lista fechada do site de prospecção (vazio limpa). Fora da lista quebraria filtros e cores. */
+const daLista = (valores: Record<string, string>) => {
+  const aceitos = new Set(Object.values(valores));
+  return z
+    .string()
+    .trim()
+    .transform((v) => v || null)
+    .refine((v) => v === null || aceitos.has(v), { message: `Use um destes: ${[...aceitos].join(', ')}` })
+    .nullable()
+    .optional();
+};
+const PRIORIDADES = { ALTA: 'Alta', MEDIA: 'Média', BAIXA: 'Baixa' };
+const INTERESSES = { SIM: 'Sim', TALVEZ: 'Talvez', A_AVALIAR: 'A avaliar', NAO: 'Não' };
 
 const digitos = (v: string) => v.replace(/\D/g, '');
 
@@ -41,7 +56,9 @@ export const criarVinculoSchema = z
     telefone: z.string().trim().min(8, 'Telefone inválido').max(30).optional().refine((v) => {
       if (!v) return true;
       const n = v.replace(/\D/g, '');
-      return n.length === 10 || (n.length === 11 && n[2] === '9');
+      // O 55 colado na frente sai, como no site (manual 2.7).
+      const s = (n.length === 12 || n.length === 13) && n.startsWith('55') ? n.slice(2) : n;
+      return s.length === 10 || (s.length === 11 && s[2] === '9');
     }, 'Telefone inválido. Use DDD + número; celular deve ter 9 após o DDD.'),
     email: z.string().trim().email('E-mail inválido').max(160).optional(),
     cidade: z.string().trim().max(120).optional(),
@@ -129,12 +146,12 @@ const camposStarlinkSchema = z
     situacaoCadastro: z.nativeEnum(SituacaoCadastroStarlink).nullable().optional(),
     situacaoCadastroObs: z.string().trim().max(500).nullable().optional(),
     trabalhaTelecom: triEstado,
-    statusComercial: textoOpcional(80),
-    statusVsm: textoOpcional(100),
-    pendenciaVsm: textoOpcional(160),
-    canal: textoOpcional(80),
-    prioridade: textoOpcional(40),
-    interesseParceiro: textoOpcional(100),
+    statusComercial: daLista(STATUS_COMERCIAL),
+    statusVsm: daLista(STATUS_VSM_SITE),
+    pendenciaVsm: daLista(PENDENCIAS_VSM),
+    canal: daLista(CANAIS_SITE),
+    prioridade: daLista(PRIORIDADES),
+    interesseParceiro: daLista(INTERESSES),
     capacidadeVendasMes: z.number().int().min(0).max(1_000_000).nullable().optional(),
     jaStarlink: triEstado,
     expAntenas: triEstado,

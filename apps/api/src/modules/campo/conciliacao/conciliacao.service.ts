@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { AppError, badRequest, notFound } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
+import { numeroNormalizado } from '../../channels/whatsapp.modo';
 import { invalidarCachesDaEsteira } from '../../esteira/cachesDaEsteira';
 import { whereDaConsulta } from '../../esteira/consultas.service';
 import { camposStarlinkDe } from '../../esteira/etapaDoVinculo';
@@ -246,6 +247,8 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
       const dadosContato = Object.fromEntries(Object.entries({
         nome: contato.nome, telefone: contato.telefone, email: contato.email, cidade: contato.cidade, uf: contato.uf,
       }).filter(([, valor]) => valor != null && String(valor).trim() !== ''));
+      // O telefone normalizado acompanha (busca e casamento usam ele).
+      if (typeof dadosContato.telefone === 'string') dadosContato.telefoneNormalizado = numeroNormalizado(dadosContato.telefone);
       if (Object.keys(dadosContato).length) await tx.contact.update({ where: { id: principal.contatoId }, data: dadosContato });
     }
     await tx.credenciamentoNota.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });

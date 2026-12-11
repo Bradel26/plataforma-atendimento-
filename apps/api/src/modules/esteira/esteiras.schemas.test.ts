@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIMITE_IDS_EXPORTACAO, contatoSchema, editarVinculoSchemas, exportarQuerySchema, vencidasQuerySchema } from './esteiras.schemas';
+import { LIMITE_IDS_EXPORTACAO, contatoSchema, criarVinculoSchema, editarVinculoSchemas, exportarQuerySchema, vencidasQuerySchema } from './esteiras.schemas';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -83,5 +83,33 @@ describe('editarVinculoSchemas.STARLINK — perfil da empresa', () => {
   });
   it('recusa segmento fora da lista', () => {
     expect(editarVinculoSchemas.STARLINK.safeParse({ campos: { segmento: 'Telecom' } }).success).toBe(false);
+  });
+});
+
+describe('campos do site de prospecção na edição Starlink', () => {
+  const editar = (campos: Record<string, unknown>) => editarVinculoSchemas.STARLINK.safeParse({ campos });
+
+  it('aceita só os valores das listas do site (status, Status VSM, pendência, canal, prioridade, interesse)', () => {
+    expect(editar({ statusComercial: 'Em atendimento' }).success).toBe(true);
+    expect(editar({ statusComercial: 'Em negociação' }).success).toBe(false);
+    expect(editar({ statusVsm: 'Aprovado', pendenciaVsm: 'Falta treinar', canal: 'Bradel', prioridade: 'Média', interesseParceiro: 'A avaliar' }).success).toBe(true);
+    expect(editar({ canal: 'Varejo' }).success).toBe(false);
+  });
+
+  it('vazio limpa o campo', () => {
+    const r = editar({ statusComercial: '' });
+    expect(r.success && r.data.campos.statusComercial).toBeNull();
+  });
+});
+
+describe('telefone do Novo parceiro (manual 2.7)', () => {
+  const tel = (telefone: string) => criarVinculoSchema.safeParse({ nome: 'Loja', telefone }).success;
+  it('fixo com 10 dígitos e celular com 9 após o DDD; o 55 da frente sai', () => {
+    expect(tel('(94) 3322-1100')).toBe(true);
+    expect(tel('(94) 99123-4567')).toBe(true);
+    expect(tel('+55 94 99123-4567')).toBe(true);
+    expect(tel('5594991234567')).toBe(true);
+    expect(tel('(94) 89123-4567')).toBe(false);
+    expect(tel('123456789')).toBe(false);
   });
 });
