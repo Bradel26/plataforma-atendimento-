@@ -1216,10 +1216,20 @@ export async function excluirContato(operacao: Operacao, id: string, contatoId: 
   return concluir(id, agora, false);
 }
 
+/**
+ * A empresa do cartão também precisa estar na carteira de quem mexe: o cartão visível
+ * não basta, porque a conta pode ser compartilhada com cartões de outra carteira.
+ */
+async function exigirContaVisivel(contaId: string): Promise<void> {
+  const conta = await prisma.account.findFirst({ where: apenasVisivel(contaId, await filtroDe(politicaContas)), select: { id: true } });
+  if (!conta) throw notFound('Empresa não encontrada');
+}
+
 export async function listarFiliaisConta(operacao: Operacao, id: string) {
   if (operacao !== 'STARLINK') throw notFound('Recurso não encontrado');
   const v = await carregarVisivel(operacao, id);
   if (!v.contaId) return { filiais: [], qtdFiliais: 0 };
+  await exigirContaVisivel(v.contaId);
   const filiais = await prisma.accountFilial.findMany({ where: { contaId: v.contaId }, orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] });
   return { filiais, qtdFiliais: filiais.length };
 }
@@ -1236,6 +1246,7 @@ export async function adicionarFilialConta(operacao: Operacao, id: string, input
   const v = await carregarVisivel(operacao, id);
   await exigirForaDoEspelho(v.id, ['qtdFiliais']);
   if (!v.contaId) throw badRequest('Associe uma empresa ao cartão antes de cadastrar filiais');
+  await exigirContaVisivel(v.contaId);
   const contaId = v.contaId;
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM contas WHERE id = ${contaId} FOR UPDATE`;
@@ -1249,6 +1260,7 @@ export async function removerFilialConta(operacao: Operacao, id: string, filialI
   const v = await carregarVisivel(operacao, id);
   await exigirForaDoEspelho(v.id, ['qtdFiliais']);
   if (!v.contaId) throw notFound('Filial não encontrada');
+  await exigirContaVisivel(v.contaId);
   const filial = await prisma.accountFilial.findFirst({ where: { id: filialId, contaId: v.contaId }, select: { id: true } });
   if (!filial) throw notFound('Filial não encontrada');
   const contaId = v.contaId;
@@ -1264,6 +1276,7 @@ export async function editarCadastroEmpresa(operacao: Operacao, id: string, inpu
   const v = await carregarVisivel(operacao, id);
   if (!v.contaId || !v.conta) throw badRequest('Este cartão ainda não tem uma empresa associada');
   await exigirForaDoEspelho(v.id, ['cadastroEmpresa']);
+  await exigirContaVisivel(v.contaId);
   const antes: Record<string, unknown> = {
     nomeFantasia: v.conta.nomeFantasia, inscricaoEstadual: v.conta.inscricaoEstadual, telefone: v.conta.telefone,
     email: v.conta.email, site: v.conta.site, logradouro: v.conta.logradouro, numero: v.conta.numero,

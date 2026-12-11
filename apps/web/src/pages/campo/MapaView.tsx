@@ -403,7 +403,13 @@ function filtroDaUrl(p: URLSearchParams): FiltroMapa {
 }
 function baixarCsvMapa(itens: MarcadorMapa[]) {
   const linhas = [['Empresa','CNPJ','Código REV','Cidade','UF','Microrregião','Segmento','Potencial','Status comercial','Telefone','Responsável'], ...itens.map(m => [m.nome,m.cnpj ?? '',m.codigoRev ?? '',m.cidade,m.uf,m.microrregiao,m.segmento ?? '',m.faixa ?? '',m.status ?? '',m.telefone ?? '',m.responsavelSite ?? m.responsavel ?? ''])];
-  const csv = '\uFEFF' + linhas.map(l => l.map(v => `"${String(v).replaceAll('"','""')}"`).join(';')).join('\r\n');
+  // Célula que começa com = + - @ (ou tab/CR) vira fórmula no Excel: o apóstrofo a mantém como texto.
+  const celula = (v: unknown) => {
+    const t = String(v);
+    const seguro = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
+    return `"${seguro.replaceAll('"', '""')}"`;
+  };
+  const csv = '\uFEFF' + linhas.map((l) => l.map(celula).join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'mapa-starlink.csv'; a.click(); URL.revokeObjectURL(a.href);
 }
 
