@@ -426,3 +426,25 @@ describe('perdaSemMotivo', () => {
     expect(perdaSemMotivo(aplicarTravas(emCredenciamento, { vivensisStatus: 'REPROVADO' }))).toBe(false);
   });
 });
+
+describe('origem do contato (manual 2.2)', () => {
+  it('só o admin troca a origem', async () => {
+    const { trocaDeOrigemRecusada } = await import('./starlink');
+    expect(trocaDeOrigemRecusada('ATENDENTE', 'VSM', 'EVENTO')).toBe(true);
+    expect(trocaDeOrigemRecusada('SUPERVISOR', null, 'EVENTO')).toBe(true);
+    expect(trocaDeOrigemRecusada('ADMIN', 'VSM', 'EVENTO')).toBe(false);
+    // Reenviar o mesmo valor (a ficha manda o cartão inteiro) ou não mexer não é troca.
+    expect(trocaDeOrigemRecusada('ATENDENTE', 'VSM', 'VSM')).toBe(false);
+    expect(trocaDeOrigemRecusada('ATENDENTE', 'VSM', undefined)).toBe(false);
+  });
+
+  it('lê os textos do site com variação de grafia', async () => {
+    const { origemLeadDoTexto } = await import('./starlink');
+    expect(origemLeadDoTexto('Prospecção comercial (consultor)')).toBe('PROSPECCAO_CONSULTOR');
+    expect(origemLeadDoTexto('Prospecção automática sistema')).toBe('PROSPECCAO_SISTEMA');
+    expect(origemLeadDoTexto('Rota/visita presencial')).toBe('ROTA_VISITA');
+    expect(origemLeadDoTexto('VSM Vivensis')).toBe('VSM');
+    expect(origemLeadDoTexto('')).toBeNull();
+    expect(origemLeadDoTexto('Google')).toBeNull();
+  });
+});

@@ -20,15 +20,61 @@ import type { Avaliacao } from './tipos';
 /** Campos exclusivos da Starlink (espelho de CredenciamentoStarlink, sem o id do vínculo). */
 export type CamposStarlink = Omit<CredenciamentoStarlink, 'credenciamentoId'>;
 
-/** Origem do lead (vocabulario do site de prospeccao). */
+/**
+ * Origem do contato, nas 7 opções do site de prospecção (manual 2.2), na ordem dele.
+ * As duas últimas são valores antigos da plataforma: só aparecem em cartões que já as têm.
+ */
 export const ORIGENS_LEAD: Record<OrigemLeadStarlink, string> = {
   INDICACAO: 'Indicação',
   EVENTO: 'Evento',
-  INBOUND_SITE: 'Inbound (site)',
-  PROSPECCAO_ATIVA: 'Prospecção ativa',
+  PROSPECCAO_CONSULTOR: 'Prospecção comercial (consultor)',
+  PROSPECCAO_SISTEMA: 'Prospecção automática sistema',
   FORMULARIO: 'Formulário',
   VSM: 'VSM',
+  ROTA_VISITA: 'Rota/visita presencial',
+  PROSPECCAO_ATIVA: 'Prospecção (sem detalhe)',
+  INBOUND_SITE: 'Inbound (site)',
 };
+
+/** Como no site (manual 2.2): só o admin troca a origem de uma ficha que já existe. */
+export function trocaDeOrigemRecusada(perfil: string, antes: OrigemLeadStarlink | null, pedida: OrigemLeadStarlink | null | undefined): boolean {
+  return pedida !== undefined && pedida !== antes && perfil !== 'ADMIN';
+}
+
+/** As que a tela oferece: as 7 do site. */
+export const ORIGENS_LEAD_DO_SITE: OrigemLeadStarlink[] = [
+  'INDICACAO',
+  'EVENTO',
+  'PROSPECCAO_CONSULTOR',
+  'PROSPECCAO_SISTEMA',
+  'FORMULARIO',
+  'VSM',
+  'ROTA_VISITA',
+];
+
+/**
+ * Texto de origem do site dela → código. Tolera variação de grafia e acento (os dados dela
+ * nem sempre seguem a lista); prospecção sem tipo reconhecível fica "sem detalhe".
+ */
+export function origemLeadDoTexto(v: string | null | undefined): OrigemLeadStarlink | null {
+  const t = String(v ?? '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toLowerCase();
+  if (!t) return null;
+  if (t === 'indicacao') return 'INDICACAO';
+  if (t === 'evento') return 'EVENTO';
+  if (t.startsWith('formul')) return 'FORMULARIO';
+  if (t.startsWith('vsm')) return 'VSM';
+  if (t.startsWith('rota')) return 'ROTA_VISITA';
+  if (t.startsWith('prospec')) {
+    if (t.includes('autom') || t.includes('sistema')) return 'PROSPECCAO_SISTEMA';
+    if (t.includes('consultor') || t.includes('comercial')) return 'PROSPECCAO_CONSULTOR';
+    return 'PROSPECCAO_ATIVA';
+  }
+  return null;
+}
 
 /** Faixa de potencial: capacidade estimada de vendas por mes. */
 export const FAIXAS_POTENCIAL: Record<FaixaPotencialStarlink, string> = {

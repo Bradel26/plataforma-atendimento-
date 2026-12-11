@@ -60,7 +60,17 @@ export type SegmentoStarlink =
   | 'MOVEIS_ELETRO'
   | 'OUTRO';
 export type SituacaoCadastroStarlink = 'CHAVE_PIX' | 'INAPTO_CNAE' | 'CADASTRO_VSM' | 'PRONTO' | 'NAO_CADASTRADO' | 'OUTRO';
-export type OrigemLeadStarlink = 'INDICACAO' | 'EVENTO' | 'INBOUND_SITE' | 'PROSPECCAO_ATIVA' | 'FORMULARIO' | 'VSM';
+export type OrigemLeadStarlink =
+  | 'INDICACAO'
+  | 'EVENTO'
+  | 'PROSPECCAO_CONSULTOR'
+  | 'PROSPECCAO_SISTEMA'
+  | 'FORMULARIO'
+  | 'VSM'
+  | 'ROTA_VISITA'
+  /** Valores antigos da plataforma (não oferecidos na tela). */
+  | 'INBOUND_SITE'
+  | 'PROSPECCAO_ATIVA';
 /** Faixa de potencial: capacidade estimada de vendas por mês. */
 export type FaixaPotencialStarlink =
   | 'MAIS_10'
@@ -427,6 +437,8 @@ export type CriarVinculoInput = {
   observacoes?: string | null;
   /** Só Starlink. */
   tipoCaptacao?: TipoCaptacao;
+  /** Só Starlink: origem do contato; sem ela, o servidor grava "Prospecção comercial (consultor)". */
+  origemLead?: OrigemLeadStarlink;
 };
 
 export type MoverVinculoInput = {

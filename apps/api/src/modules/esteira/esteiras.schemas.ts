@@ -72,6 +72,8 @@ export const criarVinculoSchema = z
     observacoes: z.string().trim().max(2000).nullable().optional(),
     /** Só Starlink: como o lead chegou (etiqueta, não etapa). */
     tipoCaptacao: z.nativeEnum(TipoCaptacao).optional(),
+    /** Só Starlink: origem do contato (manual 2.2). Sem ela, "Prospecção comercial (consultor)", como no site. */
+    origemLead: z.nativeEnum(OrigemLeadStarlink).optional(),
   })
   .refine((d) => d.contatoId || d.nome || d.empresa, {
     message: 'Informe o contato ou o nome do parceiro',

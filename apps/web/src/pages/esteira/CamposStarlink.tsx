@@ -6,6 +6,8 @@ import { useToast } from '../../components/ui/Toast';
 import { BotaoTriEstado } from './BotaoTriEstado';
 import { CampoData, CampoLeitura, CampoNumero, CampoSelecao, CampoTexto, Secao } from './camposUi';
 import { LEGENDA_STATUS } from '../campo/mapaCampo';
+import { useAuth } from '../../features/auth/AuthProvider';
+import { ORIGENS_ANTIGAS } from './origemStarlink';
 import { AVISO_ESPELHO, CLASSE_DO_TOM, TOM_SITUACAO_CADASTRO, campoEditavel, secoesDoSite, travadoPeloEspelho } from './gavetaVinculo';
 
 type TriEstado =
@@ -53,6 +55,7 @@ export function CamposStarlink({
   salvarCampos: (campos: Partial<Campos>) => void;
 }) {
   const c = vinculo.campos as Campos;
+  const { temPerfil } = useAuth();
   // Cartão do site de prospecção: o que o espelho grava fica só leitura (a próxima rodada desfaria a edição).
   const pode = (nome: keyof Campos) => !leitura && campoEditavel(estrutura.colunas, nome) && !travadoPeloEspelho(vinculo, estrutura, nome);
   const doSite = secoesDoSite(c);
@@ -101,10 +104,13 @@ export function CamposStarlink({
             aoSalvar={(v) => salvarCampos({ tipoCaptacao: v as Campos['tipoCaptacao'] })}
           />
           <CampoSelecao
-            rotulo="Origem do lead"
+            rotulo="Origem do contato"
             valor={c.origemLead}
-            opcoes={opcoes('origemLead')}
-            desabilitado={!pode('origemLead')}
+            // As 7 do site; um valor antigo da plataforma só aparece no cartão que já o tem.
+            opcoes={opcoes('origemLead').filter((o) => !ORIGENS_ANTIGAS.includes(o.valor as never) || o.valor === c.origemLead)}
+            // Como no site (manual 2.2): só o admin troca a origem.
+            desabilitado={!pode('origemLead') || !temPerfil('ADMIN')}
+            dica={temPerfil('ADMIN') ? undefined : 'Só o administrador altera a origem.'}
             aoSalvar={(v) => salvarCampos({ origemLead: v as Campos['origemLead'] })}
           />
           <CampoSelecao

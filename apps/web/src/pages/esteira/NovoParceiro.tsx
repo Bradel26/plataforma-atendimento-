@@ -20,6 +20,7 @@ import {
 } from './cadastroEsteira';
 import { parametroDaOperacao, urlDoEstado } from './estadoEsteira';
 import { UFS } from './ufs';
+import { ORIGENS_DO_SITE } from './origemStarlink';
 
 const TIPOS: ReadonlyArray<{ valor: TipoDocumento; rotulo: string }> = [
   { valor: 'CNPJ', rotulo: 'CNPJ' },
@@ -46,6 +47,7 @@ const formVazio = (tipo: TipoDocumento, documento: string): FormNovoParceiro => 
   responsavelId: '',
   observacoes: '',
   tipoCaptacao: '',
+  origemLead: '',
 });
 
 const resumoDaLinha = (p: Presenca): VinculoResumo => ({ ...p.vinculo, destinos: {} });
@@ -173,6 +175,7 @@ export function NovoParceiro({
           ...(completo.responsavelId ? { responsavelId: completo.responsavelId } : {}),
           ...(completo.observacoes ? { observacoes: completo.observacoes } : {}),
           ...(completo.tipoCaptacao ? { tipoCaptacao: completo.tipoCaptacao } : {}),
+          ...(completo.origemLead ? { origemLead: completo.origemLead } : {}),
         }
       : completo;
     if (!reaproveitado && !corpo.nome && !corpo.empresa) {
@@ -199,7 +202,7 @@ export function NovoParceiro({
   };
 
   const campo = <K extends keyof FormNovoParceiro>(chave: K) => ({
-    value: form[chave],
+    value: form[chave] ?? '',
     onChange: (ev: { target: { value: string } }) => setForm((f) => ({ ...f, [chave]: ev.target.value })),
   });
 
@@ -424,6 +427,18 @@ export function NovoParceiro({
                   <option value="">—</option>
                   <option value="LEAD_INBOUND">Lead inbound</option>
                   <option value="PROSPECCAO_ATIVA">Prospecção ativa</option>
+                </Select>
+              </Field>
+            )}
+            {operacao === 'STARLINK' && (
+              <Field label="Origem do contato">
+                <Select {...campo('origemLead')}>
+                  <option value="">Prospecção comercial (consultor)</option>
+                  {ORIGENS_DO_SITE.filter((o) => o.valor !== 'PROSPECCAO_CONSULTOR').map((o) => (
+                    <option key={o.valor} value={o.valor}>
+                      {o.rotulo}
+                    </option>
+                  ))}
                 </Select>
               </Field>
             )}

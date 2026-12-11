@@ -20,4 +20,15 @@ describe('camposDeFichaNovaStarlink', () => {
     expect(camposDeFichaNovaStarlink({ cidade: 'Cidade Inventada', uf: 'PA' }, agora).microrregiao).toBeNull();
     expect(camposDeFichaNovaStarlink({ cidade: 'Marabá' }, agora).microrregiao).toBeNull();
   });
+
+  it('sem origem, nasce como prospecção comercial (consultor), como no site', () => {
+    expect(camposDeFichaNovaStarlink({}, agora).origemLead).toBe('PROSPECCAO_CONSULTOR');
+    expect(camposDeFichaNovaStarlink({}, agora, undefined, 'PROSPECCAO_SISTEMA').origemLead).toBe('PROSPECCAO_SISTEMA');
+  });
+
+  it('pendência "Não cadastrado Vivensis" só para origem Outros', () => {
+    expect(camposDeFichaNovaStarlink({}, agora, undefined, 'VSM').pendenciaVsm).toBeNull();
+    expect(camposDeFichaNovaStarlink({}, agora, undefined, 'FORMULARIO').pendenciaVsm).toBeNull();
+    expect(camposDeFichaNovaStarlink({}, agora, undefined, 'INDICACAO').pendenciaVsm).toBe('Não cadastrado Vivensis');
+  });
 });

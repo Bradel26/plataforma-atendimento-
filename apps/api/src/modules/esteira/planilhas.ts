@@ -11,7 +11,7 @@ import { UF_POR_DDD } from '../../lib/ddd';
 import { cnpjValido } from '../crm/cnpj';
 import { ETAPAS, type ChaveEtapa } from './catalogo';
 import { COLUNAS, type ColunaEsteira, type VinculoLinha } from './colunas';
-import type { CamposStarlink } from './starlink';
+import { origemLeadDoTexto, type CamposStarlink } from './starlink';
 import type { CamposTim } from './tim';
 
 // ---------------------------------------------------------------------------
@@ -244,7 +244,10 @@ function valorDoCampo(coluna: ColunaEsteira, campo: string, texto: string, erros
     case 'enum': {
       const n = normalizar(texto);
       const opcao = coluna.opcoes?.find((o) => normalizar(o.valor) === n || normalizar(o.rotulo) === n);
-      return opcao ? opcao.valor : erro(`valor "${texto}" não aceito (${(coluna.opcoes ?? []).map((o) => o.rotulo).join(', ')})`);
+      if (opcao) return opcao.valor;
+      // Origem: aceita as grafias da planilha dela ("Rota/visita", "Prospecção automática").
+      const origem = coluna.chave === 'origemLead' ? origemLeadDoTexto(texto) : null;
+      return origem ?? erro(`valor "${texto}" não aceito (${(coluna.opcoes ?? []).map((o) => o.rotulo).join(', ')})`);
     }
     case 'data': {
       const d = lerData(texto);

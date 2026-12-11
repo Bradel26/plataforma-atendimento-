@@ -77,7 +77,17 @@ const DEPS: readonly DepTim[] = ['TIM', 'PARCEIRO', 'BRADEL'];
 const CAPTACOES: readonly TipoCaptacao[] = ['LEAD_INBOUND', 'PROSPECCAO_ATIVA'];
 const VIVENSIS: readonly VivensisStatus[] = ['PENDENTE', 'APROVADO', 'REPROVADO'];
 const VSM = ['SIM', 'NAO', 'VAZIO'] as const;
-const ORIGENS_LEAD: readonly OrigemLeadStarlink[] = ['INDICACAO', 'EVENTO', 'INBOUND_SITE', 'PROSPECCAO_ATIVA', 'FORMULARIO', 'VSM'];
+const ORIGENS_LEAD: readonly OrigemLeadStarlink[] = [
+  'INDICACAO',
+  'EVENTO',
+  'PROSPECCAO_CONSULTOR',
+  'PROSPECCAO_SISTEMA',
+  'FORMULARIO',
+  'VSM',
+  'ROTA_VISITA',
+  'INBOUND_SITE',
+  'PROSPECCAO_ATIVA',
+];
 const FAIXAS: readonly FaixaPotencialStarlink[] = [
   'MAIS_10', 'MAIS_20', 'MAIS_30', 'MAIS_40', 'MAIS_50', 'MAIS_60', 'MAIS_70', 'MAIS_80', 'MAIS_90', 'MAIS_100',
 ];

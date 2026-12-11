@@ -13,6 +13,7 @@ import type {
   Operacao,
   ResultadoImportacao,
   TipoCaptacao,
+  OrigemLeadStarlink,
   VinculoLinha,
 } from '../../lib/esteiraTypes';
 
@@ -91,6 +92,8 @@ export type FormNovoParceiro = {
   responsavelId: string;
   observacoes: string;
   tipoCaptacao: TipoCaptacao | '';
+  /** Só Starlink: vazio = o servidor grava "Prospecção comercial (consultor)", como no site. */
+  origemLead?: OrigemLeadStarlink | '';
 };
 
 /** Corpo do `POST /esteiras/:operacao/vinculos`: o documento vai no campo do tipo; vazios ficam de fora. */
@@ -108,6 +111,7 @@ export function corpoNovoParceiro(operacao: Operacao, f: FormNovoParceiro): Cria
     responsavelId: t(f.responsavelId),
     observacoes: t(f.observacoes),
     ...(operacao === 'STARLINK' && f.tipoCaptacao ? { tipoCaptacao: f.tipoCaptacao } : {}),
+    ...(operacao === 'STARLINK' && f.origemLead ? { origemLead: f.origemLead } : {}),
   };
   return Object.fromEntries(Object.entries(corpo).filter(([, v]) => v !== undefined)) as CriarVinculoInput;
 }

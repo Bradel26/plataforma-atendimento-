@@ -8,7 +8,7 @@
  * (statusComercial, statusVsm, pendenciaVsm).
  */
 import type { FaixaPotencialStarlink, MotivoPerdaStarlink, OrigemLeadStarlink, SegmentoStarlink, SituacaoCadastroStarlink, VivensisStatus } from '@prisma/client';
-import { FAIXAS_POTENCIAL, SEGMENTOS, SITUACOES_CADASTRO, type CamposStarlink } from '../../esteira/starlink';
+import { FAIXAS_POTENCIAL, SEGMENTOS, SITUACOES_CADASTRO, origemLeadDoTexto, type CamposStarlink } from '../../esteira/starlink';
 import type { EmpresaSiteAntigo } from './cliente';
 
 export type CartaoEspelhado = {
@@ -46,15 +46,9 @@ const porRotulo = <K extends string>(mapa: Record<K, string>, v: unknown): K | n
   return (Object.keys(mapa) as K[]).find((k) => mapa[k] === t) ?? null;
 };
 
+/** As 7 origens dela, cada uma no seu código (antes as três de prospecção viravam uma só). */
 function origemLead(v: unknown): OrigemLeadStarlink | null {
-  const t = texto(v);
-  if (!t) return null;
-  if (t === 'Indicação') return 'INDICACAO';
-  if (t === 'Evento') return 'EVENTO';
-  if (t === 'Formulário') return 'FORMULARIO';
-  if (t === 'VSM' || t === 'VSM Vivensis') return 'VSM';
-  if (t.startsWith('Prospecção') || t.startsWith('Rota')) return 'PROSPECCAO_ATIVA';
-  return null;
+  return origemLeadDoTexto(texto(v));
 }
 
 const VIVENSIS: Record<string, VivensisStatus> = { Aprovado: 'APROVADO', Reprovado: 'REPROVADO', Pendente: 'PENDENTE' };

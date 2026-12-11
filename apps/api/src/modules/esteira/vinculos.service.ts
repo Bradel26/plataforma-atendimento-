@@ -85,6 +85,7 @@ import {
   avaliarMudancaStarlink,
   derivarEtapaStarlink,
   perdaSemMotivo,
+  trocaDeOrigemRecusada,
   type CamposStarlink,
 } from './starlink';
 import {
@@ -644,7 +645,9 @@ async function criarComPlano(
                 starlink: {
                   create: {
                     tipoCaptacao: input.tipoCaptacao ?? null,
-                    ...(opcoes.fichaNova ? camposDeFichaNovaStarlink({ cidade: input.cidade, uf: input.uf }, agora, codigoRev) : {}),
+                    ...(opcoes.fichaNova
+                      ? camposDeFichaNovaStarlink({ cidade: input.cidade, uf: input.uf }, agora, codigoRev, input.origemLead)
+                      : { origemLead: input.origemLead ?? null }),
                   },
                 },
               }),
@@ -1071,6 +1074,10 @@ export async function editarCampos(operacao: Operacao, id: string, input: Editar
   } else {
     const antes = camposStarlink(v);
     const patchCampos = semIndefinidos(input.campos as Partial<CamposStarlink>);
+    // Como no site (manual 2.2): só o admin troca a origem de uma ficha que já existe.
+    if (trocaDeOrigemRecusada(perfil, antes.origemLead, patchCampos.origemLead)) {
+      throw new AppError(403, 'ORIGEM_SO_ADMIN', 'Só o administrador altera a origem do contato.', { campos: ['origemLead'] });
+    }
     if (patchCampos.segmento === 'MOVEIS_ELETRO') {
       if (!antes.canal && patchCampos.canal === undefined) patchCampos.canal = CANAIS_SITE.VAREJO;
       if (!v.responsavelId && input.responsavelId === undefined && vinculo.responsavelId === undefined) {

@@ -155,7 +155,7 @@ describe('aprovarPendente', () => {
       where: { id: 'p-1', aprovadoEm: null, descartadoEm: null },
       data: { aprovadoEm: expect.any(Date) },
     });
-    expect(criarVinculo).toHaveBeenCalledWith('STARLINK', expect.objectContaining({ nome: 'Sat Norte', responsavelId: 'u-1', tipoCaptacao: 'PROSPECCAO_ATIVA' }));
+    expect(criarVinculo).toHaveBeenCalledWith('STARLINK', expect.objectContaining({ nome: 'Sat Norte', responsavelId: 'u-1', tipoCaptacao: 'PROSPECCAO_ATIVA', origemLead: 'PROSPECCAO_SISTEMA' }));
     expect(pendente.update).toHaveBeenCalledWith({ where: { id: 'p-1' }, data: { vinculoId: 'v-1' } });
     expect(r).toEqual({ vinculoId: 'v-1' });
   });

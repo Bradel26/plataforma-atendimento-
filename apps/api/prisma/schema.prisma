@@ -2949,8 +2949,10 @@ enum VivensisStatus {
   REPROVADO
 }
 
-/// Origem do lead na Starlink, no vocabulario do site de prospeccao (para a importacao
-/// nao perder nada): Formulario e VSM sao fonte de aquisicao; as demais, canal de entrada.
+/// Origem do lead na Starlink, nas 7 opcoes do site de prospeccao (manual 2.2): Indicacao,
+/// Evento, Prospeccao comercial (consultor), Prospeccao automatica sistema, Formulario, VSM e
+/// Rota/visita presencial. INBOUND_SITE e PROSPECCAO_ATIVA sao valores antigos da plataforma
+/// (Postgres nao apaga valor de enum); nao sao oferecidos na tela.
 enum OrigemLeadStarlink {
   INDICACAO
   EVENTO
@@ -2958,6 +2960,9 @@ enum OrigemLeadStarlink {
   PROSPECCAO_ATIVA
   FORMULARIO
   VSM
+  PROSPECCAO_CONSULTOR
+  PROSPECCAO_SISTEMA
+  ROTA_VISITA
 }
 
 /// Faixa de potencial: capacidade ESTIMADA de vendas por mes ("10+" a "100+").

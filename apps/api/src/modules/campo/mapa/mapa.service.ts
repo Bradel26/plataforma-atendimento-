@@ -10,7 +10,7 @@ import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
 import { whereDoCampo, type EscopoCampo } from '../../esteira/consultas.service';
 import type { FiltrosEsteira } from '../../esteira/filtros';
-import { FAIXAS_POTENCIAL } from '../../esteira/starlink';
+import { FAIXAS_POTENCIAL, ORIGENS_LEAD } from '../../esteira/starlink';
 import { agregarMapa, pendenciaVsm, type RespostaMapa } from './mapa';
 
 const mapaEmCache = cacheDaEsteira<RespostaMapa>();
@@ -71,7 +71,8 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira, escopo:
       trabalhaTelecom: v.starlink?.trabalhaTelecom === true,
       status: v.starlink?.statusComercial ?? null,
       pendenciaSite: v.starlink?.pendenciaVsm ?? null,
-      origemSite: v.starlink?.origemContato ?? null,
+      // O texto do site, senão a origem gravada aqui (como no Dashboard).
+      origemSite: v.starlink?.origemContato ?? (v.starlink?.origemLead ? ORIGENS_LEAD[v.starlink.origemLead] : null),
       canal: v.starlink?.canal ?? null,
       responsavelSite: v.starlink?.responsavelTexto ?? null,
       telefone: v.contato.telefone ?? null,

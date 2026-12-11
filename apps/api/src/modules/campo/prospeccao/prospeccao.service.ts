@@ -14,7 +14,7 @@ import { log } from '../../../lib/log';
 import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { chaveDoTelefone } from '../conciliacao/conciliacao';
-import { criarVinculo, editarCampos } from '../../esteira/vinculos.service';
+import { criarVinculo } from '../../esteira/vinculos.service';
 import {
   chaveDaPesquisa,
   chaveNomeCidade,
@@ -294,7 +294,10 @@ export type PedidoDeCadastro = {
   email?: string | undefined;
 };
 
-/** Vira cartão Starlink na carteira de quem cadastrou, com a captação "prospecção ativa". */
+/**
+ * Vira cartão Starlink na carteira de quem cadastrou, com a captação "prospecção ativa" e,
+ * como no site (manual 7.5), a origem "Prospecção automática sistema".
+ */
 export async function cadastrarAchado(c: PedidoDeCadastro): Promise<{ vinculoId: string }> {
   const obs = [
     c.detalhe ?? 'Encontrado pela Prospecção do Campo Starlink.',
@@ -319,10 +322,7 @@ export async function cadastrarAchado(c: PedidoDeCadastro): Promise<{ vinculoId:
     responsavelId: usuarioAtual().id,
     observacoes: obs,
     tipoCaptacao: 'PROSPECCAO_ATIVA',
+    origemLead: 'PROSPECCAO_SISTEMA',
   });
-  // A origem do lead é fora do trilho; se a edição falhar, o cartão já existe e só falta a etiqueta.
-  await editarCampos('STARLINK', detalhe.id, { campos: { origemLead: 'PROSPECCAO_ATIVA' } }).catch((e: unknown) =>
-    log.warn('prospeccao', 'cartão criado sem a origem do lead', { vinculoId: detalhe.id, motivo: e instanceof Error ? e.message : 'desconhecido' }),
-  );
   return { vinculoId: detalhe.id };
 }

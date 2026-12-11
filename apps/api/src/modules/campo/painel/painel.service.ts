@@ -9,7 +9,7 @@ import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
 import { whereDoCampo, type EscopoCampo } from '../../esteira/consultas.service';
 import { whereDosFiltros } from '../../esteira/filtros';
-import { FAIXAS_POTENCIAL, SEGMENTOS, SITUACOES_CADASTRO } from '../../esteira/starlink';
+import { FAIXAS_POTENCIAL, ORIGENS_LEAD, SEGMENTOS, SITUACOES_CADASTRO } from '../../esteira/starlink';
 import type { ClienteSiteAntigo } from '../espelho/cliente';
 import { compararDashboard, leadsDoSite, type Conferencia } from './conferencia';
 import { STATUS_SITE } from './classes';
@@ -28,6 +28,7 @@ const SELECAO = {
       pendenciaVsm: true,
       statusVsm: true,
       origemContato: true,
+      origemLead: true,
       responsavelTexto: true,
       segmento: true,
       faixaPotencial: true,
@@ -59,7 +60,8 @@ function paraLinha(v: CartaoDb): LinhaPainel {
     status: s?.statusComercial ?? null,
     pendenciaVsm: s?.pendenciaVsm ?? null,
     statusVsm: s?.statusVsm ?? null,
-    origem: s?.origemContato ?? null,
+    // O texto do site, senão a origem gravada aqui (cartão da plataforma de origem VSM/Formulário não cai em Outros).
+    origem: s?.origemContato ?? (s?.origemLead ? ORIGENS_LEAD[s.origemLead] : null),
     // O nome dela (o espelho grava sempre); sem ele, o responsável da plataforma.
     responsavel: s?.responsavelTexto ?? v.responsavel?.nome ?? null,
     segmento: s?.segmento ? SEGMENTOS[s.segmento] : null,

@@ -55,9 +55,14 @@ describe('mapearEmpresa — vocabulário', () => {
     ['Formulário', 'FORMULARIO'],
     ['VSM', 'VSM'],
     ['VSM Vivensis', 'VSM'],
-    ['Prospecção comercial (consultor)', 'PROSPECCAO_ATIVA'],
-    ['Prospecção automática sistema', 'PROSPECCAO_ATIVA'],
-    ['Rota/visita', 'PROSPECCAO_ATIVA'],
+    ['Prospecção comercial (consultor)', 'PROSPECCAO_CONSULTOR'],
+    ['Prospeccao comercial', 'PROSPECCAO_CONSULTOR'],
+    ['Prospecção automática sistema', 'PROSPECCAO_SISTEMA'],
+    ['PROSPECÇÃO AUTOMÁTICA', 'PROSPECCAO_SISTEMA'],
+    ['Rota/visita presencial', 'ROTA_VISITA'],
+    ['Rota/visita', 'ROTA_VISITA'],
+    ['Prospecção', 'PROSPECCAO_ATIVA'],
+    ['indicação', 'INDICACAO'],
     ['qualquer outra', null],
   ])('origem %s → %s', (dela, nossa) => {
     expect(mapearEmpresa(empresa({ origem_contato: dela })).campos.origemLead).toBe(nossa);

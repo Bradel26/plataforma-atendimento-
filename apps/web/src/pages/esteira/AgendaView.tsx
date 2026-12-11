@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Alerta, Button, EmptyState } from '../../components/ui';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { ApiError, api } from '../../lib/api';
-import type { ItemFollowUp, RespostaFollowUp, SituacaoCadastroStarlink, VinculoLinha, VinculoResumo } from '../../lib/esteiraTypes';
+import type { ItemFollowUp, OrigemLeadStarlink, RespostaFollowUp, SituacaoCadastroStarlink, VinculoLinha, VinculoResumo } from '../../lib/esteiraTypes';
+import { ETIQUETA_DA_ORIGEM } from './origemStarlink';
 import { TOM_SITUACAO_CADASTRO } from './gavetaVinculo';
 import { telefoneLegivel } from '../../lib/telefone';
 import { DetalheVinculo } from './DetalheVinculo';
@@ -47,10 +48,11 @@ type RotuloDe = (coluna: string, valor: unknown) => string | null;
 function etiquetasDe(l: VinculoLinha, rotuloDe: RotuloDe): Array<{ tom: Tom; texto: string }> {
   const v = l.valores;
   const lista: Array<{ tom: Tom; texto: string }> = [{ tom: 'azul', texto: l.etapa.nome }];
-  if (v.tipoCaptacao === 'LEAD_INBOUND') lista.push({ tom: 'roxo', texto: 'Formulário' });
-  if (v.tipoCaptacao === 'PROSPECCAO_ATIVA') lista.push({ tom: 'verde', texto: 'Prospecção ativa' });
-  const origem = rotuloDe('origemLead', v.origemLead);
+  // A origem do contato (etiqueta curta, como no Follow-up do site) diz mais que a captação; esta só sem aquela.
+  const origem = typeof v.origemLead === 'string' ? (ETIQUETA_DA_ORIGEM[v.origemLead as OrigemLeadStarlink] ?? rotuloDe('origemLead', v.origemLead)) : null;
   if (origem) lista.push({ tom: 'roxo', texto: origem });
+  else if (v.tipoCaptacao === 'LEAD_INBOUND') lista.push({ tom: 'roxo', texto: 'Formulário' });
+  else if (v.tipoCaptacao === 'PROSPECCAO_ATIVA') lista.push({ tom: 'verde', texto: 'Prospecção ativa' });
   const potencial = rotuloDe('faixaPotencial', v.faixaPotencial);
   if (potencial) lista.push({ tom: 'ambar', texto: `Potencial ${potencial}` });
   if (v.vsm === true) lista.push({ tom: 'azul', texto: 'VSM' });
