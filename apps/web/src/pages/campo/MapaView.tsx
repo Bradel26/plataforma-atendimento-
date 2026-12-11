@@ -37,21 +37,8 @@ import {
   type RegiaoMapa,
   type RespostaMapa,
 } from './mapaCampo';
+import { geometria } from './geometriaDoMapa';
 
-/** Geometria baixada uma vez por sessão (arquivos estáticos de `public/geo`). */
-const geometrias = new Map<string, Promise<unknown>>();
-function geometria<T>(arquivo: string): Promise<T> {
-  let p = geometrias.get(arquivo);
-  if (!p) {
-    p = fetch(`/geo/${arquivo}.json`).then((r) => {
-      if (!r.ok) throw new Error('Falha ao carregar o mapa');
-      return r.json();
-    });
-    p.catch(() => geometrias.delete(arquivo));
-    geometrias.set(arquivo, p);
-  }
-  return p as Promise<T>;
-}
 
 const NOME_UF: Record<string, string> = { PA: 'Pará', TO: 'Tocantins', MA: 'Maranhão', GO: 'Goiás' };
 const ROTULO_DO_SEGMENTO = new Map(SEGMENTOS_DO_MAPA);

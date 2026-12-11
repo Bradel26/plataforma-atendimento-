@@ -1,39 +1,49 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Alerta, Badge, Button, EmptyState, Input, Select } from '../../components/ui';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
+import { geometria } from './geometriaDoMapa';
+import type { GeoVisaoGeral } from './mapaCampo';
+import { MiniMapaResultados } from './MiniMapaResultados';
 import {
-  ROTULO_DO_ESCOPO,
   SUGESTOES,
   UFS_DA_PROSPECCAO,
   descricaoDaPesquisa,
+  filtrarHistorico,
   formatarCnpj,
   linkSeguro,
   marcarCadastrado,
+  microrregioesDoEstado,
   type Candidato,
-  type Escopo,
   type PesquisaResumo,
   type ResultadoDaBusca,
 } from './prospeccaoCampo';
 import { PendentesView } from './PendentesView';
 
+/** A busca é só na base pública da Receita: Google e redes sociais pediriam API paga. */
+const ESCOPO = 'RECEITA' as const;
+const UFS_DO_HISTORICO = ['PA', 'TO', 'MA', 'GO'];
+const chaveDoAchado = (c: Candidato) => `${c.nome}|${c.fonte}|${c.cnpj ?? ''}`;
+
 /**
- * Prospecção do Campo Starlink: busca empresas no Google Maps (Google Places) e
- * em redes sociais (Serper.dev), mostra quem já está na plataforma e cadastra o
- * achado como parceiro Starlink. Embaixo, a varredura diária e a fila de
- * pendentes. Sem a chave no servidor, a busca avisa e o resto funciona.
+ * Prospecção do Campo Starlink, na ordem do site de prospecção: busca (estado,
+ * cidade ou microrregião) na base de CNPJs da Receita Federal, pendentes da
+ * varredura, mapa dos resultados, resultados e histórico. O achado cadastrado vira
+ * parceiro Starlink na carteira de quem cadastrou.
  */
 export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: boolean; podeGerir: boolean }) {
   const mostrar = useToast();
   const confirmar = useConfirm();
-  const [fontes, setFontes] = useState<{ configurada: boolean; maps: boolean; redes: boolean; receita: number } | null>(null);
-  const configurada = fontes?.configurada ?? null;
+  const [configurada, setConfigurada] = useState<boolean | null>(null);
   const [termo, setTermo] = useState('');
   const [uf, setUf] = useState('PA');
   const [cidade, setCidade] = useState('');
-  const [escopo, setEscopo] = useState<Escopo>('MAPS');
+  const [microrregiao, setMicrorregiao] = useState('');
+  const [geo, setGeo] = useState<GeoVisaoGeral | null>(null);
+  const [ufDoHistorico, setUfDoHistorico] = useState('');
+  const [salvandoTodos, setSalvandoTodos] = useState(false);
   const [buscando, setBuscando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoDaBusca | null>(null);
@@ -49,21 +59,24 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
 
   useEffect(() => {
     api
-      .get<{ configurada: boolean; maps: boolean; redes: boolean; receita: number }>('/campo/prospeccao/status')
-      .then((r) => {
-        setFontes(r);
-        if (!r.maps && r.receita > 0) setEscopo('RECEITA');
-        else if (!r.redes) setEscopo('MAPS');
-      })
-      .catch(() => setFontes({ configurada: false, maps: false, redes: false, receita: 0 }));
+      .get<{ receita: number }>('/campo/prospeccao/status')
+      .then((r) => setConfigurada(r.receita > 0))
+      .catch(() => setConfigurada(false));
+    geometria<GeoVisaoGeral>('visao-geral')
+      .then(setGeo)
+      .catch(() => setGeo(null));
     carregarHistorico();
   }, [carregarHistorico]);
 
-  const executar = async (p: { termo: string; uf: string; cidade: string; escopo: Escopo }) => {
+  const microrregioes = useMemo(() => (geo ? microrregioesDoEstado(geo, uf) : []), [geo, uf]);
+  const historico = useMemo(() => filtrarHistorico(pesquisas, ufDoHistorico), [pesquisas, ufDoHistorico]);
+  const novos = resultado?.resultados.filter((c) => !c.jaNaBase) ?? [];
+
+  const executar = async (p: { termo: string; uf: string; cidade: string; microrregiao: string }) => {
     setBuscando(true);
     setErro(null);
     try {
-      setResultado(await api.post<ResultadoDaBusca>('/campo/prospeccao/buscar', p));
+      setResultado(await api.post<ResultadoDaBusca>('/campo/prospeccao/buscar', { ...p, escopo: ESCOPO }));
       carregarHistorico();
     } catch (e) {
       setErro(e instanceof ApiError ? e.message : 'Não foi possível buscar');
@@ -74,15 +87,7 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
 
   const aoBuscar = (e: FormEvent) => {
     e.preventDefault();
-    void executar({ termo, uf, cidade, escopo });
-  };
-
-  const escopoDisponivel = (k: Escopo) =>
-    !fontes ? true : k === 'RECEITA' ? fontes.receita > 0 : k === 'MAPS' ? fontes.maps : k === 'SOCIAL' ? fontes.redes : fontes.maps && fontes.redes;
-
-  const usarSugestao = (s: { termo: string; escopo?: Escopo }) => {
-    setTermo(s.termo);
-    if (s.escopo && escopoDisponivel(s.escopo)) setEscopo(s.escopo);
+    void executar({ termo, uf, cidade, microrregiao: cidade.trim() ? '' : microrregiao });
   };
 
   const consultar = async (id: string) => {
@@ -99,8 +104,8 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
     setTermo(p.termo);
     setUf(p.uf);
     setCidade(p.cidade);
-    setEscopo(p.escopo);
-    void executar({ termo: p.termo, uf: p.uf, cidade: p.cidade, escopo: p.escopo });
+    setMicrorregiao(p.microrregiao ?? '');
+    void executar({ termo: p.termo, uf: p.uf, cidade: p.cidade, microrregiao: p.microrregiao ?? '' });
   };
 
   const excluir = (p: PesquisaResumo) =>
@@ -116,23 +121,26 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
       },
     });
 
+  const enviarCadastro = (c: Candidato) =>
+    api.post('/campo/prospeccao/cadastrar', {
+      nome: c.nome,
+      telefone: c.telefone || undefined,
+      cidade: c.cidade || undefined,
+      uf: c.uf || undefined,
+      fonte: c.fonte || undefined,
+      site: c.site || undefined,
+      tipo: c.tipo || undefined,
+      perfil: c.perfil || undefined,
+      cnpj: c.cnpj || undefined,
+      razaoSocial: c.razaoSocial || undefined,
+      email: c.email || undefined,
+    });
+
   const cadastrar = async (c: Candidato) => {
-    const chave = `${c.nome}|${c.fonte}|${c.cnpj ?? ''}`;
+    const chave = chaveDoAchado(c);
     setCadastrando(chave);
     try {
-      await api.post('/campo/prospeccao/cadastrar', {
-        nome: c.nome,
-        telefone: c.telefone || undefined,
-        cidade: c.cidade || undefined,
-        uf: c.uf || undefined,
-        fonte: c.fonte || undefined,
-        site: c.site || undefined,
-        tipo: c.tipo || undefined,
-        perfil: c.perfil || undefined,
-        cnpj: c.cnpj || undefined,
-        razaoSocial: c.razaoSocial || undefined,
-        email: c.email || undefined,
-      });
+      await enviarCadastro(c);
       setResultado((r) => (r ? { ...r, resultados: marcarCadastrado(r.resultados, c), novos: Math.max(0, r.novos - 1) } : r));
       mostrar('sucesso', `"${c.nome}" entrou na esteira Starlink, na sua carteira`);
     } catch (e) {
@@ -141,6 +149,30 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
       setCadastrando(null);
     }
   };
+
+  /** "+ Salvar todos os novos": um por um, para cada achado ir para a sua carteira. */
+  const salvarTodosNovos = () =>
+    confirmar({
+      titulo: `Cadastrar ${novos.length} achado${novos.length === 1 ? '' : 's'} novo${novos.length === 1 ? '' : 's'}?`,
+      descricao: 'Cada um vira um parceiro Starlink na sua carteira. Os que já estão na base ficam de fora.',
+      rotuloConfirmar: 'Salvar todos',
+      aoConfirmar: async () => {
+        setSalvandoTodos(true);
+        let feitos = 0;
+        let falhas = 0;
+        for (const c of novos) {
+          try {
+            await enviarCadastro(c);
+            feitos += 1;
+            setResultado((r) => (r ? { ...r, resultados: marcarCadastrado(r.resultados, c), novos: Math.max(0, r.novos - 1) } : r));
+          } catch {
+            falhas += 1;
+          }
+        }
+        setSalvandoTodos(false);
+        mostrar(falhas ? 'erro' : 'sucesso', `${feitos} cadastrado(s) na esteira Starlink${falhas ? `; ${falhas} não deram certo` : ''}`);
+      },
+    });
 
   return (
     <div className="flex flex-col gap-4">
@@ -159,18 +191,24 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
         <div>
           <h2 className="text-base font-semibold text-slate-800">Buscar empresas e potenciais parceiros</h2>
           <p className="text-sm text-slate-500">
-            Busca na web por região, com foco em quem já atua com Starlink, antenas via satélite (VSAT/KU) e segurança eletrônica.
-            Grandes redes e marketplaces são excluídos automaticamente.
+            Busca na base pública de CNPJs da Receita Federal (sem custo) por estado, cidade ou microrregião, com foco em quem atua com
+            Starlink, antenas via satélite (VSAT/KU) e segurança eletrônica. Grandes redes são excluídas automaticamente.
           </p>
         </div>
-        <div className="grid gap-3 md:grid-cols-[2fr_auto_1fr_1.4fr_auto] md:items-end">
+        <div className="grid gap-3 md:grid-cols-[2fr_auto_1fr_1.2fr_auto] md:items-end">
           <label className="flex flex-col gap-1 text-xs text-slate-500">
             O que buscar
             <Input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="Ex.: revenda Starlink · instalador de antena · CFTV" />
           </label>
           <label className="flex flex-col gap-1 text-xs text-slate-500">
             Estado
-            <Select value={uf} onChange={(e) => setUf(e.target.value)}>
+            <Select
+              value={uf}
+              onChange={(e) => {
+                setUf(e.target.value);
+                setMicrorregiao('');
+              }}
+            >
               {UFS_DA_PROSPECCAO.map((u) => (
                 <option key={u} value={u}>
                   {u}
@@ -183,12 +221,17 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
             <Input value={cidade} onChange={(e) => setCidade(e.target.value)} placeholder="Ex.: Rio Verde" />
           </label>
           <label className="flex flex-col gap-1 text-xs text-slate-500">
-            Onde buscar
-            <Select value={escopo} onChange={(e) => setEscopo(e.target.value as Escopo)}>
-              {(Object.keys(ROTULO_DO_ESCOPO) as Escopo[]).map((k) => (
-                <option key={k} value={k} disabled={!!fontes && !escopoDisponivel(k)}>
-                  {ROTULO_DO_ESCOPO[k]}
-                  {!!fontes && !escopoDisponivel(k) ? ' (indisponível)' : ''}
+            Microrregião
+            <Select
+              value={microrregiao}
+              disabled={microrregioes.length === 0 || cidade.trim() !== ''}
+              title={cidade.trim() ? 'Com cidade preenchida, a busca é só na cidade' : undefined}
+              onChange={(e) => setMicrorregiao(e.target.value)}
+            >
+              <option value="">Todas</option>
+              {microrregioes.map((m) => (
+                <option key={m} value={m}>
+                  {m}
                 </option>
               ))}
             </Select>
@@ -205,7 +248,7 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
                 <button
                   key={t.rotulo}
                   type="button"
-                  onClick={() => usarSugestao(t)}
+                  onClick={() => setTermo(t.termo)}
                   className="anel-de-foco rounded-full border border-slate-200 px-2.5 py-1 text-slate-600 hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
                 >
                   {t.rotulo}
@@ -218,9 +261,23 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
 
       {erro && <Alerta>{erro}</Alerta>}
 
+      <PendentesView podeCadastrar={podeCadastrar} podeGerir={podeGerir} />
+
+      {resultado && geo && resultado.resultados.length > 0 && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="mb-2 text-base font-semibold text-slate-800">Mapa dos resultados</h2>
+          <MiniMapaResultados geo={geo} resultados={resultado.resultados} />
+        </section>
+      )}
+
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-3 flex flex-wrap items-baseline gap-2">
           <h2 className="text-base font-semibold text-slate-800">Resultados</h2>
+          {resultado && podeCadastrar && novos.length > 0 && (
+            <Button className="ml-auto" tamanho="sm" variante="neutro" disabled={salvandoTodos} onClick={salvarTodosNovos}>
+              {salvandoTodos ? 'Salvando…' : `+ Salvar todos os novos (${novos.length})`}
+            </Button>
+          )}
           {resultado && (
             <span className="text-sm text-slate-500">
               {resultado.total} encontrados · {resultado.novos} novos
@@ -234,11 +291,11 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
             descricao="Encontre empresas na região que podem virar parceiras: Starlink, antenas via satélite ou segurança eletrônica."
           />
         ) : resultado.resultados.length === 0 ? (
-          <EmptyState titulo="Nada encontrado" descricao="Tente outro termo, outra cidade ou buscar também nas redes sociais." />
+          <EmptyState titulo="Nada encontrado" descricao="Tente outro termo, outra cidade ou outra microrregião." />
         ) : (
           <ul className="grid gap-3 md:grid-cols-2">
             {resultado.resultados.map((c) => {
-              const chave = `${c.nome}|${c.fonte}|${c.cnpj ?? ''}`;
+              const chave = chaveDoAchado(c);
               const fonte = linkSeguro(c.fonte);
               const site = linkSeguro(c.site);
               return (
@@ -278,7 +335,7 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
                       </a>
                     )}
                     {podeCadastrar && !c.jaNaBase && (
-                      <Button className="ml-auto" tamanho="sm" disabled={cadastrando === chave} onClick={() => void cadastrar(c)}>
+                      <Button className="ml-auto" tamanho="sm" disabled={salvandoTodos || cadastrando === chave} onClick={() => void cadastrar(c)}>
                         {cadastrando === chave ? 'Cadastrando…' : 'Cadastrar como parceiro'}
                       </Button>
                     )}
@@ -290,16 +347,30 @@ export function ProspeccaoView({ podeCadastrar, podeGerir }: { podeCadastrar: bo
         )}
       </section>
 
-      <PendentesView podeCadastrar={podeCadastrar} podeGerir={podeGerir} />
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-base font-semibold text-slate-800">Histórico de pesquisas</h2>
-        <p className="mb-3 text-sm text-slate-500">Cada busca fica salva. “Consultar” reabre os resultados sem gastar nova consulta.</p>
-        {pesquisas.length === 0 ? (
-          <p className="text-sm text-slate-500">As pesquisas realizadas aparecerão aqui.</p>
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <div className="mr-auto">
+            <h2 className="text-base font-semibold text-slate-800">Histórico de pesquisas</h2>
+            <p className="text-sm text-slate-500">Cada busca fica salva: consulte, pesquise de novo ou exclua sem refazer a consulta.</p>
+          </div>
+          <label className="flex flex-col gap-1 text-xs text-slate-500">
+            Região
+            <Select value={ufDoHistorico} onChange={(e) => setUfDoHistorico(e.target.value)}>
+              <option value="">Todas</option>
+              {UFS_DO_HISTORICO.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </Select>
+          </label>
+        </div>
+        {historico.length === 0 ? (
+          <p className="text-sm text-slate-500">{pesquisas.length ? 'Nenhuma pesquisa nessa região.' : 'As pesquisas realizadas aparecerão aqui.'}</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {pesquisas.map((p) => (
+            {historico.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
                 <span className="mr-auto text-slate-700">
                   {descricaoDaPesquisa(p)}

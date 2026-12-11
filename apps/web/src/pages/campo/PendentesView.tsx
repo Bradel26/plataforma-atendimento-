@@ -3,15 +3,21 @@ import { Badge, Button, Input, Select } from '../../components/ui';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
-import { filtrarPendentes, linhaDaVarredura, type EstadoDaVarredura, type Pendente, type ResumoDaVarredura } from './pendentesCampo';
+import { consultoresDosPendentes, filtrarPendentes, linhaDaVarredura, type EstadoDaVarredura, type Pendente, type ResumoDaVarredura } from './pendentesCampo';
 import { formatarCnpj, linkSeguro } from './prospeccaoCampo';
 
 const UFS = ['PA', 'TO', 'MA', 'GO'];
 
+/** Lotes do "salvar todos" (a API aceita até 100 por chamada) e do "descartar todos" (até 500). */
+const emLotes = <T,>(lista: T[], tamanho: number): T[][] =>
+  Array.from({ length: Math.ceil(lista.length / tamanho) }, (_, i) => lista.slice(i * tamanho, (i + 1) * tamanho));
+
 /**
- * Varredura diária (10 cidades por dia de PA/TO/MA/GO no Google Maps) e a fila
- * do que ela achou: aprovar vira parceiro Starlink na carteira de quem aprovou;
- * descartar tira da fila e a varredura não traz a mesma empresa de novo.
+ * Varredura diária (10 cidades por dia de PA/TO/MA/GO na base da Receita) e a fila
+ * do que ela achou, no formato do site de prospecção: filtro por consultor do
+ * território, "Salvar todos na base" e "Descartar todos". Salvar vira parceiro
+ * Starlink na carteira de quem salvou; descartar tira da fila e a varredura não
+ * traz a mesma empresa de novo.
  */
 export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boolean; podeGerir: boolean }) {
   const mostrar = useToast();
@@ -20,6 +26,8 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
   const [pendentes, setPendentes] = useState<Pendente[] | null>(null);
   const [uf, setUf] = useState('');
   const [busca, setBusca] = useState('');
+  const [responsavel, setResponsavel] = useState('');
+  const [emLote, setEmLote] = useState(false);
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [rodando, setRodando] = useState(false);
@@ -34,7 +42,9 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
 
   useEffect(carregar, [carregar]);
 
-  const visiveis = useMemo(() => filtrarPendentes(pendentes ?? [], { uf, busca }), [pendentes, uf, busca]);
+  const visiveis = useMemo(() => filtrarPendentes(pendentes ?? [], { uf, busca, responsavel }), [pendentes, uf, busca, responsavel]);
+  const consultores = useMemo(() => consultoresDosPendentes(pendentes ?? []), [pendentes]);
+  const paraSalvar = visiveis.filter((p) => !p.jaNaBase);
 
   const tirarDaLista = (ids: string[]) => {
     const fora = new Set(ids);
@@ -64,10 +74,40 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
       variante: 'perigo',
       rotuloConfirmar: 'Descartar',
       aoConfirmar: async () => {
-        await api.post('/campo/prospeccao/pendentes/descartar', { ids });
-        tirarDaLista(ids);
+        for (const lote of emLotes(ids, 500)) {
+          await api.post('/campo/prospeccao/pendentes/descartar', { ids: lote });
+          tirarDaLista(lote);
+        }
       },
     });
+
+  const salvarTodos = () => {
+    const ids = paraSalvar.map((p) => p.id);
+    confirmar({
+      titulo: `Salvar ${ids.length} achado${ids.length === 1 ? '' : 's'} na base?`,
+      descricao: `Cada um vira um parceiro Starlink na sua carteira${responsavel ? ` (filtro: ${responsavel})` : ''}. Os que já estão na base ficam de fora.`,
+      rotuloConfirmar: 'Salvar todos',
+      aoConfirmar: async () => {
+        setEmLote(true);
+        let aprovados = 0;
+        let falhas = 0;
+        try {
+          for (const lote of emLotes(ids, 100)) {
+            const r = await api.post<{ aprovados: number; falhas: number }>('/campo/prospeccao/pendentes/aprovar', { ids: lote });
+            aprovados += r.aprovados;
+            falhas += r.falhas;
+            tirarDaLista(lote);
+          }
+          mostrar('sucesso', `${aprovados} achado(s) entraram na esteira Starlink${falhas ? `; ${falhas} já tinham sido revisados` : ''}`);
+        } catch (e) {
+          mostrar('erro', e instanceof ApiError ? e.message : 'Não foi possível salvar todos');
+          carregar();
+        } finally {
+          setEmLote(false);
+        }
+      },
+    });
+  };
 
   const rodarAgora = async () => {
     setRodando(true);
@@ -106,8 +146,20 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
       )}
 
       <div className="flex flex-wrap items-baseline gap-2">
-        <h2 className="text-base font-semibold text-slate-800">Pendentes da varredura ({estado?.pendentes ?? pendentes?.length ?? 0})</h2>
-        <span className="text-sm text-slate-500">Revise e aprove quem vale virar parceiro; descarte o resto.</span>
+        <h2 className="text-base font-semibold text-slate-800">
+          Pendentes da varredura ({responsavel ? `${visiveis.length} de ${pendentes?.length ?? 0}` : (estado?.pendentes ?? pendentes?.length ?? 0)})
+        </h2>
+        <span className="text-sm text-slate-500">Revise e salve na base quem vale virar parceiro, ou descarte. Eles não entram na base sozinhos.</span>
+        {podeCadastrar && visiveis.length > 0 && (
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button tamanho="sm" disabled={emLote || paraSalvar.length === 0} onClick={salvarTodos}>
+              {emLote ? 'Salvando…' : `+ Salvar todos na base (${paraSalvar.length})`}
+            </Button>
+            <Button variante="perigo" tamanho="sm" disabled={emLote} onClick={() => descartar(visiveis.map((p) => p.id), '')}>
+              Descartar todos ({visiveis.length})
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-end gap-2">
@@ -118,6 +170,17 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
             {UFS.map((u) => (
               <option key={u} value={u}>
                 {u}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-slate-500">
+          Consultor
+          <Select value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
+            <option value="">Todos os consultores</option>
+            {consultores.map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </Select>
@@ -180,6 +243,7 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
                   <span className="text-slate-600">
                     {[
                       [p.cidade, p.uf].filter(Boolean).join('/'),
+                      p.responsavel ? `Consultor: ${p.responsavel}` : null,
                       p.tipo && !p.rede ? p.tipo : null,
                       p.telefone && `${p.telefone}${p.whatsapp ? ' (WhatsApp)' : ''}`,
                     ]
@@ -216,8 +280,8 @@ export function PendentesView({ podeCadastrar, podeGerir }: { podeCadastrar: boo
                   )}
                   {podeCadastrar && (
                     <>
-                      <Button tamanho="sm" disabled={ocupado === p.id || p.jaNaBase} onClick={() => void aprovar(p)}>
-                        {ocupado === p.id ? 'Aprovando…' : 'Aprovar'}
+                      <Button tamanho="sm" disabled={emLote || ocupado === p.id || p.jaNaBase} onClick={() => void aprovar(p)}>
+                        {ocupado === p.id ? 'Salvando…' : 'Salvar'}
                       </Button>
                       <Button variante="neutro" tamanho="sm" onClick={() => descartar([p.id], p.nome)}>
                         Descartar

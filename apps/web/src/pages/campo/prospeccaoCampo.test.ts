@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { descricaoDaPesquisa, formatarCnpj, linkSeguro, marcarCadastrado, type Candidato } from './prospeccaoCampo';
+import { SUGESTOES, descricaoDaPesquisa, filtrarHistorico, formatarCnpj, linkSeguro, marcarCadastrado, microrregioesDoEstado, type Candidato, type PesquisaResumo } from './prospeccaoCampo';
 
 const c = (n: Partial<Candidato>): Candidato => ({
   nome: 'X', tipo: '', endereco: '', cidade: '', uf: '', telefone: '', whatsapp: false, site: '', fonte: '',
@@ -38,5 +38,38 @@ describe('formatarCnpj', () => {
     expect(formatarCnpj('12345678000195')).toBe('12.345.678/0001-95');
     expect(formatarCnpj('123')).toBe('');
     expect(formatarCnpj(null)).toBe('');
+  });
+});
+
+describe('busca pela base da Receita', () => {
+  it('sem atalhos de redes sociais (sem API paga)', () => {
+    expect(SUGESTOES.map((g) => g.grupo)).not.toContain('Redes sociais');
+  });
+  it('a pesquisa por microrregião aparece no histórico', () => {
+    expect(descricaoDaPesquisa({ termo: 'antena', cidade: '', uf: 'PA', escopo: 'RECEITA', microrregiao: 'Marabá' })).toBe(
+      'antena · microrregião Marabá/PA · Receita Federal (CNPJ)',
+    );
+  });
+});
+
+describe('microrregioesDoEstado', () => {
+  it('as microrregiões do estado, em ordem alfabética, sem repetir', () => {
+    const geo = { w: 1, h: 1, contornos: {}, regioes: [
+      { n: 'Marabá', uf: 'PA', d: '', cx: 0, cy: 0 },
+      { n: 'Belém', uf: 'PA', d: '', cx: 0, cy: 0 },
+      { n: 'Palmas', uf: 'TO', d: '', cx: 0, cy: 0 },
+      { n: 'Belém', uf: 'PA', d: '', cx: 0, cy: 0 },
+    ] };
+    expect(microrregioesDoEstado(geo, 'PA')).toEqual(['Belém', 'Marabá']);
+    expect(microrregioesDoEstado(geo, 'SP')).toEqual([]);
+  });
+});
+
+describe('filtrarHistorico', () => {
+  const h = (id: string, uf: string): PesquisaResumo => ({ id, termo: '', uf, cidade: '', microrregiao: '', escopo: 'RECEITA', total: 0, novos: 0, atualizadoEm: '' });
+  it('pela região (estado) da pesquisa; vazio mostra todas', () => {
+    const lista = [h('1', 'PA'), h('2', 'TO'), h('3', 'PA')];
+    expect(filtrarHistorico(lista, 'PA').map((x) => x.id)).toEqual(['1', '3']);
+    expect(filtrarHistorico(lista, '')).toHaveLength(3);
   });
 });

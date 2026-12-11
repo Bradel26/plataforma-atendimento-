@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { filtrarPendentes, linhaDaVarredura, type EstadoDaVarredura, type Pendente } from './pendentesCampo';
+import { consultoresDosPendentes, filtrarPendentes, linhaDaVarredura, type EstadoDaVarredura, type Pendente } from './pendentesCampo';
 
 const p = (n: Partial<Pendente>): Pendente => ({
   id: 'p', nome: 'X', tipo: '', endereco: '', cidade: '', uf: 'PA', telefone: '', whatsapp: false, site: '', fonte: '',
-  rede: null, perfil: '', cnpj: null, razaoSocial: null, email: null, origem: 'VARREDURA', termo: '', encontradoEm: '2026-12-09T09:01:00.000Z', jaNaBase: false, ...n,
+  rede: null, perfil: '', cnpj: null, razaoSocial: null, email: null, origem: 'VARREDURA', termo: '', encontradoEm: '2026-12-09T09:01:00.000Z', jaNaBase: false, microrregiao: '', responsavel: '', ...n,
 });
 
 describe('filtrarPendentes', () => {
@@ -13,9 +13,9 @@ describe('filtrarPendentes', () => {
     p({ id: '3', nome: 'Loja Y', cidade: 'Marabá', uf: 'PA', jaNaBase: true }),
   ];
   it('por estado e por nome ou cidade, sem acento', () => {
-    expect(filtrarPendentes(lista, { uf: 'TO', busca: '' }).map((x) => x.id)).toEqual(['2']);
-    expect(filtrarPendentes(lista, { uf: '', busca: 'maraba' }).map((x) => x.id)).toEqual(['1', '3']);
-    expect(filtrarPendentes(lista, { uf: '', busca: 'camera' }).map((x) => x.id)).toEqual(['2']);
+    expect(filtrarPendentes(lista, { uf: 'TO', busca: '', responsavel: '' }).map((x) => x.id)).toEqual(['2']);
+    expect(filtrarPendentes(lista, { uf: '', busca: 'maraba', responsavel: '' }).map((x) => x.id)).toEqual(['1', '3']);
+    expect(filtrarPendentes(lista, { uf: '', busca: 'camera', responsavel: '' }).map((x) => x.id)).toEqual(['2']);
   });
 });
 
@@ -33,5 +33,20 @@ describe('linhaDaVarredura', () => {
       'Varredura automática diária (10 cidades/dia, base da Receita) · ainda não rodou · cobertura: 0/745 cidades',
     );
     expect(linhaDaVarredura({ ...base, configurada: false })).toBe('Varredura automática parada: falta importar a base da Receita Federal');
+  });
+});
+
+describe('consultor dos pendentes', () => {
+  const lista = [
+    p({ id: '1', responsavel: 'Leandro' }),
+    p({ id: '2', responsavel: 'Mateus' }),
+    p({ id: '3', responsavel: 'Leandro' }),
+    p({ id: '4', responsavel: '' }),
+  ];
+  it('filtra pelo consultor do território', () => {
+    expect(filtrarPendentes(lista, { uf: '', busca: '', responsavel: 'Leandro' }).map((x) => x.id)).toEqual(['1', '3']);
+  });
+  it('lista os consultores sem repetir, em ordem, sem o vazio', () => {
+    expect(consultoresDosPendentes(lista)).toEqual(['Leandro', 'Mateus']);
   });
 });

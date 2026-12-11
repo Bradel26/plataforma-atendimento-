@@ -43,15 +43,28 @@ export type Pendente = {
   termo: string;
   encontradoEm: string;
   jaNaBase: boolean;
+  /** Microrregião do município e consultor do território (regra do site dela). */
+  microrregiao: string;
+  responsavel: string;
 };
 
 function semAcento(s: string): string {
   return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-export function filtrarPendentes(lista: Pendente[], f: { uf: string; busca: string }): Pendente[] {
+export function filtrarPendentes(lista: Pendente[], f: { uf: string; busca: string; responsavel: string }): Pendente[] {
   const termo = semAcento(f.busca.trim());
-  return lista.filter((p) => (!f.uf || p.uf === f.uf) && (!termo || semAcento(`${p.nome} ${p.cidade}`).includes(termo)));
+  return lista.filter(
+    (p) =>
+      (!f.uf || p.uf === f.uf) &&
+      (!f.responsavel || p.responsavel === f.responsavel) &&
+      (!termo || semAcento(`${p.nome} ${p.cidade}`).includes(termo)),
+  );
+}
+
+/** Consultores dos pendentes (filtro "Consultor"), sem repetir e sem o vazio. */
+export function consultoresDosPendentes(lista: Pendente[]): string[] {
+  return [...new Set(lista.map((p) => p.responsavel).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
 function dataHora(iso: string): string {
