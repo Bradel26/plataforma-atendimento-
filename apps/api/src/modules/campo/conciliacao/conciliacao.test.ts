@@ -16,6 +16,7 @@ const ficha = (f: Partial<FichaConciliacao> & { id: string }): FichaConciliacao 
   contatoId: `contato-${f.id}`,
   cpf: null,
   cnpj: null,
+  idVsm: null,
   camposPreenchidos: 0,
   nomes: ['Parceiro'],
   fantasia: null,
@@ -155,5 +156,30 @@ describe('camposParaCompletar', () => {
     const principal = { ...CAMPOS_STARLINK_VAZIO, treinamento: false };
     const absorvido = { ...CAMPOS_STARLINK_VAZIO, treinamento: true };
     expect(camposParaCompletar(principal, absorvido)).toEqual({});
+  });
+});
+
+describe('ID VSM (regra do site dela)', () => {
+  it('mesmo ID VSM é certeza, ignorando o que vem depois dos dígitos', () => {
+    const p = pontuar(ficha({ id: 'a', nomes: ['Loja A'], idVsm: '4711' }), ficha({ id: 'b', nomes: ['Outro nome'], idVsm: '4711 - filial' }));
+    expect(p).toMatchObject({ score: 100, decisivo: true, sinais: { idVsm: true } });
+  });
+
+  it('ID VSM diferente dos dois lados são cadastros distintos, mesmo com o mesmo contato', () => {
+    const p = pontuar(ficha({ id: 'a', contatoId: 'c1', idVsm: '1' }), ficha({ id: 'b', contatoId: 'c1', idVsm: '2' }));
+    expect(p).toMatchObject({ score: 0, decisivo: false, sinais: { idVsmDiferente: true } });
+  });
+
+  it('encontrarPares acha o par só pelo ID VSM e não lista ID VSM divergente', () => {
+    const pares = encontrarPares(
+      [
+        ficha({ id: 'a', nomes: ['Alfa Telecom'], idVsm: '900' }),
+        ficha({ id: 'b', nomes: ['Beta Antenas'], idVsm: '900' }),
+        ficha({ id: 'c', contatoId: 'x', idVsm: '1' }),
+        ficha({ id: 'd', contatoId: 'x', idVsm: '2' }),
+      ],
+      new Set(),
+    );
+    expect(pares.map((p) => [p.chave, p.confianca])).toEqual([['a|b', 'CERTEZA']]);
   });
 });

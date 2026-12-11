@@ -56,6 +56,10 @@ export type CartaoConciliacao = {
   etapa: string;
   responsavel: string | null;
   origem: string | null;
+  /** Campos do site dela, mostrados como na conciliação de lá. */
+  idVsm: string | null;
+  origemContato: string | null;
+  statusComercial: string | null;
   criadoEm: string;
   ultimaInteracaoEm: string;
   /** Quantos campos Starlink estão preenchidos (ajuda a ver qual cadastro é mais completo). */
@@ -72,6 +76,7 @@ function ficha(v: CartaoDb): FichaConciliacao {
     contatoId: v.contatoId,
     cpf: v.contato.cpf,
     cnpj: v.conta?.cnpj ?? null,
+    idVsm: v.starlink?.idVsm ?? null,
     camposPreenchidos: Object.values(camposStarlinkDe(v.starlink)).filter((x) => x != null).length,
     nomes,
     fantasia: v.conta?.nomeFantasia ?? null,
@@ -99,6 +104,9 @@ function cartao(v: CartaoDb): CartaoConciliacao {
     etapa: v.estagio.nome,
     responsavel: v.responsavel?.nome ?? null,
     origem: campos.origemLead,
+    idVsm: campos.idVsm,
+    origemContato: campos.origemContato,
+    statusComercial: campos.statusComercial,
     criadoEm: v.criadoEm.toISOString(),
     ultimaInteracaoEm: v.ultimaInteracaoEm.toISOString(),
     camposPreenchidos: Object.values(campos).filter((x) => x != null).length,

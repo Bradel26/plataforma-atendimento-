@@ -3,8 +3,9 @@
  * parceiro. Mesma regra do site de prospecção: chave decisiva (aqui, mesmo
  * contato ou mesmo CPF; CNPJ já é único por conta na plataforma) é certeza;
  * sem ela, soma sinais fracos e nome sozinho nunca basta. CNPJs diferentes dos
- * dois lados são empresas distintas (como o ID VSM divergente no site dela):
- * nunca é certeza, e afasta o par.
+ * dois lados são empresas distintas: nunca é certeza, e afasta o par.
+ * ID VSM igual é certeza e ID VSM diferente dos dois lados descarta o par
+ * (filiais são cadastros distintos), exatamente como no site dela.
  */
 import type { CamposStarlink } from '../../esteira/starlink';
 
@@ -14,6 +15,8 @@ export type FichaConciliacao = {
   cpf: string | null;
   /** CNPJ da empresa do cartão (nulo quando o cartão é só da pessoa). */
   cnpj: string | null;
+  /** ID VSM do cartão (vem do espelho); compara só os dígitos iniciais, como o site dela. */
+  idVsm: string | null;
   /** Campos Starlink preenchidos: desempata quem fica. */
   camposPreenchidos: number;
   /** Nome da conta, razão social, nome fantasia e nome do contato (os que existirem). */
@@ -30,7 +33,7 @@ export type FichaConciliacao = {
   ultimaInteracaoEm: Date;
 };
 
-export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
+export type SinalConciliacao = 'idVsm' | 'idVsmDiferente' | 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
 export type Pontuacao = { score: number; sinais: Partial<Record<SinalConciliacao, true>>; decisivo: boolean };
 export type Confianca = 'CERTEZA' | 'PROVAVEL' | 'POSSIVEL';
 export type ParConciliacao = Pontuacao & { chave: string; a: string; b: string; confianca: Confianca; principal: string };
@@ -102,6 +105,11 @@ function telefonesDe(f: FichaConciliacao): Set<string> {
   return s;
 }
 
+/** Dígitos iniciais do ID VSM ("4711 - filial" → "4711"), a normalização do site dela. */
+export function normalizarIdVsm(s: string | null | undefined): string {
+  return String(s ?? '').trim().match(/^\d+/)?.[0] ?? '';
+}
+
 function cnpjsDiferentes(a: FichaConciliacao, b: FichaConciliacao): boolean {
   const ca = digitos(a.cnpj);
   const cb = digitos(b.cnpj);
@@ -109,6 +117,12 @@ function cnpjsDiferentes(a: FichaConciliacao, b: FichaConciliacao): boolean {
 }
 
 export function pontuar(a: FichaConciliacao, b: FichaConciliacao): Pontuacao {
+  const va = normalizarIdVsm(a.idVsm);
+  const vb = normalizarIdVsm(b.idVsm);
+  if (va && vb) {
+    if (va !== vb) return { score: 0, sinais: { idVsmDiferente: true }, decisivo: false };
+    return { score: 100, sinais: { idVsm: true }, decisivo: true };
+  }
   const outraEmpresa = cnpjsDiferentes(a, b);
   const cpfA = digitos(a.cpf);
   const mesmaPessoa: Pontuacao['sinais'] | null =
@@ -189,7 +203,7 @@ export function escolherPrincipal(a: FichaConciliacao, b: FichaConciliacao): str
 }
 
 /**
- * Compara só fichas que dividem algum sinal (contato, CPF, telefone ou uma
+ * Compara só fichas que dividem algum sinal (ID VSM, contato, CPF, telefone ou uma
  * palavra do nome na mesma UF) — não todas contra todas.
  */
 export function encontrarPares(fichas: FichaConciliacao[], recusados: ReadonlySet<string>): ParConciliacao[] {
@@ -201,6 +215,8 @@ export function encontrarPares(fichas: FichaConciliacao[], recusados: ReadonlySe
   };
   for (const f of fichas) {
     porNoBalde(`p:${f.contatoId}`, f);
+    const vsm = normalizarIdVsm(f.idVsm);
+    if (vsm) porNoBalde(`v:${vsm}`, f);
     const cpf = digitos(f.cpf);
     if (cpf.length === 11) porNoBalde(`c:${cpf}`, f);
     for (const t of telefonesDe(f)) porNoBalde(`t:${t}`, f);

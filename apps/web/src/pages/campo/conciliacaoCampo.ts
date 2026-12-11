@@ -1,7 +1,7 @@
 /** Tipos e regras puras da aba Conciliação do Campo Starlink (espelho de `campo/conciliacao` na API). */
 
 export type Confianca = 'CERTEZA' | 'PROVAVEL' | 'POSSIVEL';
-export type SinalConciliacao = 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
+export type SinalConciliacao = 'idVsm' | 'idVsmDiferente' | 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
 
 export type CartaoConciliacao = {
   id: string;
@@ -15,6 +15,9 @@ export type CartaoConciliacao = {
   etapa: string;
   responsavel: string | null;
   origem: string | null;
+  idVsm: string | null;
+  origemContato: string | null;
+  statusComercial: string | null;
   criadoEm: string;
   ultimaInteracaoEm: string;
   camposPreenchidos: number;
@@ -41,6 +44,8 @@ export const ROTULO_DA_CONFIANCA: Record<Confianca, string> = {
 };
 
 export const ROTULO_DO_SINAL: Record<SinalConciliacao, string> = {
+  idVsm: 'mesmo ID VSM',
+  idVsmDiferente: 'ID VSM diferente',
   contato: 'mesmo contato',
   cpf: 'mesmo CPF',
   nome: 'nome parecido',

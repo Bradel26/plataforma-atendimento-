@@ -136,7 +136,7 @@ export function ConciliacaoView() {
                 </Badge>
                 {!p.decisivo && <span className="text-xs text-slate-500">{p.score} pontos</span>}
                 {Object.keys(p.sinais).map((s) => (
-                  <Badge key={s} tom={s === 'cnpjDiferente' ? 'alerta' : 'marca'}>
+                  <Badge key={s} tom={s === 'cnpjDiferente' || s === 'idVsmDiferente' ? 'alerta' : 'marca'}>
                     {ROTULO_DO_SINAL[s as keyof typeof ROTULO_DO_SINAL] ?? s}
                   </Badge>
                 ))}
@@ -158,12 +158,18 @@ export function ConciliacaoView() {
                         <dd>{c.contato}</dd>
                         <dt className="text-slate-400">CNPJ</dt>
                         <dd>{c.cnpj ?? '—'}</dd>
+                        <dt className="text-slate-400">ID VSM</dt>
+                        <dd>{c.idVsm ?? '—'}</dd>
                         <dt className="text-slate-400">Telefone</dt>
                         <dd>{c.telefone ?? '—'}</dd>
                         <dt className="text-slate-400">E-mail</dt>
                         <dd className="truncate">{c.email ?? '—'}</dd>
                         <dt className="text-slate-400">Local</dt>
                         <dd>{[c.cidade, c.uf].filter(Boolean).join('/') || '—'}</dd>
+                        <dt className="text-slate-400">Origem</dt>
+                        <dd>{c.origemContato ?? '—'}</dd>
+                        <dt className="text-slate-400">Status</dt>
+                        <dd>{c.statusComercial ?? '—'}</dd>
                         <dt className="text-slate-400">Etapa</dt>
                         <dd>{c.etapa}</dd>
                         <dt className="text-slate-400">Responsável</dt>

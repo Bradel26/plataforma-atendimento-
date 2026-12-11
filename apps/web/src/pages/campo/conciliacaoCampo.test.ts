@@ -16,6 +16,9 @@ const cartao = (id: string, c: Partial<CartaoConciliacao> = {}): CartaoConciliac
   criadoEm: '2026-12-01T00:00:00.000Z',
   ultimaInteracaoEm: '2026-12-01T00:00:00.000Z',
   camposPreenchidos: 0,
+  idVsm: null,
+  origemContato: null,
+  statusComercial: null,
   ...c,
 });
 
