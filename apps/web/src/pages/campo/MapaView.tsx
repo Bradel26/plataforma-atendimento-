@@ -3,7 +3,7 @@ import { Alerta, Button, EmptyState, Input, Select } from '../../components/ui';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import { useTema } from '../../features/tema/TemaProvider';
-import { ApiError, api, baixarArquivo } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { EstruturaEsteira, VinculoResumo } from '../../lib/esteiraTypes';
 import { DetalheVinculo } from '../esteira/DetalheVinculo';
@@ -26,6 +26,8 @@ import {
   filtrarMarcadores,
   formulariosPorEstado,
   nivelDeCalor,
+  ZOOM_MAXIMO,
+  caixaDosPontos,
   posicaoDaBolinha,
   renumerarPorCidade,
   resumoParaAbrir,
@@ -353,7 +355,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       <div className="lg:col-span-2 2xl:col-span-3">
         <Cartao
           titulo={`Empresas (${daLista.length})`}
-          acao={<div className="flex flex-wrap gap-2"><Button variante="neutro" tamanho="sm" onClick={() => void baixarArquivo('/campo/modelo', 'modelo-starlink.xlsx').catch(() => mostrar('erro', 'Não foi possível baixar o modelo'))}>Baixar modelo 40 colunas</Button><Input type="search" placeholder="Buscar nome, CNPJ, REV, cidade, telefone…" value={filtro.busca ?? ''} onChange={(e) => mudar({ busca: e.target.value || undefined })} className="w-72 max-w-full" /><Button variante="neutro" tamanho="sm" disabled={!daLista.length} onClick={() => baixarCsvMapa(daLista)}>Exportar CSV</Button></div>}
+          acao={<div className="flex flex-wrap gap-2"><Input type="search" placeholder="Buscar nome, CNPJ, REV, cidade, telefone…" value={filtro.busca ?? ''} onChange={(e) => mudar({ busca: e.target.value || undefined })} className="w-72 max-w-full" /><Button variante="neutro" tamanho="sm" disabled={!daLista.length} onClick={() => baixarCsvMapa(daLista)}>Exportar CSV</Button></div>}
         >
           <ListaDeParceiros itens={daLista} podeAbrir={podeAbrirCartao} aoAbrir={abrir} aoDestacar={setDestaque} />
         </Cartao>
@@ -710,7 +712,7 @@ function Desenho({
     const r = svg.current?.getBoundingClientRect();
     if (!r) return;
     const fator = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-    const w = Math.min(inicial.w * 1.5, Math.max(inicial.w / 12, caixa.w * fator));
+    const w = Math.min(inicial.w * 1.5, Math.max(inicial.w / ZOOM_MAXIMO, caixa.w * fator));
     const h = (w / caixa.w) * caixa.h;
     const px = caixa.x + ((e.clientX - r.left) / r.width) * caixa.w;
     const py = caixa.y + ((e.clientY - r.top) / r.height) * caixa.h;
@@ -771,10 +773,14 @@ function Desenho({
   const fundo = escuro ? '#161e29' : '#ffffff';
   // Bolinhas da mesma cidade numeradas só entre as visíveis (o cacho não fica com buracos).
   const visiveis = useMemo(() => renumerarPorCidade(marcadores), [marcadores]);
+  // ⤢ do site: enquadra as bolinhas visíveis, com margem e a proporção do quadro.
+  const enquadrar = () => {
+    const pontos = visiveis.map((m) => posicaoDaBolinha(m, px, !!estado)).filter((p): p is [number, number] => !!p);
+    setCaixa(caixaDosPontos(pontos, inicial));
+  };
 
   return (
     <div ref={quadro} className="relative overflow-hidden bg-white dark:bg-slate-900">
-      <button type="button" className="absolute right-3 top-3 z-10 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow hover:bg-slate-50" onClick={() => setCaixa(inicial)} title="Enquadrar todos os pontos">⤢ Enquadrar</button>
       <svg
         ref={svg}
         role="img"
@@ -916,6 +922,9 @@ function Desenho({
         </BotaoMapa>
         <BotaoMapa rotulo="Voltar à visão inicial" onClick={() => setCaixa(inicial)}>
           ⌂
+        </BotaoMapa>
+        <BotaoMapa rotulo="Enquadrar todos os pontos" onClick={enquadrar}>
+          ⤢
         </BotaoMapa>
         <BotaoMapa rotulo="Tela cheia" onClick={telaCheia}>
           ⛶

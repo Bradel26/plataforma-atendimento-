@@ -2,7 +2,27 @@
  * Lógica da gaveta do vínculo — pura, sem React (testada com vitest).
  * Tri-estado: `null` = não respondido, nunca NÃO; toda comparação é explícita.
  */
-import type { CamposStarlink, ColunaEsteira, EstruturaEsteira, TipoHistoricoEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
+import type { CamposStarlink, ColunaEsteira, EstruturaEsteira, SituacaoCadastroStarlink, TipoHistoricoEsteira, VinculoDetalhe } from '../../lib/esteiraTypes';
+
+/** Tons de pílula que o tema escuro remapeia (index.css). */
+export type TomPilula = 'vermelho' | 'verde' | 'cinza' | 'roxo' | 'azul' | 'ambar';
+export const CLASSE_DO_TOM: Record<TomPilula, string> = {
+  vermelho: 'bg-red-50 text-red-700',
+  verde: 'bg-emerald-50 text-emerald-700',
+  cinza: 'bg-slate-100 text-slate-600',
+  roxo: 'bg-violet-50 text-violet-700',
+  azul: 'bg-blue-50 text-blue-700',
+  ambar: 'bg-amber-50 text-amber-700',
+};
+/** Cores da Situação do cadastro no site de prospecção (manual 2.4). */
+export const TOM_SITUACAO_CADASTRO: Record<SituacaoCadastroStarlink, TomPilula> = {
+  CHAVE_PIX: 'azul',
+  INAPTO_CNAE: 'vermelho',
+  CADASTRO_VSM: 'ambar',
+  PRONTO: 'verde',
+  NAO_CADASTRADO: 'cinza',
+  OUTRO: 'roxo',
+};
 
 /** Botão SIM/NÃO: clicar no valor ativo volta a vazio (`null`). */
 export function proximoTriEstado(atual: boolean | null, clicado: boolean): boolean | null {

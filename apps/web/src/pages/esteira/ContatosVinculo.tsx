@@ -198,12 +198,6 @@ export function ContatosVinculo({
               <Input type="date" value={novaData} onChange={(e) => setNovaData(e.target.value)} />
             </Field>
           </div>
-          <Field label="Responsável pelo contato">
-            <Select value={responsavelId || usuario?.id || ''} onChange={(e) => setResponsavelId(e.target.value)}>
-              {responsaveis.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
-              {usuario && !responsaveis.some((u) => u.id === usuario.id) && <option value={usuario.id}>{usuario.nome}</option>}
-            </Select>
-          </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variante="neutro" tamanho="sm" onClick={() => setReagendando(false)}>
               Cancelar
@@ -245,6 +239,16 @@ export function ContatosVinculo({
               <Input type="date" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
             </Field>
           </div>
+          <Field label="Responsável pelo contato">
+            <Select value={responsavelId || usuario?.id || ''} onChange={(e) => setResponsavelId(e.target.value)}>
+              {responsaveis.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.nome}
+                </option>
+              ))}
+              {usuario && !responsaveis.some((u) => u.id === usuario.id) && <option value={usuario.id}>{usuario.nome}</option>}
+            </Select>
+          </Field>
           <Field label="Resumo *">
             <Textarea rows={3} maxLength={5000} value={resumo} onChange={(e) => setResumo(e.target.value)} placeholder="O que foi conversado" />
           </Field>

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Alerta, Button, EmptyState } from '../../components/ui';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { ApiError, api } from '../../lib/api';
-import type { ItemFollowUp, RespostaFollowUp, VinculoLinha, VinculoResumo } from '../../lib/esteiraTypes';
+import type { ItemFollowUp, RespostaFollowUp, SituacaoCadastroStarlink, VinculoLinha, VinculoResumo } from '../../lib/esteiraTypes';
+import { TOM_SITUACAO_CADASTRO } from './gavetaVinculo';
 import { telefoneLegivel } from '../../lib/telefone';
 import { DetalheVinculo } from './DetalheVinculo';
 import { parametroDaOperacao, queryDosFiltros, type PropsDaVisao } from './estadoEsteira';
@@ -57,7 +58,7 @@ function etiquetasDe(l: VinculoLinha, rotuloDe: RotuloDe): Array<{ tom: Tom; tex
   const situacaoCadastro = typeof v.situacaoCadastro === 'string' ? v.situacaoCadastro : null;
   if (situacaoCadastro) {
     const rotulo = rotuloDe('situacaoCadastro', situacaoCadastro) ?? situacaoCadastro;
-    const tomSituacao: Tom = situacaoCadastro === 'PRONTO' ? 'verde' : ['INAPTO_CNAE'].includes(situacaoCadastro) ? 'vermelho' : ['NAO_CADASTRADO', 'CHAVE_PIX'].includes(situacaoCadastro) ? 'ambar' : 'azul';
+    const tomSituacao: Tom = TOM_SITUACAO_CADASTRO[situacaoCadastro as SituacaoCadastroStarlink] ?? 'roxo';
     lista.push({ tom: tomSituacao, texto: rotulo });
   }
   const pendenciaDoSite = typeof v.pendenciaVsm === 'string' ? v.pendenciaVsm.trim() : '';

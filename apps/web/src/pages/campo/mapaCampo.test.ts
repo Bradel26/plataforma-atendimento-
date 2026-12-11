@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agruparPorRegiao,
   apuracao,
+  caixaDosPontos,
   centroideDoPath,
   cidadesDaMicrorregiao,
   filtrarMarcadores,
@@ -9,6 +10,7 @@ import {
   LEGENDA_STATUS,
   posicaoDaBolinha,
   renumerarPorCidade,
+  ZOOM_MAXIMO,
   nivelDeCalor,
   type FiltroMapa,
   type MarcadorMapa,
@@ -213,5 +215,23 @@ describe('renumerarPorCidade', () => {
   it('mesma cidade em UF diferente não divide a contagem', () => {
     const r = renumerarPorCidade([m({ uf: 'GO', cidade: 'Palmeiras' }), m({ uf: 'TO', cidade: 'Palmeiras' })]);
     expect(r.map((x) => x.ordem)).toEqual([0, 0]);
+  });
+});
+
+describe('caixaDosPontos (⤢)', () => {
+  const inicial = { x: 0, y: 0, w: 1000, h: 500 };
+  it('sem pontos, quadro inicial', () => {
+    expect(caixaDosPontos([], inicial)).toEqual(inicial);
+  });
+  it('envolve os pontos com margem e mantém a proporção do quadro', () => {
+    const c = caixaDosPontos([[100, 100], [300, 200]], inicial);
+    expect(c.w / c.h).toBeCloseTo(2);
+    expect(c.x).toBeLessThan(100);
+    expect(c.x + c.w).toBeGreaterThan(300);
+    expect(c.y).toBeLessThan(100);
+    expect(c.y + c.h).toBeGreaterThan(200);
+  });
+  it('um ponto só não aproxima além do zoom máximo', () => {
+    expect(caixaDosPontos([[500, 250]], inicial).w).toBeGreaterThanOrEqual(1000 / ZOOM_MAXIMO);
   });
 });

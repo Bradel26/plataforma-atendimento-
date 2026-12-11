@@ -380,3 +380,26 @@ export function renumerarPorCidade(marcadores: readonly MarcadorMapa[]): Marcado
     return ordem === m.ordem ? m : { ...m, ordem };
   });
 }
+
+/** Aproximação máxima da roda do mouse (o site vai até 16×). */
+export const ZOOM_MAXIMO = 16;
+
+type Quadro = { x: number; y: number; w: number; h: number };
+
+/**
+ * Caixa do ⤢: envolve os pontos com 8% de margem, na proporção do quadro inicial
+ * e sem passar do zoom máximo. Sem pontos, volta ao quadro inicial.
+ */
+export function caixaDosPontos(pontos: ReadonlyArray<readonly [number, number]>, inicial: Quadro): Quadro {
+  if (!pontos.length) return inicial;
+  const xs = pontos.map((p) => p[0]);
+  const ys = pontos.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const proporcao = inicial.w / inicial.h;
+  let w = Math.max(x1 - x0, inicial.w / ZOOM_MAXIMO) * 1.16;
+  let h = Math.max(y1 - y0, inicial.h / ZOOM_MAXIMO) * 1.16;
+  if (w / h > proporcao) h = w / proporcao;
+  else w = h * proporcao;
+  if (w > inicial.w) return inicial;
+  return { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h };
+}

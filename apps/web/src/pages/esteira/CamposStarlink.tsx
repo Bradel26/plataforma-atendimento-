@@ -5,7 +5,8 @@ import { ApiError, api } from '../../lib/api';
 import { useToast } from '../../components/ui/Toast';
 import { BotaoTriEstado } from './BotaoTriEstado';
 import { CampoData, CampoLeitura, CampoNumero, CampoSelecao, CampoTexto, Secao } from './camposUi';
-import { AVISO_ESPELHO, campoEditavel, secoesDoSite, travadoPeloEspelho } from './gavetaVinculo';
+import { LEGENDA_STATUS } from '../campo/mapaCampo';
+import { AVISO_ESPELHO, CLASSE_DO_TOM, TOM_SITUACAO_CADASTRO, campoEditavel, secoesDoSite, travadoPeloEspelho } from './gavetaVinculo';
 
 type TriEstado =
   | 'cnpjApto'
@@ -34,13 +35,6 @@ const DESVIOS: ReadonlyArray<{ campo: TriEstado; rotulo: string }> = [
   { campo: 'mei', rotulo: 'Quer abrir MEI' },
   { campo: 'altCnae', rotulo: 'Alteração de CNAE' },
 ];
-const STATUS = [
-  ['Aguardando contato', 'bg-slate-100 text-slate-700'],
-  ['Em atendimento', 'bg-blue-100 text-blue-800'],
-  ['Pronto para venda', 'bg-emerald-100 text-emerald-800'],
-  ['Não interessado', 'bg-rose-100 text-rose-800'],
-  ['Sem retorno', 'bg-amber-100 text-amber-800'],
-] as const;
 
 /**
  * Campos da Starlink (spec 4.6/5.2). A etapa é derivada no servidor: cada
@@ -75,7 +69,9 @@ export function CamposStarlink({
     if ((c.qtdFiliais ?? 0) >= 3) n += 3; else if (c.qtdFiliais === 2) n += 2; else if (c.qtdFiliais === 1) n += 1;
     return n === 0 ? null : n >= 8 ? 100 : n >= 6 ? 80 : n >= 4 ? 50 : n >= 2 ? 30 : 10;
   })();
-  const faixaSugerida = pontos === null ? null : (`MAIS_${pontos}` as Campos['faixaPotencial']);
+  const faixaCalculada = pontos === null ? null : (`MAIS_${pontos}` as Campos['faixaPotencial']);
+  // Como no site: a sugestão só aparece quando difere da faixa gravada.
+  const faixaSugerida = faixaCalculada && faixaCalculada !== c.faixaPotencial ? faixaCalculada : null;
   const opcoes = (chave: string) => estrutura.colunas.find((col) => col.chave === chave)?.opcoes ?? [];
   const tri = (item: { campo: TriEstado; rotulo: string; dica?: string }) => (
     <BotaoTriEstado
@@ -164,8 +160,26 @@ export function CamposStarlink({
       </Secao>
 
       <Secao titulo="Status comercial">
-        <div className="flex flex-wrap gap-2">{STATUS.map(([status, cor]) => <button key={status} type="button" disabled={!pode('statusComercial')} onClick={() => salvarCampos({ statusComercial: status })} aria-pressed={c.statusComercial === status} className={`rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ring-black/10 disabled:cursor-not-allowed disabled:opacity-50 ${cor} ${c.statusComercial === status ? 'outline outline-2 outline-offset-1 outline-slate-700' : ''}`}>{status}</button>)}</div>
-        <p className="text-xs text-slate-500">Situação do cadastro: <span className={`inline-flex rounded-full px-2 py-0.5 font-medium ${c.situacaoCadastro === 'PRONTO' ? 'bg-emerald-100 text-emerald-800' : c.situacaoCadastro === 'NAO_CADASTRADO' ? 'bg-slate-100 text-slate-700' : 'bg-amber-100 text-amber-800'}`}>{opcoes('situacaoCadastro').find((o) => o.valor === c.situacaoCadastro)?.rotulo ?? 'Sem situação'}</span></p>
+        <div className="flex flex-wrap gap-2">
+          {LEGENDA_STATUS.map(({ status, cor }) => {
+            const ativo = c.statusComercial === status;
+            return (
+              <button
+                key={status}
+                type="button"
+                disabled={!pode('statusComercial') || ativo}
+                onClick={() => salvarCampos({ statusComercial: status })}
+                aria-pressed={ativo}
+                style={ativo ? { backgroundColor: cor, borderColor: cor } : { borderColor: cor }}
+                className={`inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-semibold disabled:cursor-not-allowed ${ativo ? 'text-white' : 'bg-white text-slate-700 disabled:opacity-50 dark:bg-slate-900 dark:text-slate-200'}`}
+              >
+                {!ativo && <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: cor }} />}
+                {status}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-slate-500">Situação do cadastro: <span className={`inline-flex rounded-full px-2 py-0.5 font-medium ${CLASSE_DO_TOM[c.situacaoCadastro ? TOM_SITUACAO_CADASTRO[c.situacaoCadastro] : 'cinza']}`}>{(c.situacaoCadastro === 'OUTRO' && c.situacaoCadastroObs) || (opcoes('situacaoCadastro').find((o) => o.valor === c.situacaoCadastro)?.rotulo ?? 'Sem situação')}</span></p>
       </Secao>
 
       <EnderecoConta vinculo={vinculo} leitura={leitura} />

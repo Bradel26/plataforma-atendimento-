@@ -73,3 +73,21 @@ Limitação de ambiente: Docker Desktop local indisponível. A migração SQL n�
 
 
 Verificação do item 7: 948 testes passaram; typecheck de API, ponte e web passou. Revisão de segurança automática ficou indisponível (HTTP 429).
+
+### Revisão do trabalho do Codex (11/12/2026, Claude)
+
+Corrigido em `51e3030` (API) e no commit seguinte (tela):
+- Migração renomeada para `20261211180000_ficha_starlink` (a original tinha data anterior à `20261211150000`, já aplicada em prod).
+- Sequência do REV começa em **10000**: o site continua numerando os dele (maior + 1) e o espelho copia; com o mesmo critério aqui os códigos colidiriam.
+- Status comercial, Status VSM, pendência, canal, prioridade e interesse só aceitam os valores das listas do site.
+- Regra Móveis e eletro gravava canal `'Varejo'`, valor que não existe no site; agora `Varejo (ex.: Fujioka, Gazin...)`.
+- Telefone do Novo parceiro aceita o 55 na frente.
+- Fusão atualiza `telefoneNormalizado` junto com o telefone.
+- "Responsável pelo contato" estava no formulário de reagendar; foi para o de registrar contato.
+- Cores do site: botões de status com as cores das bolinhas do Mapa; Situação do cadastro com as 6 cores do manual (mapa único em `gavetaVinculo.ts`, usado na ficha e na Agenda); "Outro" mostra o texto original.
+- Sugestão de potencial só aparece quando difere da faixa gravada.
+- ⤢ enquadra as bolinhas visíveis (antes era igual ao ⌂ e ficava sobreposto aos controles); zoom máximo 16×.
+- "Baixar modelo 40 colunas" saiu do Mapa e foi para a tela de importação da Esteira Starlink.
+
+Validação: typecheck (api, ponte, web) e suíte completa, 240 arquivos e 2.781 testes.
+Pendente: aplicar a migração (o entrypoint aplica no deploy), validação visual com dados, autorização para publicar.

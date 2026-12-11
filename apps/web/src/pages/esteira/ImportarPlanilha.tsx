@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alerta, Badge, Button, Select } from '../../components/ui';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
-import { ApiError, api } from '../../lib/api';
+import { ApiError, api, baixarArquivo } from '../../lib/api';
 import type { EstruturaEsteira, Operacao, ResultadoImportacao } from '../../lib/esteiraTypes';
 import { ROTULO_OPERACAO, cabecalhosIgnorados, colunasImportaveis, linhasComProblema, textoDoResumo } from './cadastroEsteira';
 import { parametroDaOperacao } from './estadoEsteira';
@@ -141,8 +141,22 @@ export function ImportarPlanilha({
                 {LIMITE_LINHAS.toLocaleString('pt-BR')} linhas e {LIMITE_MB} MB. Maior que isso: divida em arquivos menores.
               </li>
               <li>
-                Reimportar <strong>atualiza</strong>, não duplica: o parceiro é achado pelo CNPJ (ou CPF/telefone, sem CNPJ).
+                Reimportar <strong>atualiza</strong>, não duplica:{' '}
+                {operacao === 'STARLINK'
+                  ? 'a empresa é achada pelo CNPJ, depois pelo ID VSM e por fim pela razão social + UF + cidade. Dados cadastrais são substituídos; os comerciais só preenchem o que está vazio.'
+                  : 'o parceiro é achado pelo CNPJ (ou CPF/telefone, sem CNPJ).'}
               </li>
+              {operacao === 'STARLINK' && (
+                <li>
+                  <button
+                    type="button"
+                    className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    onClick={() => void baixarArquivo('/campo/modelo', 'modelo-importacao-starlink.xlsx').catch(() => mostrar('erro', 'Não foi possível baixar o modelo'))}
+                  >
+                    Baixar a planilha modelo (40 colunas)
+                  </button>
+                </li>
+              )}
               <li>
                 Célula <strong>vazia</strong> mantém o valor atual; use <strong>-</strong> (hífen) para limpar o campo.
               </li>
