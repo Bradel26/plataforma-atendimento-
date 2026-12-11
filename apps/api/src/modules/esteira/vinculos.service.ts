@@ -30,6 +30,7 @@ import { ufDoTelefone } from '../../lib/ddd';
 import { numeroNormalizado } from '../channels/whatsapp.modo';
 import { estagioIniciaCiclo } from '../crm/cicloParceiro';
 import { camposDeFichaNovaStarlink } from './fichaNovaStarlink';
+import { liberarCodigoRevDoSite, proximoCodigoRev } from './codigoRev';
 import { responsavelDoTerritorio } from '../campo/prospeccao/territorio';
 import { dataDoDia, diaCivil, diaDaData, maiorData, validarContato } from './followup';
 import { iniciarCiclos } from '../crm/cicloParceiro.service';
@@ -618,8 +619,7 @@ async function criarComPlano(
 
       let codigoRev: string | undefined;
       if (operacao === 'STARLINK' && opcoes.fichaNova) {
-        const sequencia = await tx.$queryRaw<Array<{ codigo: string }>>`SELECT 'REV-' || nextval('starlink_codigo_rev_seq')::text AS codigo`;
-        codigoRev = sequencia[0]?.codigo;
+        codigoRev = await proximoCodigoRev(tx);
       }
       let responsavelId = input.responsavelId ?? contato.responsavelId;
       if (!responsavelId && operacao === 'STARLINK' && opcoes.fichaNova) {
@@ -1515,6 +1515,12 @@ export async function importarVinculo(ctx: ContextoDeImportacao, entrada: Entrad
       await exigirForaDoEspelho(existente.id, ['importacao']);
       if (existente.responsavelId) entrada = { ...entrada, responsavelId: undefined };
       if (existente.observacoes) entrada = { ...entrada, observacoes: undefined };
+      // Origem só o admin troca (manual 2.2), também pela planilha: para os demais, a linha só preenche a vazia.
+      const campos = entrada.campos as Partial<CamposStarlink>;
+      if (existente.starlink?.origemLead && trocaDeOrigemRecusada(usuarioAtual().perfil, existente.starlink.origemLead, campos.origemLead)) {
+        const { origemLead: _ignorada, ...semOrigem } = campos;
+        entrada = { ...entrada, campos: semOrigem as typeof entrada.campos };
+      }
     }
     const gravacao = gravacaoDoPlano(planejarImportacao(pontoDoVinculo(existente), entrada, agora), usuarioId);
     if (!ctx.previa) {
@@ -1563,6 +1569,10 @@ export async function importarVinculo(ctx: ContextoDeImportacao, entrada: Entrad
       // Replaneja sobre o vínculo gravado (mesmo resultado, com os campos reais para a auditoria).
       await gravarPlano(tx, criado, gravacaoDoPlano(planejarImportacao(pontoDoVinculo(criado), entrada, agora), usuarioId), agora);
       await cadastroDaImportacao(tx, criado, entrada);
+      // Como no site (manual 13): empresa nova da planilha nasce com código REV, se a linha não trouxe um.
+      if (operacao === 'STARLINK' && !(entrada.campos as Partial<CamposStarlink>).codigoRev) {
+        await tx.credenciamentoStarlink.update({ where: { credenciamentoId: novoId }, data: { codigoRev: await proximoCodigoRev(tx) } });
+      }
     },
   });
   if (planoInicial.movimento && estagioIniciaCiclo(planoInicial.movimento.para)) await iniciarCicloSemFalhar(id);
@@ -1627,6 +1637,7 @@ export async function espelharVinculo(
     const mudaEndereco = Object.keys(noContato).length > 0 || Object.keys(naConta).length > 0;
     if (!g.movimento && auditoriaDaGravacao(v, g).length === 0 && !reativar && !mudaEndereco) return { id: v.id, resultado: 'SEM_MUDANCA' };
     await prisma.$transaction(async (tx) => {
+      await liberarCodigoRevDoSite(tx, cartao.campos.codigoRev, v.id);
       await gravar(tx, v, g, agora);
       if (Object.keys(noContato).length) await tx.contact.update({ where: { id: v.contato.id }, data: noContato });
       if (v.conta && Object.keys(naConta).length) await tx.account.update({ where: { id: v.conta.id }, data: naConta });
@@ -1660,6 +1671,7 @@ export async function espelharVinculo(
       const criado = await tx.credenciamento.findFirstOrThrow({ where: { id: novoId }, include: inclusao });
       const g = gravacaoDe(criado);
       destino = g.movimento?.para ?? null;
+      await liberarCodigoRevDoSite(tx, cartao.campos.codigoRev, criado.id);
       await gravar(tx, criado, g, agora);
     },
   });
