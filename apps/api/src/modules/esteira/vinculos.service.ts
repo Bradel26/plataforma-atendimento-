@@ -29,6 +29,7 @@ import { apenasVisivel } from '../../lib/visibilidade';
 import { ufDoTelefone } from '../../lib/ddd';
 import { numeroNormalizado } from '../channels/whatsapp.modo';
 import { estagioIniciaCiclo } from '../crm/cicloParceiro';
+import { camposDeFichaNovaStarlink } from './fichaNovaStarlink';
 import { dataDoDia, diaCivil, diaDaData, maiorData, validarContato } from './followup';
 import { iniciarCiclos } from '../crm/cicloParceiro.service';
 import { diasDesde } from '../crm/esteira';
@@ -541,6 +542,8 @@ type OpcoesDeCriacao = {
   origemTim: 'MANUAL' | 'PLANILHA';
   /** Grava mais coisas no vínculo recém-criado, na MESMA transação (importação: campos e etapa). */
   depoisDeCriar?: (tx: ClienteDeEscrita, id: string) => Promise<void>;
+  /** Starlink criado à mão (Novo parceiro, Prospecção): nasce como a ficha nova do site. */
+  fichaNova?: boolean;
 };
 
 export async function criarVinculo(operacao: Operacao, input: CriarVinculoInput): Promise<VinculoDetalhe> {
@@ -549,7 +552,7 @@ export async function criarVinculo(operacao: Operacao, input: CriarVinculoInput)
   const primeira = etapaInicial(operacao, funil);
   const plano = await planejarParceiro(input);
   await conferirSemVinculo(operacao, plano);
-  const id = await criarComPlano(operacao, funil.id, primeira.id, plano, input, { tipoHistorico: 'MOVIMENTO', origemTim: 'MANUAL' });
+  const id = await criarComPlano(operacao, funil.id, primeira.id, plano, input, { tipoHistorico: 'MOVIMENTO', origemTim: 'MANUAL', fichaNova: true });
   return montarDetalhe(await recarregar(id));
 }
 
@@ -586,7 +589,14 @@ async function criarComPlano(
           ultimaInteracaoEm: agora,
           ...(operacao === 'TIM'
             ? { tim: { create: { origem: opcoes.origemTim } } }
-            : { starlink: { create: { tipoCaptacao: input.tipoCaptacao ?? null } } }),
+            : {
+                starlink: {
+                  create: {
+                    tipoCaptacao: input.tipoCaptacao ?? null,
+                    ...(opcoes.fichaNova ? camposDeFichaNovaStarlink({ cidade: input.cidade, uf: input.uf }, agora) : {}),
+                  },
+                },
+              }),
           historico: {
             create: { paraEstagioId: primeiraId, operacao, tipo: opcoes.tipoHistorico, usuarioId: usuarioAtualOuNulo()?.id ?? null },
           },
