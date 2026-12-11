@@ -113,7 +113,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
 
   const todos = dados?.marcadores ?? [];
   // O mapa mostra o filtro sem a microrregião (para ela continuar no contexto, em destaque);
-  // a lista e os indicadores, com ela.
+  // a lista e os indicadores (painel de apuração), com ela.
   const doMapa = useMemo(() => filtrarMarcadores(todos, { ...filtro, microrregiao: undefined }), [todos, filtro]);
   const daLista = useMemo(
     () => filtrarMarcadores(todos, filtro).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
@@ -321,7 +321,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       {/* Indicadores por estado */}
       <div className="lg:col-span-2 2xl:col-span-1">
         <Indicadores
-          marcadores={doMapa}
+          marcadores={daLista}
           semLocalizacao={dados?.semLocalizacao ?? 0}
           ufAtivo={filtro.uf}
           aoEscolherUf={(uf) => mudar({ uf: filtro.uf === uf ? undefined : uf, microrregiao: undefined })}
