@@ -368,4 +368,27 @@ describe('rodarEspelho', () => {
     expect(cliente.contatosDa).not.toHaveBeenCalled();
     expect(db.vinculo.update).toHaveBeenCalledWith(expect.objectContaining({ data: { atualizadoEmDela: '2026-12-09 10:00:00' } }));
   });
+
+  it('regravação diária: empresa sem mudança tem o cartão regravado, sem buscar contatos, e o vínculo fica com a mesma data', async () => {
+    empresas = [empresa(1)];
+    db.cartao.findMany.mockResolvedValue([cartaoDb('c-1', '00000001000199', null)]);
+    db.vinculo.findMany.mockResolvedValue([{ idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-09 10:00:00', credenciamento: { arquivadoEm: null } }]);
+
+    await rodarEspelho(cliente, { gravar: true, regravarTudo: true });
+
+    expect(espelharVinculo.mock.calls[0]![0]).toEqual({ credenciamentoId: 'c-1' });
+    expect(cliente.contatosDa).not.toHaveBeenCalled();
+    expect(db.vinculo.update).toHaveBeenCalledWith(expect.objectContaining({ data: { atualizadoEmDela: '2026-12-09 10:00:00' } }));
+  });
+
+  it('regravação diária: empresa que mudou de verdade segue o caminho normal (com contatos)', async () => {
+    empresas = [empresa(1)];
+    contatosDela = { 1: [contato(10)] };
+    db.cartao.findMany.mockResolvedValue([cartaoDb('c-1', '00000001000199', null)]);
+    db.vinculo.findMany.mockResolvedValue([{ idSiteAntigo: 1, credenciamentoId: 'c-1', atualizadoEmDela: '2026-12-01 08:00:00', credenciamento: { arquivadoEm: null } }]);
+
+    await rodarEspelho(cliente, { gravar: true, regravarTudo: true });
+
+    expect(cliente.contatosDa).toHaveBeenCalledWith(1);
+  });
 });

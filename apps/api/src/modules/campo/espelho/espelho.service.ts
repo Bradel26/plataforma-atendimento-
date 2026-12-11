@@ -114,7 +114,11 @@ async function conferir(cliente: ClienteSiteAntigo): Promise<Conferencia> {
   }
 }
 
-export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar: boolean; loteContatos?: number }): Promise<ResumoEspelho> {
+export async function rodarEspelho(
+  cliente: ClienteSiteAntigo,
+  /** regravarTudo: regrava o cartão até das fichas com a mesma data (ela às vezes corrige sem mudar a data). */
+  opcoes: { gravar: boolean; loteContatos?: number; regravarTudo?: boolean },
+): Promise<ResumoEspelho> {
   const simular = !opcoes.gravar;
   const r: ResumoEspelho = {
     simulacao: simular, empresasDela: 0, criados: 0, atualizados: 0, arquivados: 0,
@@ -181,9 +185,11 @@ export async function rodarEspelho(cliente: ClienteSiteAntigo, opcoes: { gravar:
       if (!alvo && !novos.has(idDela) && !separado) continue; // ambíguo
       const ja = vinculoDe.get(idDela);
       // Sem mudança na ficha dela, salvo cartão arquivado (lista cortada numa rodada anterior): esse volta.
-      if (ja && ja.atualizadoEmDela === e.atualizado_em && !ja.credenciamento?.arquivadoEm) continue;
+      const mesmaData = !!ja && ja.atualizadoEmDela === e.atualizado_em;
+      if (mesmaData && !ja.credenciamento?.arquivadoEm && !opcoes.regravarTudo) continue;
       // Marcado por migração ("REGRAVAR:<atualizado_em>"): só o cartão é regravado; os contatos dessa versão já vieram.
-      const soRegravar = !!ja && ja.atualizadoEmDela === `${REGRAVAR}${e.atualizado_em}`;
+      // Regravação diária: mesma data, então os contatos dessa versão também já vieram.
+      const soRegravar = !!ja && (ja.atualizadoEmDela === `${REGRAVAR}${e.atualizado_em}` || (mesmaData && !!opcoes.regravarTudo));
       const responsavelId = casarResponsavel(cartao.responsavelNome, usuarios);
       if (cartao.responsavelNome && !responsavelId) semResponsavel.add(cartao.responsavelNome);
       const comContatos = !soRegravar && lote > 0;

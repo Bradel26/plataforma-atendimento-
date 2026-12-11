@@ -9,6 +9,18 @@ import { rodarEspelho, type ResumoEspelho } from './espelho.service';
 const MEIA_HORA = 30 * 60 * 1000;
 
 /**
+ * A rodada entre 03:00 e 03:29 (horário de São Paulo) regrava todos os cartões: o site dela às vezes
+ * muda a ficha sem mudar a data de alteração, e só a data faz a rodada comum regravar. Rodadas de
+ * meia em meia hora caem uma vez nessa janela.
+ */
+export function ehRegravacaoDiaria(agora: Date): boolean {
+  const partes = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(agora);
+  const hora = Number(partes.find((p) => p.type === 'hour')?.value);
+  const minuto = Number(partes.find((p) => p.type === 'minute')?.value);
+  return hora === 3 && minuto < 30;
+}
+
+/**
  * As variáveis do site de prospecção e a organização dona dos dados dele. Sem
  * elas o espelho não existe; os dados do site nunca entram em outra organização.
  */
@@ -47,7 +59,7 @@ export class EspelhoIndisponivel extends Error {
  * antigo (as políticas de visibilidade exigem usuário e o admin vê a carteira
  * toda). Simula enquanto ESPELHO_GRAVAR=false.
  */
-export async function rodarEspelhoDaOrganizacao(organizacaoId: string): Promise<ResumoEspelho> {
+export async function rodarEspelhoDaOrganizacao(organizacaoId: string, regravarTudo = false): Promise<ResumoEspelho> {
   const config = configDoEspelho();
   if (!config) throw new EspelhoIndisponivel('ESPELHO_SEM_CONFIG');
   if (organizacaoId !== config.organizacaoId) throw new EspelhoIndisponivel('ESPELHO_OUTRA_ORGANIZACAO');
@@ -65,7 +77,7 @@ export async function rodarEspelhoDaOrganizacao(organizacaoId: string): Promise<
   });
   if (!dono) throw new EspelhoIndisponivel('ESPELHO_RODANDO');
   try {
-    return await comOrganizacao(organizacaoId, () => rodarEspelho(criarClienteSiteAntigo(config), { gravar: env.ESPELHO_GRAVAR }), {
+    return await comOrganizacao(organizacaoId, () => rodarEspelho(criarClienteSiteAntigo(config), { gravar: env.ESPELHO_GRAVAR, ...(regravarTudo ? { regravarTudo } : {}) }), {
       id: admin.id,
       perfil: admin.perfil,
     });
@@ -82,11 +94,12 @@ export async function rodarEspelhoDasOrganizacoes(): Promise<void> {
     const organizacoes = await semOrganizacao('espelho do site de prospecção: organizações com Starlink', () =>
       prismaSemIsolamento.organizacao.findMany({ where: { id: config.organizacaoId, ativa: true, credenciamentos: { some: { operacao: 'STARLINK' } } }, select: { id: true } }),
     );
+    const regravarTudo = ehRegravacaoDiaria(new Date());
     for (const org of organizacoes) {
       try {
-        const r = await rodarEspelhoDaOrganizacao(org.id);
+        const r = await rodarEspelhoDaOrganizacao(org.id, regravarTudo);
         console.log(
-          `[espelho-site] ${org.id}${r.simulacao ? ' (simulação)' : ''}: ${r.empresasDela} empresa(s), ${r.criados} criado(s), ${r.atualizados} atualizado(s), ${r.arquivados} arquivado(s), ${r.contatosNovos} contato(s), ${r.ambiguos} para revisar`,
+          `[espelho-site] ${org.id}${r.simulacao ? ' (simulação)' : ''}${regravarTudo ? ' (regravação diária)' : ''}: ${r.empresasDela} empresa(s), ${r.criados} criado(s), ${r.atualizados} atualizado(s), ${r.arquivados} arquivado(s), ${r.contatosNovos} contato(s), ${r.ambiguos} para revisar`,
         );
       } catch (err) {
         if (err instanceof EspelhoIndisponivel && err.codigo === 'ESPELHO_RODANDO') continue;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { rodarEspelhoDaOrganizacao, rodarEspelhoDasOrganizacoes } from './espelho.agendador';
+import { ehRegravacaoDiaria, rodarEspelhoDaOrganizacao, rodarEspelhoDasOrganizacoes } from './espelho.agendador';
 
 /*
  * Quem entra na rodada do espelho: só com as três variáveis do site, só a
@@ -113,4 +113,12 @@ describe('rodarEspelhoDasOrganizacoes', () => {
     await expect(rodarEspelhoDasOrganizacoes()).resolves.toBeUndefined();
     expect(redis.del).toHaveBeenCalled();
   });
+});
+
+describe('ehRegravacaoDiaria — uma rodada por dia regrava tudo (fichas que ela muda sem mudar a data)', () => {
+  it('03:10 em São Paulo (06:10 UTC): sim', () => expect(ehRegravacaoDiaria(new Date('2026-12-11T06:10:00Z'))).toBe(true));
+  it('03:00 em ponto: sim', () => expect(ehRegravacaoDiaria(new Date('2026-12-11T06:00:00Z'))).toBe(true));
+  it('03:30: não (a rodada seguinte já é outra meia hora)', () => expect(ehRegravacaoDiaria(new Date('2026-12-11T06:30:00Z'))).toBe(false));
+  it('02:59: não', () => expect(ehRegravacaoDiaria(new Date('2026-12-11T05:59:00Z'))).toBe(false));
+  it('15:10 (meio da tarde): não', () => expect(ehRegravacaoDiaria(new Date('2026-12-11T18:10:00Z'))).toBe(false));
 });
