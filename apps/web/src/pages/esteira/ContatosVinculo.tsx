@@ -6,7 +6,7 @@ import { ApiError, api } from '../../lib/api';
 import type { RespostaVinculo, VinculoDetalhe } from '../../lib/esteiraTypes';
 import { avisarFollowUpMudou } from '../../lib/useFollowUpPendentes';
 import { TIPOS_CONTATO_WEB, dataBr, validarReagendamento } from './followUpEsteira';
-import { AVISO_ESPELHO } from './gavetaVinculo';
+import { AVISO_CONTATO_ESPELHO } from './gavetaVinculo';
 import { useNomes } from './useNomes';
 
 /** Dia civil de hoje em Brasília (`AAAA-MM-DD`): limite da data do contato. */
@@ -140,7 +140,7 @@ export function ContatosVinculo({
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      {!leitura && acaoDoSite && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{AVISO_ESPELHO}</p>}
+      {!leitura && acaoDoSite && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{AVISO_CONTATO_ESPELHO}</p>}
       {detalhe.proximaAcaoEm ? (
         <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 ${vencida ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
           <span>
@@ -159,7 +159,7 @@ export function ContatosVinculo({
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 px-3 py-2 text-slate-700">
-          <span>Sem próxima ação agendada.{leitura ? '' : ' Registre um contato ou agende o próximo passo.'}</span>
+          <span>Sem próxima ação agendada.{leitura || acaoDoSite ? '' : ' Registre um contato ou agende o próximo passo.'}</span>
           {!leitura && !acaoDoSite && (
             <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={abrirReagendar}>
               Agendar
@@ -202,7 +202,7 @@ export function ContatosVinculo({
         </form>
       )}
 
-      {!leitura && (
+      {!leitura && !acaoDoSite && (
         <form
           className="flex flex-col gap-3"
           noValidate

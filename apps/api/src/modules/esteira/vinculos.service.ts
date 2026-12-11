@@ -1103,6 +1103,13 @@ export async function adicionarNota(operacao: Operacao, id: string, textoNota: s
  */
 export async function registrarContato(operacao: Operacao, id: string, input: ContatoInput): Promise<VinculoDetalhe> {
   const v = await carregarVisivel(operacao, id);
+  // Cartão espelhado: a rodada seguinte do espelho regravaria próxima ação e último contato
+  // com os do site, e o contato não chega lá. Registra-se no site; o espelho copia o histórico.
+  if (operacao === 'STARLINK' && (await cartaoEspelhado(v.id))) {
+    throw new AppError(409, 'CAMPO_ESPELHADO', 'Este parceiro vem do site de prospecção: registre o contato lá. A plataforma copia em até 30 minutos.', {
+      campos: ['contato'],
+    });
+  }
   const agora = new Date();
   const valido = validarContato(input, diaCivil(agora));
   if (!valido.ok) throw new AppError(400, 'CONTATO_INVALIDO', `Corrija: ${valido.faltando.join(', ')}`, { campos: valido.faltando });
