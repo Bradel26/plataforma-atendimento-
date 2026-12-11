@@ -77,7 +77,9 @@ export async function rodarVarredura(): Promise<ResumoDaVarredura> {
       const empresas: Array<{ e: EmpresaReceita; c: Candidato }> = [];
       for (const e of await empresasDaCidade(alvo.uf, alvo.municipio)) {
         const c = candidatoDaReceita(e, alvo.municipio);
-        if (marcarJaNaBase([c], indice)[0]!.jaNaBase) jaNaBase += 1;
+        // Grandes redes (Fujioka, Gazin, Havan…) ficam de fora como na busca do Maps (manual 7.1).
+        if (nomeBloqueado(c.nome) || (c.razaoSocial && nomeBloqueado(c.razaoSocial))) excluidos += 1;
+        else if (marcarJaNaBase([c], indice)[0]!.jaNaBase) jaNaBase += 1;
         else empresas.push({ e, c });
       }
       daReceita.push({ municipio: alvo.municipio, empresas });
