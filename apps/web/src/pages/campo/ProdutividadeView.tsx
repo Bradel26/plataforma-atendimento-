@@ -97,7 +97,7 @@ const COR_DA_MEDALHA = ['bg-amber-100 text-amber-800', 'bg-slate-200 text-slate-
  * de quem abre. Lê a esteira a cada abertura: "Já fez venda", vendas, instalações e
  * ID VSM se editam no card do parceiro.
  */
-export function ProdutividadeView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
+export function ProdutividadeView({ podeAbrirCartao, meus = false }: { podeAbrirCartao: boolean; meus?: boolean }) {
   const [dados, setDados] = useState<{ itens: ParceiroProdutivo[]; instaladores: ParceiroProdutivo[] } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [f, setF] = useState<FiltrosProdutividade>(SEM_FILTROS);
@@ -108,10 +108,10 @@ export function ProdutividadeView({ podeAbrirCartao }: { podeAbrirCartao: boolea
   const carregar = useCallback(() => {
     setErro(null);
     api
-      .get<{ itens: ParceiroProdutivo[]; instaladores: ParceiroProdutivo[] }>('/campo/produtividade')
+      .get<{ itens: ParceiroProdutivo[]; instaladores: ParceiroProdutivo[] }>(meus ? '/campo/produtividade?meus=1' : '/campo/produtividade')
       .then(setDados)
       .catch(() => setErro('Não foi possível carregar a produtividade dos parceiros.'));
-  }, []);
+  }, [meus]);
 
   useEffect(carregar, [carregar]);
 

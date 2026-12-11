@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { buscar, whereDaConsulta } = vi.hoisted(() => ({ buscar: vi.fn(), whereDaConsulta: vi.fn() }));
+const { buscar, whereDoCampo } = vi.hoisted(() => ({ buscar: vi.fn(), whereDoCampo: vi.fn() }));
 
 vi.mock('../../../lib/prisma', () => ({ prisma: { credenciamento: { findMany: buscar } } }));
-vi.mock('../../esteira/consultas.service', () => ({ whereDaConsulta }));
+vi.mock('../../esteira/consultas.service', () => ({ whereDoCampo }));
 
 import { produtividadeDoCampo } from './produtividade.service';
 
@@ -17,17 +17,17 @@ const vinculo = (id: string, starlink: Record<string, unknown>, conta: Record<st
 
 beforeEach(() => {
   buscar.mockReset();
-  whereDaConsulta.mockReset();
-  whereDaConsulta.mockResolvedValue({ CARTEIRA: true });
+  whereDoCampo.mockReset();
+  whereDoCampo.mockResolvedValue({ CARTEIRA: true });
 });
 
 describe('produtividadeDoCampo', () => {
-  it('lê pela carteira: quem já vendeu e os instaladores sem venda própria', async () => {
+  it('lê a base inteira: quem já vendeu e os instaladores sem venda própria', async () => {
     buscar
       .mockResolvedValueOnce([vinculo('a', { vendasVsm: 5, instalacoesVsm: 3, idVsm: 'V1' }, { nome: 'Loja A Ltda', cnpj: '1', cidade: null, uf: null })])
       .mockResolvedValueOnce([vinculo('b', { vendasVsm: null, instalacoesVsm: 2, idVsm: null })]);
     const r = await produtividadeDoCampo();
-    expect(whereDaConsulta).toHaveBeenCalledWith('STARLINK', {}, expect.any(Date));
+    expect(whereDoCampo).toHaveBeenCalledWith('STARLINK', {}, expect.any(Date), 'BASE');
     expect(buscar.mock.calls[0]![0].where).toEqual({ AND: [{ CARTEIRA: true }, { starlink: { jaVendeu: true } }] });
     expect(buscar.mock.calls[1]![0].where).toEqual({
       AND: [{ CARTEIRA: true }, { starlink: { instalacoesVsm: { gte: 1 }, OR: [{ vendasVsm: null }, { vendasVsm: { lte: 0 } }] } }],
@@ -38,5 +38,11 @@ describe('produtividadeDoCampo', () => {
     expect(r.instaladores).toEqual([
       { id: 'b', nome: 'Contato b', razaoSocial: null, cnpj: null, idVsm: null, cidade: 'Palmas', uf: 'TO', responsavel: 'Mateus', vendas: 0, instalacoes: 2 },
     ]);
+  });
+
+  it('"Só os meus" passa o recorte adiante', async () => {
+    buscar.mockResolvedValue([]);
+    await produtividadeDoCampo('MEUS');
+    expect(whereDoCampo).toHaveBeenCalledWith('STARLINK', {}, expect.any(Date), 'MEUS');
   });
 });

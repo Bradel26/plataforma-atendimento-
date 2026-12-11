@@ -39,6 +39,25 @@ export async function whereDaConsulta(operacao: Operacao, filtros: FiltrosEsteir
   return { AND: [carteira, permitidas, whereDosFiltros(operacao, filtros, agora)] };
 }
 
+/**
+ * Escopo das abas de leitura do Campo (Mapa, Dashboard, Produtividade), como no
+ * site de prospecção: a base inteira da operação para todos, ou só os cartões de
+ * quem pede ("Só os meus"). A ficha continua presa à carteira (`carregarVisivel`).
+ */
+export type EscopoCampo = 'BASE' | 'MEUS';
+
+export async function whereDoCampo(operacao: Operacao, filtros: FiltrosEsteira, agora: Date, escopo: EscopoCampo): Promise<Where> {
+  const permitidas = await filtroOperacoesPermitidas();
+  const meus: Where = escopo === 'MEUS' ? { responsavelId: usuarioAtual().id } : {};
+  return { AND: [permitidas, meus, whereDosFiltros(operacao, filtros, agora)] };
+}
+
+/** `?meus=1` (ou `true`) → só os cartões de quem pede; o resto, a base inteira. */
+export function escopoDaQuery(query: Record<string, unknown>): EscopoCampo {
+  const v = String(query.meus ?? '').toLowerCase();
+  return v === '1' || v === 'true' ? 'MEUS' : 'BASE';
+}
+
 // ---------------------------------------------------------------------------
 // Estrutura
 // ---------------------------------------------------------------------------

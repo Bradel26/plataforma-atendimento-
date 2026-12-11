@@ -1,6 +1,6 @@
 /**
- * Mapa do Campo Starlink: os vínculos do escopo (filtros da tela + carteira +
- * operações permitidas, como Kanban e Lista) agrupados por microrregião.
+ * Mapa do Campo Starlink: os vínculos do escopo (filtros da tela + base inteira
+ * ou "só os meus" + operações permitidas) agrupados por microrregião.
  * Lê só id, nome, etapa, UF/cidade e os campos Starlink dos filtros; 1 minuto em cache por usuário e filtros
  * (limpo a cada gravação na esteira).
  */
@@ -8,20 +8,21 @@ import type { Operacao } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
-import { whereDaConsulta } from '../../esteira/consultas.service';
+import { whereDoCampo, type EscopoCampo } from '../../esteira/consultas.service';
 import type { FiltrosEsteira } from '../../esteira/filtros';
 import { FAIXAS_POTENCIAL } from '../../esteira/starlink';
 import { agregarMapa, pendenciaVsm, type RespostaMapa } from './mapa';
 
 const mapaEmCache = cacheDaEsteira<RespostaMapa>();
 
-export function mapaDaOperacao(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaMapa> {
-  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${operacao}:${JSON.stringify(filtros)}`;
-  return mapaEmCache.obter(chave, () => calcularMapa(operacao, filtros));
+/** Como no site: a base inteira para todos (`BASE`) ou só os cartões de quem pede (`MEUS`). */
+export function mapaDaOperacao(operacao: Operacao, filtros: FiltrosEsteira, escopo: EscopoCampo = 'BASE'): Promise<RespostaMapa> {
+  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${operacao}:${escopo}:${JSON.stringify(filtros)}`;
+  return mapaEmCache.obter(chave, () => calcularMapa(operacao, filtros, escopo));
 }
 
-async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promise<RespostaMapa> {
-  const where = await whereDaConsulta(operacao, filtros, new Date());
+async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira, escopo: EscopoCampo): Promise<RespostaMapa> {
+  const where = await whereDoCampo(operacao, filtros, new Date(), escopo);
   const vinculos = await prisma.credenciamento.findMany({
     where,
     select: {

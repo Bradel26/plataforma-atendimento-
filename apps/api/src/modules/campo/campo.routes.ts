@@ -14,6 +14,7 @@ import ExcelJS from 'exceljs';
 import { acessoDoUsuarioAtual, resolverAcesso } from '../esteira/acesso';
 import { limparCachesNasGravacoes } from '../esteira/cachesDaEsteira';
 import { parseFiltros } from '../esteira/filtros';
+import { escopoDaQuery } from '../esteira/consultas.service';
 import { configDoEspelho, EspelhoIndisponivel, rodarEspelhoDaOrganizacao } from './espelho/espelho.agendador';
 import { fundirCartoes, listarConciliacao, recusarPar } from './conciliacao/conciliacao.service';
 import { mapaDaOperacao } from './mapa/mapa.service';
@@ -43,8 +44,9 @@ import {
 /**
  * Campo Starlink (`/api/campo`): trabalho de campo da operação Starlink — Mapa,
  * Prospecção (busca manual e varredura diária) e Conciliação. Módulo próprio (`campo`), separado da
- * Esteira, mas sobre os mesmos parceiros: exige acesso à operação Starlink e
- * respeita a carteira (a consulta usa os mesmos filtros da Esteira).
+ * Esteira, mas sobre os mesmos parceiros: exige acesso à operação Starlink. Como no
+ * site, Mapa, Dashboard e Produtividade mostram a base inteira (`?meus=1` recorta para
+ * quem pede); a ficha e a Conciliação continuam presas à carteira.
  */
 export const campoRoutes = Router();
 
@@ -75,7 +77,8 @@ campoRoutes.get(
   '/mapa',
   exigirStarlink,
   asyncHandler(async (req, res) => {
-    res.json(await mapaDaOperacao('STARLINK', parseFiltros(req.query as Record<string, unknown>)));
+    const query = req.query as Record<string, unknown>;
+    res.json(await mapaDaOperacao('STARLINK', parseFiltros(query), escopoDaQuery(query)));
   }),
 );
 
@@ -84,16 +87,17 @@ campoRoutes.get(
   '/dashboard',
   exigirStarlink,
   asyncHandler(async (req, res) => {
-    res.json(await dashboardDoCampo(parseChips(req.query as Record<string, unknown>)));
+    const query = req.query as Record<string, unknown>;
+    res.json(await dashboardDoCampo(parseChips(query), escopoDaQuery(query)));
   }),
 );
 
-/** Produtividade (aba do site): quem já vendeu e os instaladores sem venda própria, na carteira de quem pede. */
+/** Produtividade (aba do site): quem já vendeu e os instaladores sem venda própria, da base inteira (`?meus=1`: só os de quem pede). */
 campoRoutes.get(
   '/produtividade',
   exigirStarlink,
-  asyncHandler(async (_req, res) => {
-    res.json(await produtividadeDoCampo());
+  asyncHandler(async (req, res) => {
+    res.json(await produtividadeDoCampo(escopoDaQuery(req.query as Record<string, unknown>)));
   }),
 );
 
@@ -103,7 +107,7 @@ campoRoutes.get(
   exigirStarlink,
   asyncHandler(async (req, res) => {
     const query = req.query as Record<string, unknown>;
-    res.json({ empresas: await empresasDoCartao(parseChips(query), parseCartao(query.cartao)) });
+    res.json({ empresas: await empresasDoCartao(parseChips(query), parseCartao(query.cartao), escopoDaQuery(query)) });
   }),
 );
 

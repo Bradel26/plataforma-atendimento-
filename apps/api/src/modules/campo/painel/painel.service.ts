@@ -1,13 +1,13 @@
 /**
- * Dados do Dashboard do Campo Starlink: os cartões da carteira do usuário
- * (mesmo escopo da Esteira — `whereDaConsulta`) no formato `LinhaPainel`.
+ * Dados do Dashboard do Campo Starlink: como no site, os cartões da base inteira
+ * (ou só os de quem pede — `whereDoCampo`) no formato `LinhaPainel`.
  */
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../../lib/prisma';
 import { organizacaoAtual, usuarioAtual } from '../../../lib/tenant';
 import { cacheDaEsteira } from '../../esteira/cachesDaEsteira';
-import { whereDaConsulta } from '../../esteira/consultas.service';
+import { whereDoCampo, type EscopoCampo } from '../../esteira/consultas.service';
 import { whereDosFiltros } from '../../esteira/filtros';
 import { FAIXAS_POTENCIAL, SEGMENTOS, SITUACOES_CADASTRO } from '../../esteira/starlink';
 import type { ClienteSiteAntigo } from '../espelho/cliente';
@@ -79,9 +79,9 @@ function paraLinha(v: CartaoDb): LinhaPainel {
   };
 }
 
-/** Cartões Starlink da carteira do usuário, no formato dos painéis. */
-export async function linhasDoPainel(): Promise<LinhaPainel[]> {
-  const where = await whereDaConsulta('STARLINK', {}, new Date());
+/** Cartões Starlink da base inteira (como no site) ou só os de quem pede, no formato dos painéis. */
+export async function linhasDoPainel(escopo: EscopoCampo = 'BASE'): Promise<LinhaPainel[]> {
+  const where = await whereDoCampo('STARLINK', {}, new Date(), escopo);
   const cartoes = await prisma.credenciamento.findMany({ where, select: SELECAO });
   return cartoes.map(paraLinha);
 }
@@ -175,11 +175,11 @@ async function leadsManuaisDoSite(): Promise<{ leads: Record<string, number>; es
 
 const semChips = (chips: ChipsDashboard) => Object.values(chips).every((v) => !v?.length);
 
-/** Dashboard da carteira do usuário com os chips; 1 minuto em cache (limpo nas gravações da Esteira). */
-export function dashboardDoCampo(chips: ChipsDashboard): Promise<RespostaDashboard> {
-  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${JSON.stringify(chips)}`;
+/** Dashboard da base inteira (ou só dos meus) com os chips; 1 minuto em cache (limpo nas gravações da Esteira). */
+export function dashboardDoCampo(chips: ChipsDashboard, escopo: EscopoCampo = 'BASE'): Promise<RespostaDashboard> {
+  const chave = `${organizacaoAtual()}:${usuarioAtual().id}:${escopo}:${JSON.stringify(chips)}`;
   return dashboardEmCache.obter(chave, async () => {
-    const [linhas, doSite] = await Promise.all([linhasDoPainel(), leadsManuaisDoSite()]);
+    const [linhas, doSite] = await Promise.all([linhasDoPainel(escopo), leadsManuaisDoSite()]);
     // A série dela é da base inteira, sem filtro: só vale para quem vê toda a base espelhada e sem chips.
     const baseInteira = !!doSite && semChips(chips) && linhas.filter((l) => l.espelhado).length >= doSite.espelhados;
     return calcularDashboard(filtrarPorChips(linhas, chips), new Date(), baseInteira ? doSite.leads : null);
@@ -189,8 +189,8 @@ export function dashboardDoCampo(chips: ChipsDashboard): Promise<RespostaDashboa
 export type EmpresaDoCartao = Pick<LinhaPainel, 'id' | 'nome' | 'cidade' | 'uf' | 'status' | 'responsavel' | 'telefone'>;
 
 /** Lista do drill: as empresas do cartão clicado, dentro dos chips em vigor. */
-export async function empresasDoCartao(chips: ChipsDashboard, cartao: ChipsDashboard): Promise<EmpresaDoCartao[]> {
-  const linhas = filtrarPorChips(filtrarPorChips(await linhasDoPainel(), chips), cartao);
+export async function empresasDoCartao(chips: ChipsDashboard, cartao: ChipsDashboard, escopo: EscopoCampo = 'BASE'): Promise<EmpresaDoCartao[]> {
+  const linhas = filtrarPorChips(filtrarPorChips(await linhasDoPainel(escopo), chips), cartao);
   return linhas
     .map(({ id, nome, cidade, uf, status, responsavel, telefone }) => ({ id, nome, cidade, uf, status, responsavel, telefone }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));

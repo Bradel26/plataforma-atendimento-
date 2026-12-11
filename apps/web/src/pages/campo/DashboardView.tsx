@@ -37,7 +37,15 @@ const pctBr = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigit
  * cartões dos 4 primeiros painéis abrem a lista das empresas; cada empresa abre
  * a gaveta da Esteira. A gestão vê a conferência da última rodada do espelho.
  */
-export function DashboardView({ podeAbrirCartao, podeVerConferencia }: { podeAbrirCartao: boolean; podeVerConferencia: boolean }) {
+export function DashboardView({
+  podeAbrirCartao,
+  podeVerConferencia,
+  meus = false,
+}: {
+  podeAbrirCartao: boolean;
+  podeVerConferencia: boolean;
+  meus?: boolean;
+}) {
   // Fixo na montagem: um `desde` novo a cada render refaria a busca do follow-up sem parar.
   const [desde30Dias] = useState(() => new Date(Date.now() - 30 * 86_400_000).toISOString());
   const mostrar = useToast();
@@ -50,7 +58,8 @@ export function DashboardView({ podeAbrirCartao, podeVerConferencia }: { podeAbr
   const [aberto, setAberto] = useState<VinculoResumo | null>(null);
   const [estrutura, setEstrutura] = useState<EstruturaEsteira | null>(null);
 
-  const query = queryDosChips(chips);
+  // "Só os meus" vai junto dos chips: o drill dos cartões usa a mesma query.
+  const query = [queryDosChips(chips), meus ? 'meus=1' : ''].filter(Boolean).join('&');
   useEffect(() => {
     let ativo = true;
     api

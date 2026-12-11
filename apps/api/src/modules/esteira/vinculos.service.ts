@@ -35,7 +35,7 @@ import { dataDoDia, diaCivil, diaDaData, maiorData, validarContato } from './fol
 import { iniciarCiclos } from '../crm/cicloParceiro.service';
 import { diasDesde } from '../crm/esteira';
 import { camposStarlinkDe, chaveDoVinculo } from './etapaDoVinculo';
-import { acessoDoUsuarioAtual } from './acesso';
+import { acessoDoUsuarioAtual, filtroOperacoesPermitidas } from './acesso';
 import { valoresDaLinha, type VinculoLinha } from './colunas';
 import {
   CAMPO_JUSTIFICATIVA,
@@ -399,7 +399,21 @@ async function carregarVisivel(operacao: Operacao, id: string): Promise<VinculoD
     where: { AND: [apenasVisivel(id, await filtroDe(politicaCredenciamentos)), { operacao, arquivadoEm: null }] },
     include: inclusao,
   });
-  if (!v) throw notFound('Vínculo não encontrado');
+  if (!v) {
+    // Starlink: o Campo mostra a base inteira (como no site), mas a ficha é da carteira.
+    // Quem clica num parceiro de outro consultor fica sabendo de quem é, em vez de "não encontrado".
+    if (operacao === 'STARLINK') {
+      const deOutro = await prisma.credenciamento.findFirst({
+        where: { AND: [{ id, operacao, arquivadoEm: null }, await filtroOperacoesPermitidas()] },
+        select: { responsavel: { select: { nome: true } } },
+      });
+      if (deOutro) {
+        const dono = deOutro.responsavel?.nome;
+        throw new AppError(403, 'FORA_DA_CARTEIRA', dono ? `Este parceiro é da carteira de ${dono}.` : 'Este parceiro está sem responsável: peça à gestão para distribuir.');
+      }
+    }
+    throw notFound('Vínculo não encontrado');
+  }
   return v;
 }
 

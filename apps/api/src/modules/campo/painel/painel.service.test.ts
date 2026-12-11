@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { buscar, whereDaConsulta, execucoes } = vi.hoisted(() => ({ buscar: vi.fn(), whereDaConsulta: vi.fn(), execucoes: vi.fn() }));
+const { buscar, whereDoCampo, execucoes } = vi.hoisted(() => ({ buscar: vi.fn(), whereDoCampo: vi.fn(), execucoes: vi.fn() }));
 
 vi.mock('../../../lib/prisma', () => ({ prisma: { credenciamento: { findMany: buscar }, espelhoExecucao: { findMany: execucoes } } }));
 vi.mock('../../../lib/tenant', () => ({ organizacaoAtual: () => 'org-1', usuarioAtual: () => ({ id: 'u-1' }) }));
-vi.mock('../../esteira/consultas.service', () => ({ whereDaConsulta }));
+vi.mock('../../esteira/consultas.service', () => ({ whereDoCampo }));
 
 import { invalidarCachesDaEsteira } from '../../esteira/cachesDaEsteira';
 import { conferirComOSite, dashboardDoCampo, empresasDoCartao, linhasDoPainel, parseChips, parseCartao } from './painel.service';
@@ -21,22 +21,22 @@ const cartao = (id: string, starlink: Record<string, unknown> | null, extra: Rec
 
 beforeEach(() => {
   buscar.mockReset();
-  whereDaConsulta.mockReset();
-  whereDaConsulta.mockResolvedValue({ CARTEIRA: true });
+  whereDoCampo.mockReset();
+  whereDoCampo.mockResolvedValue({ CARTEIRA: true });
   execucoes.mockReset();
   execucoes.mockResolvedValue([]);
   invalidarCachesDaEsteira();
 });
 
 describe('linhasDoPainel', () => {
-  it('lê pela carteira da Esteira (whereDaConsulta) e monta a linha com os textos do site', async () => {
+  it('lê a base inteira (whereDoCampo, como no site) e monta a linha com os textos do site', async () => {
     buscar.mockResolvedValue([
       cartao('a', { responsavelTexto: 'Mateus', segmento: 'TELECOM_ISP', faixaPotencial: 'MAIS_20', statusComercial: 'Em atendimento', origemContato: 'VSM' }),
       cartao('b', { responsavelTexto: null }),
       cartao('c', null),
     ]);
     const linhas = await linhasDoPainel();
-    expect(whereDaConsulta).toHaveBeenCalledWith('STARLINK', {}, expect.any(Date));
+    expect(whereDoCampo).toHaveBeenCalledWith('STARLINK', {}, expect.any(Date), 'BASE');
     expect(buscar.mock.calls[0]![0].where).toEqual({ CARTEIRA: true });
     expect(linhas[0]).toMatchObject({ id: 'a', nome: 'Contato a', uf: 'TO', responsavel: 'Mateus', faixa: '20+ vendas/mês', status: 'Em atendimento', origem: 'VSM' });
     expect(linhas[0]!.segmento).not.toBeNull();
@@ -69,6 +69,12 @@ describe('empresasDoCartao', () => {
     expect(r.map((e) => e.id)).toEqual(['a']);
     expect(r[0]).toEqual({ id: 'a', nome: 'Contato a', cidade: 'Palmas', uf: 'TO', status: null, responsavel: 'Mateus da Silva', telefone: '63999990000' });
   });
+
+  it('"Só os meus" recorta também o drill', async () => {
+    buscar.mockResolvedValue([]);
+    await empresasDoCartao({}, { pendencia: ['FALTA_TREINAR'] }, 'MEUS');
+    expect(whereDoCampo).toHaveBeenCalledWith('STARLINK', {}, expect.any(Date), 'MEUS');
+  });
 });
 
 describe('conferirComOSite', () => {
@@ -78,7 +84,7 @@ describe('conferirComOSite', () => {
 
     const c = await conferirComOSite({ dashboard });
 
-    expect(whereDaConsulta).not.toHaveBeenCalled();
+    expect(whereDoCampo).not.toHaveBeenCalled();
     expect(buscar.mock.calls[0]![0].where).toEqual({ AND: [{ operacao: 'STARLINK', arquivadoEm: null }, { espelhoVinculos: { some: {} } }] });
     expect(c.total).toEqual({ dela: 2, nossa: 1 });
     expect(c.diferencas).toContainEqual({ painel: 'Total', chave: 'total', dela: 2, nossa: 1 });

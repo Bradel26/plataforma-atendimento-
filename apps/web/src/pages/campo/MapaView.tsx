@@ -59,7 +59,7 @@ type Caixa = { x: number; y: number; w: number; h: number };
  * empresas embaixo. A consulta traz a carteira Starlink inteira uma vez; os
  * filtros rodam aqui, na hora.
  */
-export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
+export function MapaView({ podeAbrirCartao, meus = false }: { podeAbrirCartao: boolean; meus?: boolean }) {
   const mostrar = useToast();
   const location = useLocation();
   const navigate = useNavigate();
@@ -76,10 +76,10 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
 
   useEffect(() => setFiltro(filtroDaUrl(new URLSearchParams(location.search))), [location.search]);
 
-  // Carteira inteira (recarrega sem apagar a tela, ex.: depois de editar um parceiro).
+  // Base inteira ou só os meus (recarrega sem apagar a tela, ex.: depois de editar um parceiro).
   useEffect(() => {
     let ativo = true;
-    Promise.all([api.get<RespostaMapa>('/campo/mapa'), geometria<GeoVisaoGeral>('visao-geral')])
+    Promise.all([api.get<RespostaMapa>(meus ? '/campo/mapa?meus=1' : '/campo/mapa'), geometria<GeoVisaoGeral>('visao-geral')])
       .then(([d, g]) => {
         if (!ativo) return;
         setErro(null);
@@ -90,7 +90,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
     return () => {
       ativo = false;
     };
-  }, [tentativa]);
+  }, [tentativa, meus]);
 
   // Detalhe do estado escolhido (municípios e microrregiões).
   useEffect(() => {

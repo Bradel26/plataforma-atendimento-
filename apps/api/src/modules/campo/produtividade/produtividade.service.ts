@@ -3,7 +3,7 @@
  * Lê a MESMA esteira: editar "Já fez venda", vendas, instalações ou ID VSM no card
  * muda o ranking.
  *
- * Escopo igual ao da Lista (`whereDaConsulta`: carteira e operações permitidas).
+ * Escopo como no site (`whereDoCampo`): a base inteira, ou só os cartões de quem pede.
  * - `itens`: quem já vendeu (`jaVendeu` SIM, a regra do site "Já fez venda?"). Entram
  *   também os cards encerrados: quem vendeu continua tendo vendido.
  * - `instaladores`: instalou antena (`instalacoesVsm >= 1`) mas não tem venda própria
@@ -11,7 +11,7 @@
  */
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
-import { whereDaConsulta } from '../../esteira/consultas.service';
+import { whereDoCampo, type EscopoCampo } from '../../esteira/consultas.service';
 
 export type ParceiroProdutivo = {
   id: string;
@@ -50,8 +50,10 @@ const paraParceiro = (v: Vinculo): ParceiroProdutivo => ({
   instalacoes: v.starlink?.instalacoesVsm ?? 0,
 });
 
-export async function produtividadeDoCampo(): Promise<{ itens: ParceiroProdutivo[]; instaladores: ParceiroProdutivo[] }> {
-  const escopo = await whereDaConsulta('STARLINK', {}, new Date());
+export async function produtividadeDoCampo(
+  quem: EscopoCampo = 'BASE',
+): Promise<{ itens: ParceiroProdutivo[]; instaladores: ParceiroProdutivo[] }> {
+  const escopo = await whereDoCampo('STARLINK', {}, new Date(), quem);
   const vendedores = await prisma.credenciamento.findMany({
     where: { AND: [escopo, { starlink: { jaVendeu: true } }] },
     select: SELECAO,
