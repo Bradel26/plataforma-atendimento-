@@ -227,13 +227,29 @@ export async function sincronizarPlanilha(
       const linhas = lerConsolidado(aba);
       if (!linhas.length) throw new AppError(400, 'PLANILHA_VAZIA', 'O consolidado veio sem nenhuma linha de formulário');
       r.linhas = linhas.length;
-      for (const l of linhas) {
-        const nome = l.nomeFantasia ?? l.razaoSocial;
+      const casar = (l: (typeof linhas)[number]) => {
         let achados = cartoes.cnpj(l.cnpj);
         if (!achados.length) achados = cartoes.idVsm(l.idVsm);
         if (!achados.length) achados = cartoes.nome([l.razaoSocial, l.nomeFantasia], l.uf, l.cidade, (c) => !c.conta?.cnpj);
+        return achados;
+      };
+      // Duas linhas (CNPJs diferentes) no mesmo cartão trocariam os dados entre si a cada envio.
+      const casamentos = linhas.map(casar);
+      const linhasPorCartao = new Map<string, number[]>();
+      casamentos.forEach((achados, i) => {
+        if (achados.length === 1) linhasPorCartao.set(achados[0]!.id, [...(linhasPorCartao.get(achados[0]!.id) ?? []), linhas[i]!.numero]);
+      });
+      for (const [i, l] of linhas.entries()) {
+        const nome = l.nomeFantasia ?? l.razaoSocial;
+        // Sem cartão no começo: pode ter sido criado por uma linha de cima com a mesma chave.
+        const achados = casamentos[i]!.length ? casamentos[i]! : casar(l);
         if (achados.length > 1) {
           pendente({ linha: l.numero, nome, motivo: 'Mais de um cartão corresponde: resolva na Conciliação', candidatos: achados.map((c) => c.id) });
+          continue;
+        }
+        const outras = achados.length === 1 ? (linhasPorCartao.get(achados[0]!.id) ?? []).filter((n) => n !== l.numero) : [];
+        if (outras.length) {
+          pendente({ linha: l.numero, nome, motivo: `A linha ${outras.join(', ')} do consolidado cai no mesmo cartão: confira o CNPJ e o ID VSM`, candidatos: [achados[0]!.id] });
           continue;
         }
         if (achados.length === 1) {

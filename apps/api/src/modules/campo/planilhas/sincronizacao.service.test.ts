@@ -116,6 +116,19 @@ describe('sincronizarPlanilha: consolidado', () => {
     expect(fechamento().pendencias).toEqual([expect.objectContaining({ nome: 'RioSat', candidatos: ['a', 'b'] })]);
   });
 
+  it('duas linhas (CNPJs diferentes) no mesmo cartão: nenhuma grava, as duas vão para as pendências', async () => {
+    db.cartao.findMany.mockResolvedValue([cartao('c-dupla', { cnpj: null, starlink: { idVsm: '4280' } })]);
+    const outra = ['Outra Razão', 'HOMEVIGIL', '15.402.066/0001-00', 'hv@x.com', 'RIO VERDE', 'GO', 4280, 'Aprovado', null];
+    const r = await sincronizarPlanilha('CONSOLIDADO', { buffer: await consolidado([linhaRio, outra]), nome: 'c.xlsm' }, { gravar: true });
+    expect(atualizarDaPlanilha).not.toHaveBeenCalled();
+    expect(criarDaPlanilha).not.toHaveBeenCalled();
+    expect(r.pendencias).toBe(2);
+    expect(fechamento().pendencias).toEqual([
+      expect.objectContaining({ nome: 'RioSat', candidatos: ['c-dupla'], motivo: expect.stringContaining('linha 3') }),
+      expect.objectContaining({ nome: 'HOMEVIGIL', candidatos: ['c-dupla'], motivo: expect.stringContaining('linha 2') }),
+    ]);
+  });
+
   it('erro de regra ao criar vira pendência da linha, não erro do envio', async () => {
     criarDaPlanilha.mockRejectedValue(new AppError(409, 'CONFLITO', 'Este parceiro já está nesta esteira'));
     const r = await sincronizarPlanilha('CONSOLIDADO', { buffer: await consolidado([linhaNova]), nome: 'c.xlsm' }, { gravar: true });

@@ -136,7 +136,7 @@ describe('lerConsolidado', () => {
 
 describe('alteracoesDoConsolidado (manual 13.2)', () => {
   it('cadastral: a planilha substitui o que difere e vira dona do campo', () => {
-    const atual: CartaoAtual = { starlink: { respEmail: 'velho@x.com', produtos: 'VENDA E INSTALAÇÃO STARLINK' }, conta: conta({ nomeFantasia: 'Rio Sat Velho' }), contato: { cidade: 'Rio Verde', uf: 'GO' } };
+    const atual: CartaoAtual = { starlink: { respEmail: 'velho@x.com', produtos: 'VENDA E INSTALAÇÃO STARLINK' }, conta: conta({ nomeFantasia: 'Rio Sat Velho' }), contato: { cidade: 'Jataí', uf: 'GO' } };
     const a = alteracoesDoConsolidado(umaLinha(), atual);
     expect(a.conta.nomeFantasia).toBe('RioSat');
     expect(a.starlink.respEmail).toBe('luiz@exemplo.com');
@@ -167,12 +167,25 @@ describe('alteracoesDoConsolidado (manual 13.2)', () => {
     for (const campo of ['statusComercial', 'prioridade', 'faixaPotencial', 'motivoPerda', 'perdido', 'responsavelTexto']) expect(a.starlink).not.toHaveProperty(campo);
   });
 
-  it('a origem vira Formulário; Status VSM e pendência trazem os campos que saem deles', () => {
-    const a = alteracoesDoConsolidado(umaLinha({ 'pendencia treino/contrato': 'Falta assinar contrato' }), { starlink: { origemLead: 'VSM' }, conta: null, contato: { cidade: null, uf: null } });
+  it('ficha sem origem fica com Formulário; Status VSM e pendência trazem os campos que saem deles', () => {
+    const a = alteracoesDoConsolidado(umaLinha({ 'pendencia treino/contrato': 'Falta assinar contrato' }), { starlink: {}, conta: null, contato: { cidade: null, uf: null } });
     expect(a.starlink).toMatchObject({
       origemLead: 'FORMULARIO', origemContato: 'Formulário', statusVsm: 'Aprovado', vivensisStatus: 'APROVADO', vsm: true,
       pendenciaVsm: 'Falta assinar contrato', cnpjApto: true, treinamento: true, parceiro: true, contrato: false,
     });
+  });
+
+  it('a origem que a ficha já tem (comercial) não é trocada nem passa a ser da planilha', () => {
+    const a = alteracoesDoConsolidado(umaLinha(), { starlink: { origemLead: 'PROSPECCAO_CONSULTOR', origemContato: 'Prospecção comercial (consultor)' }, conta: null, contato: { cidade: null, uf: null } });
+    expect(a.starlink).not.toHaveProperty('origemLead');
+    expect(a.starlink).not.toHaveProperty('origemContato');
+    expect(a.donos).not.toContain('starlink.origemLead');
+  });
+
+  it('diferença só de maiúscula ou espaço não é mudança (mas o campo é dela)', () => {
+    const a = alteracoesDoConsolidado(umaLinha(), { starlink: {}, conta: null, contato: { cidade: 'Rio Verde ', uf: 'go' } });
+    expect(a.contato).toEqual({});
+    expect(a.donos).toEqual(expect.arrayContaining(['contato.cidade', 'contato.uf']));
   });
 
   it('situação "Outro" guarda o texto original', () => {

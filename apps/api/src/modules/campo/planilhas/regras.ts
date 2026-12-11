@@ -269,8 +269,12 @@ export type Alteracoes = {
 };
 
 const vazio = (v: unknown) => v === null || v === undefined || v === '';
-const mesmo = (a: unknown, b: unknown) =>
-  a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null);
+/** Datas pelo instante; texto sem olhar maiúscula nem espaço da ponta ("Jaraguá" = "JARAGUÁ"). */
+const mesmo = (a: unknown, b: unknown) => {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (typeof a === 'string' && typeof b === 'string') return a.trim().toLocaleUpperCase('pt-BR') === b.trim().toLocaleUpperCase('pt-BR');
+  return (a ?? null) === (b ?? null);
+};
 
 function novoConjunto(): Alteracoes {
   return { starlink: {}, conta: {}, contato: {}, donos: [] };
@@ -317,7 +321,7 @@ function statusVsm(a: Alteracoes, cartao: CartaoAtual, valor: string | null) {
   }
 }
 
-/** Manual 13.2. A linha do consolidado é de formulário: a origem vira Formulário. */
+/** Manual 13.2. A linha do consolidado é de formulário: a ficha sem origem fica com Formulário. */
 export function alteracoesDoConsolidado(l: LinhaConsolidado, cartao: CartaoAtual): Alteracoes {
   const a = novoConjunto();
   // Trava cadastral: só preenchem o vazio.
@@ -359,8 +363,9 @@ export function alteracoesDoConsolidado(l: LinhaConsolidado, cartao: CartaoAtual
   // Fichas de Formulário: Status VSM e pendência vêm do consolidado (manual 2.3).
   statusVsm(a, cartao, l.statusVsm);
   pendencia(a, cartao, l.pendenciaVsm);
-  substitui(a, cartao, 'starlink', 'origemLead', 'FORMULARIO');
-  substitui(a, cartao, 'starlink', 'origemContato', 'Formulário');
+  // A origem é comercial (o site também a edita): Formulário só na ficha sem origem.
+  preenche(a, cartao, 'starlink', 'origemLead', 'FORMULARIO');
+  preenche(a, cartao, 'starlink', 'origemContato', 'Formulário');
   return a;
 }
 
