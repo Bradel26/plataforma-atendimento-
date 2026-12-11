@@ -9,13 +9,18 @@ import {
   opcoesDosFiltros,
   ordenar,
   porEstado,
+  antenasInstaladas,
+  csvDosInstaladores,
+  podio,
   type ParceiroProdutivo,
-} from './produtividadeParceiros';
+} from './produtividadeCampo';
 
 const p = (over: Partial<ParceiroProdutivo>): ParceiroProdutivo => ({
   id: over.nome ?? 'x',
   nome: 'Parceiro',
   cnpj: null,
+  idVsm: null,
+  razaoSocial: null,
   cidade: null,
   uf: null,
   responsavel: null,
@@ -112,12 +117,50 @@ describe('csvDaProdutividade', () => {
     const csv = csvDaProdutividade([p({ nome: 'Loja "A"', uf: 'GO', vendas: 2, instalacoes: 1 })]);
     expect(csv.startsWith('﻿')).toBe(true);
     const [cab, linha] = csv.slice(1).split('\r\n');
-    expect(cab!.split(';')).toHaveLength(7);
-    expect(linha).toBe('"Loja ""A""";"";"";"GO";"";"2";"1"');
+    expect(cab!.split(';')).toHaveLength(8);
+    expect(cab).toContain('"ID VSM"');
+    expect(linha).toBe('"Loja ""A""";"";"";"";"GO";"";"2";"1"');
   });
 
   it('neutraliza fórmula no começo da célula', () => {
     const csv = csvDaProdutividade([p({ nome: '=HYPERLINK("x")' })]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+});
+
+describe('busca por ID VSM e razão social', () => {
+  it('acha pelo ID VSM (sem diferenciar caixa) e pela razão social', () => {
+    const lista = [p({ nome: 'Loja X', idVsm: 'VSM-889', razaoSocial: 'X Comércio Ltda' }), p({ nome: 'Outra' })];
+    expect(filtrar(lista, { ...SEM_FILTROS, busca: 'vsm-889' }).map((x) => x.nome)).toEqual(['Loja X']);
+    expect(filtrar(lista, { ...SEM_FILTROS, busca: 'comércio' }).map((x) => x.nome)).toEqual(['Loja X']);
+  });
+});
+
+describe('podio', () => {
+  it('os 3 que mais venderam, na ordem', () => {
+    const lista = [p({ nome: 'A', vendas: 5 }), p({ nome: 'B', vendas: 9 }), p({ nome: 'C', vendas: 1 }), p({ nome: 'D', vendas: 7 })];
+    expect(podio(lista).map((x) => x.nome)).toEqual(['B', 'D', 'A']);
+  });
+
+  it('some quando o primeiro não tem venda', () => {
+    expect(podio([p({ nome: 'A', vendas: 0 })])).toEqual([]);
+    expect(podio([])).toEqual([]);
+  });
+});
+
+describe('antenasInstaladas', () => {
+  it('soma as dos parceiros com venda e as dos instaladores sem venda, sem contar o mesmo duas vezes', () => {
+    const vendedores = [p({ id: 'a', instalacoes: 4 }), p({ id: 'b', instalacoes: 2 })];
+    const instaladores = [p({ id: 'c', instalacoes: 3 }), p({ id: 'b', instalacoes: 2 })];
+    expect(antenasInstaladas(vendedores, instaladores)).toEqual({ total: 9, deInstaladores: 3 });
+  });
+});
+
+describe('csvDosInstaladores', () => {
+  it('colunas do site: parceiro, razão social, ID VSM, cidade, UF, consultor, antenas e vendas', () => {
+    const csv = csvDosInstaladores([p({ nome: 'Loja', razaoSocial: 'Loja Ltda', idVsm: '77', uf: 'PA', instalacoes: 3, vendas: 0 })]);
+    const [cab, linha] = csv.slice(1).split('\r\n');
+    expect(cab).toBe('"Parceiro";"Razão social";"ID VSM";"Cidade";"UF";"Responsável";"Antenas instaladas";"Vendas concluídas"');
+    expect(linha).toBe('"Loja";"Loja Ltda";"77";"";"PA";"";"3";"0"');
   });
 });

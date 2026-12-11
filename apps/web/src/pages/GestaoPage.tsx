@@ -8,9 +8,6 @@ import { ESTADO, SERIES } from '../lib/viz';
 import type { GestaoOperacao, OperacaoEsteira, Semaforo } from '../lib/types';
 import { BarraEmpilhada, Barras, Indicador, Painel, Selo } from './dashboard/blocos';
 import { ConsumoDeIaCard } from './gestao/ConsumoDeIa';
-import { ProdutividadeGestao } from './gestao/ProdutividadeGestao';
-import { useAuth } from '../features/auth/AuthProvider';
-import { operacoesPermitidas } from './esteira/estadoEsteira';
 import { FollowUpGestao } from './gestao/FollowUpGestao';
 import { ComercialTab } from './crm/ComercialTab';
 import { opcoesDeOperacao, rotuloDaEtapa, rotuloDaOperacao } from './esteira/indicadoresOperacao';
@@ -51,7 +48,6 @@ const dias = (n: number | null) => (n === null ? '—' : `${String(n).replace('.
 const ABAS = [
   { valor: 'esteira', rotulo: 'Esteira' },
   { valor: 'comercial', rotulo: 'Funil comercial' },
-  { valor: 'produtividade', rotulo: 'Produtividade' },
   { valor: 'ia', rotulo: 'Consumo de IA' },
 ] as const;
 type Aba = (typeof ABAS)[number]['valor'];
@@ -69,10 +65,7 @@ type Aba = (typeof ABAS)[number]['valor'];
 export function GestaoPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const abaDaUrl = searchParams.get('aba');
-  // Produtividade e dos parceiros Starlink: so aparece para quem enxerga essa esteira.
-  const { operacoes: acesso } = useAuth();
-  const veStarlink = operacoesPermitidas(acesso).includes('STARLINK');
-  const abas = ABAS.filter((a) => a.valor !== 'produtividade' || veStarlink);
+  const abas = ABAS;
   const aba: Aba = abas.some((a) => a.valor === abaDaUrl) ? (abaDaUrl as Aba) : 'esteira';
   const [dados, setDados] = useState<GestaoOperacao | null>(null);
   const [operacoes, setOperacoes] = useState<OperacaoEsteira[]>([]);
@@ -137,7 +130,6 @@ export function GestaoPage() {
 
       {aba === 'comercial' && <ComercialTab />}
       {aba === 'ia' && <ConsumoDeIaCard />}
-      {aba === 'produtividade' && <ProdutividadeGestao />}
 
       {aba === 'esteira' && (
         <>

@@ -15,6 +15,7 @@ import { parseFiltros } from '../esteira/filtros';
 import { configDoEspelho, EspelhoIndisponivel, rodarEspelhoDaOrganizacao } from './espelho/espelho.agendador';
 import { fundirCartoes, listarConciliacao, recusarPar } from './conciliacao/conciliacao.service';
 import { mapaDaOperacao } from './mapa/mapa.service';
+import { produtividadeDoCampo } from './produtividade/produtividade.service';
 import { dashboardDoCampo, empresasDoCartao, parseCartao, parseChips } from './painel/painel.service';
 import {
   abrirPesquisa,
@@ -68,6 +69,15 @@ campoRoutes.get(
   exigirStarlink,
   asyncHandler(async (req, res) => {
     res.json(await dashboardDoCampo(parseChips(req.query as Record<string, unknown>)));
+  }),
+);
+
+/** Produtividade (aba do site): quem já vendeu e os instaladores sem venda própria, na carteira de quem pede. */
+campoRoutes.get(
+  '/produtividade',
+  exigirStarlink,
+  asyncHandler(async (_req, res) => {
+    res.json(await produtividadeDoCampo());
   }),
 );
 
