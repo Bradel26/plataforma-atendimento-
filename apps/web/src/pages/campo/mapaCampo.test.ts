@@ -85,6 +85,19 @@ describe('filtrarMarcadores', () => {
     expect(ids(BASE, { busca: 'RADIO' })).toEqual(['4']);
     expect(ids(BASE, { busca: '99123' })).toEqual(['1']);
   });
+  it('busca do site: ignora espaços, acha CNPJ, código REV, nome fantasia e responsável na empresa', () => {
+    const L = [
+      m({ id: 'g', nome: 'G TECH SOLUCOES LTDA', cnpj: '12345678000199', codigoRev: 'REV-452', outrosNomes: ['Loja da Ana', 'Maria Souza'] }),
+      m({ id: 'h', nome: 'Outra Empresa' }),
+    ];
+    expect(ids(L, { busca: 'gtech' })).toEqual(['g']);
+    expect(ids(L, { busca: '12.345.678' })).toEqual(['g']);
+    expect(ids(L, { busca: 'REV452' })).toEqual(['g']);
+    expect(ids(L, { busca: 'rev-452' })).toEqual(['g']);
+    expect(ids(L, { busca: '452' })).toEqual(['g']);
+    expect(ids(L, { busca: 'loja da ana' })).toEqual(['g']);
+    expect(ids(L, { busca: 'maria' })).toEqual(['g']);
+  });
 });
 
 describe('filtros do site de prospecção', () => {

@@ -335,7 +335,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
           acao={
             <Input
               type="search"
-              placeholder="Buscar nome, cidade, telefone…"
+              placeholder="Buscar nome, CNPJ, REV, cidade, telefone…"
               value={filtro.busca ?? ''}
               onChange={(e) => mudar({ busca: e.target.value || undefined })}
               className="w-72 max-w-full"

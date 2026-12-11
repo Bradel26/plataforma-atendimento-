@@ -33,6 +33,10 @@ type CamposDoSite = {
   jaStarlink: boolean | null;
   /** Rótulo da faixa de potencial. */
   faixa: string | null;
+  /** Busca da lista (manual 3.4): CNPJ, código REV e os outros nomes (fantasia, responsável na empresa). */
+  cnpj: string | null;
+  codigoRev: string | null;
+  outrosNomes: string[];
 };
 
 export type PontoMapa = {
@@ -194,6 +198,9 @@ export function agregarMapa(pontos: PontoMapa[]): RespostaMapa {
       telefone: p.telefone ?? null,
       jaStarlink: p.jaStarlink ?? null,
       faixa: p.faixa ?? null,
+      cnpj: p.cnpj ?? null,
+      codigoRev: p.codigoRev ?? null,
+      outrosNomes: p.outrosNomes ?? [],
       // Já vêm arredondados da geometria (2 casas).
       x: x!,
       y: y!,

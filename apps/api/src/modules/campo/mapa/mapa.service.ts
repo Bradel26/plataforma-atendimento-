@@ -27,7 +27,7 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
     select: {
       id: true,
       contato: { select: { nome: true, telefone: true, cidade: true, uf: true } },
-      conta: { select: { nome: true, cidade: true, uf: true } },
+      conta: { select: { nome: true, cidade: true, uf: true, cnpj: true } },
       estagio: { select: { chave: true } },
       responsavel: { select: { nome: true } },
       starlink: {
@@ -46,6 +46,8 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
           canal: true,
           responsavelTexto: true,
           jaStarlink: true,
+          codigoRev: true,
+          respNome: true,
         },
       },
     },
@@ -74,6 +76,9 @@ async function calcularMapa(operacao: Operacao, filtros: FiltrosEsteira): Promis
       telefone: v.contato.telefone ?? null,
       jaStarlink: v.starlink?.jaStarlink ?? null,
       faixa: v.starlink?.faixaPotencial ? FAIXAS_POTENCIAL[v.starlink.faixaPotencial] : null,
+      cnpj: v.conta?.cnpj ?? null,
+      codigoRev: v.starlink?.codigoRev ?? null,
+      outrosNomes: [v.contato.nome, v.starlink?.respNome].filter((n): n is string => !!n && n !== (v.conta?.nome ?? v.contato.nome)),
     })),
   );
 }

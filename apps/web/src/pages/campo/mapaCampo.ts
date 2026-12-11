@@ -43,6 +43,10 @@ export type MarcadorMapa = {
   jaStarlink: boolean | null;
   /** Rótulo da faixa de potencial. */
   faixa: string | null;
+  /** Para a busca da lista: CNPJ, código REV e outros nomes (fantasia, responsável na empresa). */
+  cnpj?: string | null;
+  codigoRev?: string | null;
+  outrosNomes?: string[];
 };
 /** Status Vivensis do site de prospecção (lido de treinamento + contrato na API). */
 export type PendenciaVsm = 'SEM_PENDENCIA' | 'FALTA_TREINAR' | 'FALTA_CONTRATO' | 'FALTA_TREINAR_CONTRATO' | 'SEM_CLASSIFICACAO';
@@ -212,17 +216,28 @@ export type FiltroMapa = {
   soProntos?: boolean;
   soPotenciais?: boolean;
   soTelecom?: boolean;
-  /** Nome, cidade ou telefone. */
+  /** Como a busca do site (manual 3.4): nomes ignorando espaços, cidade, CNPJ, código REV, telefone. */
   busca?: string;
 };
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const POTENCIAIS = new Set(['Aguardando contato', 'Em atendimento']);
 const soDigitos = (s: string) => s.replace(/\D/g, '');
+/** Sem acento, espaço nem pontuação: "gtech" acha "G TECH" e "rev452" acha "REV-452". */
+const compacto = (s: string) => semAcento(s).replace(/[^a-z0-9]/g, '');
+
+function casaBusca(m: MarcadorMapa, busca: string): boolean {
+  const texto = semAcento(busca);
+  const junto = compacto(busca);
+  const digitos = soDigitos(busca);
+  const textos = [m.nome, m.cidade, m.codigoRev ?? '', ...(m.outrosNomes ?? [])];
+  if (textos.some((t) => semAcento(t).includes(texto) || (junto.length > 0 && compacto(t).includes(junto)))) return true;
+  if (digitos.length < 3) return false;
+  return [m.telefone, m.cnpj, m.codigoRev].some((t) => !!t && soDigitos(t).includes(digitos));
+}
 
 export function filtrarMarcadores(marcadores: readonly MarcadorMapa[], f: FiltroMapa): MarcadorMapa[] {
-  const busca = f.busca ? semAcento(f.busca) : '';
-  const buscaDigitos = soDigitos(busca);
+  const busca = f.busca?.trim() ?? '';
   return marcadores.filter(
     (m) =>
       (!f.uf || m.uf === f.uf) &&
@@ -238,9 +253,7 @@ export function filtrarMarcadores(marcadores: readonly MarcadorMapa[], f: Filtro
       (!f.soProntos || m.status === 'Pronto para venda') &&
       (!f.soPotenciais || POTENCIAIS.has(m.status ?? '')) &&
       (!f.soTelecom || m.trabalhaTelecom || m.jaStarlink === true) &&
-      (!busca ||
-        [m.nome, m.cidade].some((t) => semAcento(t).includes(busca)) ||
-        (buscaDigitos.length >= 3 && soDigitos(m.telefone ?? '').includes(buscaDigitos))),
+      (!busca || casaBusca(m, busca)),
   );
 }
 
