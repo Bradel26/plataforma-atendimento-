@@ -11,6 +11,7 @@ import {
   dataBr,
   estadoDaAgenda,
   pendenciaStarlink,
+  prioridadeStarlink,
   rotuloPrazo,
   vendasStarlink,
   type GrupoFollowUp,
@@ -79,6 +80,9 @@ function CartaoAgenda({
   const digitos = (l.parceiro.telefone ?? '').replace(/\D/g, '');
   const telefone = digitos ? telefoneLegivel(digitos.length <= 11 ? `55${digitos}` : digitos) : null;
   const prazo = rotuloPrazo(l);
+  // Starlink, como na linha do site de prospecção: status comercial na linha e prioridade ao lado do prazo.
+  const statusComercial = l.operacao === 'STARLINK' && typeof l.valores.statusComercial === 'string' ? l.valores.statusComercial : null;
+  const prioridade = l.operacao === 'STARLINK' ? prioridadeStarlink(l.valores) : null;
   return (
     <li>
       <button
@@ -95,7 +99,7 @@ function CartaoAgenda({
             ))}
           </span>
           <span className="mt-1 block truncate text-xs text-slate-500">
-            {[local, l.responsavel?.nome ?? 'Sem responsável'].filter(Boolean).join(' · ')}
+            {[local, statusComercial, l.responsavel?.nome ?? 'Sem responsável'].filter(Boolean).join(' · ')}
           </span>
           {l.proximaAcao && (
             <span className="mt-1.5 block truncate text-[13px] text-slate-800">
@@ -106,6 +110,7 @@ function CartaoAgenda({
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1.5">
           <Pilula tom={prazo.tom}>{prazo.texto}</Pilula>
+          {prioridade && <Pilula tom={prioridade.tom}>{prioridade.texto}</Pilula>}
           {l.parado && (
             <Pilula tom="vermelho" titulo="Ficou mais tempo nesta etapa do que o combinado">
               {l.diasNaEtapa}d parado na etapa

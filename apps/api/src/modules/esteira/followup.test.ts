@@ -97,6 +97,20 @@ describe('classificarFollowUp', () => {
     );
     expect(g.paraHoje.map((c) => c.id)).toEqual(['velho', 'novo']);
   });
+
+  it('para hoje: prioridade Alta, Média, Baixa e sem prioridade; no empate, contato mais antigo primeiro', () => {
+    const g = classificarFollowUp(
+      [
+        cartao('sem', { proximaAcaoEm: HOJE, ultimoContatoEm: '2026-10-01' }),
+        cartao('baixa', { proximaAcaoEm: HOJE, ultimoContatoEm: '2026-10-01', prioridade: 'Baixa' }),
+        cartao('alta-nova', { proximaAcaoEm: HOJE, ultimoContatoEm: '2026-12-02', prioridade: 'Alta' }),
+        cartao('media', { proximaAcaoEm: HOJE, ultimoContatoEm: '2026-10-01', prioridade: 'média' }),
+        cartao('alta-velha', { proximaAcaoEm: HOJE, ultimoContatoEm: '2026-11-10', prioridade: 'ALTA' }),
+      ],
+      HOJE,
+    );
+    expect(g.paraHoje.map((c) => c.id)).toEqual(['alta-velha', 'alta-nova', 'media', 'baixa', 'sem']);
+  });
 });
 
 describe('validarContato', () => {
@@ -210,7 +224,7 @@ describe('soValoresDaAgenda', () => {
 
   it('cobre as colunas das etiquetas da Agenda (TIM e Starlink)', () => {
     expect([...VALORES_DA_AGENDA].sort()).toEqual(
-      ['contrato', 'dep', 'faixaPotencial', 'instalacoesVsm', 'jaVendeu', 'origemLead', 'prontoVenda', 'tipoCaptacao', 'treinamento', 'vendaLiberada', 'vendasVsm', 'vsm'].sort(),
+      ['contrato', 'dep', 'faixaPotencial', 'instalacoesVsm', 'jaVendeu', 'origemLead', 'prioridade', 'prontoVenda', 'statusComercial', 'tipoCaptacao', 'treinamento', 'vendaLiberada', 'vendasVsm', 'vsm'].sort(),
     );
   });
 });

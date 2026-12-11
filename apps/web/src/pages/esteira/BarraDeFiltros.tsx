@@ -390,7 +390,7 @@ export function BarraDeFiltros({
         <CampoBusca
           valor={busca}
           aoMudar={setBusca}
-          placeholder="Nome, CPF/CNPJ, telefone ou cidade"
+          placeholder={estrutura.operacao === 'STARLINK' ? 'Nome, CNPJ, telefone, cidade, ID VSM ou REV' : 'Nome, CPF/CNPJ, telefone ou cidade'}
           rotulo="Buscar parceiro"
           className="sm:w-80"
         />

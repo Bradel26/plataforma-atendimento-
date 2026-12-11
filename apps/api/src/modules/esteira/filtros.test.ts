@@ -24,6 +24,16 @@ describe('whereDosFiltros', () => {
     expect(w).not.toContain('cnpj');
   });
 
+  it('Starlink: busca também pelo ID VSM e pelo código REV (trecho, sem diferenciar caixa)', () => {
+    const w = json(whereDosFiltros('STARLINK', { busca: 'rev-452' }, agora));
+    expect(w).toContain('"starlink":{"is":{"idVsm":{"contains":"rev-452","mode":"insensitive"}}}');
+    expect(w).toContain('"starlink":{"is":{"codigoRev":{"contains":"rev-452","mode":"insensitive"}}}');
+  });
+
+  it('TIM: a busca não olha os campos da Starlink', () => {
+    expect(json(whereDosFiltros('TIM', { busca: 'rev-452' }, agora))).not.toContain('idVsm');
+  });
+
   it('busca com menos de 3 dígitos não vira busca por documento', () => {
     expect(json(whereDosFiltros('TIM', { busca: 'Loja 12' }, agora))).not.toContain('cnpj');
   });

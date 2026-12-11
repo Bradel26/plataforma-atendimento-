@@ -74,7 +74,16 @@ export function vendasStarlink(v: {
 }
 
 /** `YYYY-MM-DD` como `DD/MM/AAAA` (sem passar por Date: nao desloca o dia por fuso). */
-export const dataBr = (iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '—');
+/** Prioridade da ficha do site de prospecção (Alta/Média/Baixa), como etiqueta do cartão da Agenda. */
+export function prioridadeStarlink(v: { prioridade?: unknown }): { tom: 'vermelho' | 'ambar' | 'cinza'; texto: string } | null {
+  const p = String(v.prioridade ?? '').normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  if (p === 'alta') return { tom: 'vermelho', texto: 'Prioridade alta' };
+  if (p === 'media') return { tom: 'ambar', texto: 'Prioridade média' };
+  if (p === 'baixa') return { tom: 'cinza', texto: 'Prioridade baixa' };
+  return null;
+}
+
+export const dataBr =(iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '—');
 
 /** Media ponderada que ignora lados sem dado (`null`); `null` so se nenhum lado tem. */
 function mediaPonderada(pares: Array<{ valor: number | null; peso: number }>): number | null {

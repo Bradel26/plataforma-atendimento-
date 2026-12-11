@@ -70,8 +70,11 @@ const NADA: Where = { id: { in: [] } };
 
 const insensitive = (valor: string) => ({ contains: valor, mode: 'insensitive' as const });
 
-/** Nome do contato/conta e cidade; com ≥ 3 dígitos, também CNPJ, CPF e telefone normalizado. */
-function condicaoDeBusca(busca: string): Where {
+/**
+ * Nome do contato/conta e cidade; com ≥ 3 dígitos, também CNPJ, CPF e telefone normalizado.
+ * Na Starlink, também ID VSM e código REV (trecho: "452" acha "REV-452", como no site de prospecção).
+ */
+function condicaoDeBusca(busca: string, operacao: Operacao): Where {
   const digitos = busca.replace(/\D/g, '');
   return {
     OR: [
@@ -79,6 +82,9 @@ function condicaoDeBusca(busca: string): Where {
       { conta: { is: { nome: insensitive(busca) } } },
       { contato: { cidade: insensitive(busca) } },
       { conta: { is: { cidade: insensitive(busca) } } },
+      ...(operacao === 'STARLINK'
+        ? [{ starlink: { is: { idVsm: insensitive(busca) } } }, { starlink: { is: { codigoRev: insensitive(busca) } } }]
+        : []),
       ...(digitos.length >= MIN_DIGITOS_BUSCA
         ? [
             { conta: { is: { cnpj: { contains: digitos } } } },
@@ -174,7 +180,7 @@ function condicoesStarlink(f: NonNullable<FiltrosEsteira['starlink']>): Where[] 
 export function whereDosFiltros(operacao: Operacao, f: FiltrosEsteira, agora: Date): Where {
   const c: Where[] = [];
   const busca = f.busca?.trim();
-  if (busca) c.push(condicaoDeBusca(busca));
+  if (busca) c.push(condicaoDeBusca(busca, operacao));
   if (f.responsavelIds?.length) c.push({ responsavelId: { in: f.responsavelIds } });
   if (f.ufs?.length) c.push(doContatoSenaoConta('uf', { in: f.ufs }));
   if (f.cidades?.length) {

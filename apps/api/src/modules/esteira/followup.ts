@@ -17,6 +17,8 @@ export type TipoContato = (typeof TIPOS_CONTATO)[number];
  */
 export const VALORES_DA_AGENDA = [
   'tipoCaptacao',
+  'statusComercial',
+  'prioridade',
   'origemLead',
   'faixaPotencial',
   'vsm',
@@ -80,7 +82,13 @@ export function maiorData(atual: string | null, nova: string): string {
   return atual && atual > nova ? atual : nova;
 }
 
-export type CartaoFollowUp = { proximaAcaoEm: string | null; ultimoContatoEm: string | null; encerrado: boolean };
+export type CartaoFollowUp = {
+  proximaAcaoEm: string | null;
+  ultimoContatoEm: string | null;
+  encerrado: boolean;
+  /** Starlink: prioridade da ficha do site de prospecção (Alta/Média/Baixa); ordena o "Para hoje". */
+  prioridade?: string | null;
+};
 export type ItemFollowUp<T> = T & { diasAtraso: number | null; diasPara: number | null; diasSemContato: number | null };
 export type GruposFollowUp<T> = {
   vencidas: ItemFollowUp<T>[];
@@ -90,6 +98,10 @@ export type GruposFollowUp<T> = {
   parados: ItemFollowUp<T>[];
   encerrados: number;
 };
+
+const ORDEM_DA_PRIORIDADE: Record<string, number> = { alta: 0, media: 1, baixa: 2 };
+const posicaoDaPrioridade = (p: string | null | undefined) =>
+  ORDEM_DA_PRIORIDADE[String(p ?? '').normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()] ?? 3;
 
 /** Mais tempo sem contato primeiro; quem nunca foi contatado (null) vem antes de todos. */
 const maisFrioPrimeiro = (a: { diasSemContato: number | null }, b: { diasSemContato: number | null }) =>
@@ -119,7 +131,8 @@ export function classificarFollowUp<T extends CartaoFollowUp>(cartoes: T[], hoje
     else g.futuras.push(item);
   }
   g.vencidas.sort((a, b) => (b.diasAtraso ?? 0) - (a.diasAtraso ?? 0));
-  g.paraHoje.sort(maisFrioPrimeiro);
+  // Como no site de prospecção: Alta, Média, Baixa; no empate, o mais frio primeiro.
+  g.paraHoje.sort((a, b) => posicaoDaPrioridade(a.prioridade) - posicaoDaPrioridade(b.prioridade) || maisFrioPrimeiro(a, b));
   g.proximas.sort((a, b) => (a.diasPara ?? 0) - (b.diasPara ?? 0));
   g.futuras.sort((a, b) => (a.diasPara ?? 0) - (b.diasPara ?? 0));
   g.parados.sort(maisFrioPrimeiro);

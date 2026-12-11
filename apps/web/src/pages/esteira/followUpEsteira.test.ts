@@ -7,6 +7,7 @@ import {
   operacoesDoFollowUp,
   estadoDaAgenda,
   pendenciaStarlink,
+  prioridadeStarlink,
   rotuloPrazo,
   validarReagendamento,
   vendasStarlink,
@@ -254,5 +255,19 @@ describe('operacoesDoFollowUp', () => {
 
   it('quem não enxerga a operação pedida fica sem seção', () => {
     expect(operacoesDoFollowUp([op('TIM', 3)], 'STARLINK')).toEqual([]);
+  });
+});
+
+describe('prioridadeStarlink', () => {
+  it('Alta em vermelho, Média em âmbar, Baixa em cinza (sem diferenciar caixa e acento)', () => {
+    expect(prioridadeStarlink({ prioridade: 'ALTA' })).toEqual({ tom: 'vermelho', texto: 'Prioridade alta' });
+    expect(prioridadeStarlink({ prioridade: 'media' })).toEqual({ tom: 'ambar', texto: 'Prioridade média' });
+    expect(prioridadeStarlink({ prioridade: 'Baixa' })).toEqual({ tom: 'cinza', texto: 'Prioridade baixa' });
+  });
+
+  it('vazia ou desconhecida: sem etiqueta', () => {
+    expect(prioridadeStarlink({ prioridade: null })).toBeNull();
+    expect(prioridadeStarlink({})).toBeNull();
+    expect(prioridadeStarlink({ prioridade: 'Urgente' })).toBeNull();
   });
 });

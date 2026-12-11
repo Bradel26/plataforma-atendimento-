@@ -134,7 +134,9 @@ async function calcularAgenda(operacao: Operacao, filtros: FiltrosEsteira): Prom
   const agora = new Date();
   const hoje = diaCivil(agora);
   // So as colunas que o cartao da Agenda usa: calcular as ~40 da Lista e descartar custava CPU.
-  const escopo = (await linhasDoEscopo(operacao, {}, agora, undefined, VALORES_DA_AGENDA)).map(soValoresDaAgenda);
+  const escopo = (await linhasDoEscopo(operacao, {}, agora, undefined, VALORES_DA_AGENDA))
+    .map(soValoresDaAgenda)
+    .map((l) => ({ ...l, prioridade: typeof l.valores.prioridade === 'string' ? l.valores.prioridade : null }));
   const filtradas = semFiltros(filtros) ? escopo : await soAsDosFiltros(escopo, operacao, filtros, agora);
   const doEscopo = classificarFollowUp(escopo, hoje);
   const g = classificarFollowUp(filtradas, hoje);
