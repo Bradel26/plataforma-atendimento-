@@ -11,7 +11,7 @@ import { organizacaoAtual } from '../../lib/tenant';
 
 /** "REV-452", "rev452", "REV-0452" → 452; outro formato → null. */
 export function numeroDoRev(codigo: string | null | undefined): number | null {
-  const m = /^rev-?(\d+)$/i.exec(String(codigo ?? '').trim());
+  const m = /^rev-?(\d{1,9})$/i.exec(String(codigo ?? '').trim());
   return m ? Number(m[1]) : null;
 }
 
@@ -26,7 +26,7 @@ export async function proximoCodigoRev(tx: ClienteDeEscrita): Promise<string> {
   // `::text`: o Prisma não lê coluna do tipo void.
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('starlink_codigo_rev:' || ${org}::text))::text AS trava`;
   const [linha] = await tx.$queryRaw<Array<{ maior: bigint | number | null }>>`
-    SELECT MAX(substring(s."codigo_rev" from '^[Rr][Ee][Vv]-?([0-9]+)$')::BIGINT) AS maior
+    SELECT MAX(substring(s."codigo_rev" from '^[Rr][Ee][Vv]-?([0-9]{1,9})$')::BIGINT) AS maior
     FROM "credenciamentos_starlink" s
     JOIN "credenciamentos" c ON c."id" = s."credenciamento_id"
     WHERE c."organizacao_id" = ${org}::text`;
@@ -48,7 +48,7 @@ export async function liberarCodigoRevDoSite(tx: ClienteDeEscrita, codigoRev: st
     JOIN "credenciamentos" c ON c."id" = s."credenciamento_id"
     WHERE c."organizacao_id" = ${org}::text
       AND s."credenciamento_id" <> ${donoId}::text
-      AND substring(s."codigo_rev" from '^[Rr][Ee][Vv]-?([0-9]+)$')::BIGINT = ${n}::bigint
+      AND substring(s."codigo_rev" from '^[Rr][Ee][Vv]-?([0-9]{1,9})$')::BIGINT = ${n}::bigint
       AND NOT EXISTS (SELECT 1 FROM "espelho_vinculos" e WHERE e."credenciamento_id" = s."credenciamento_id")`;
   for (const { id } of ocupantes) {
     const novo = await proximoCodigoRev(tx);

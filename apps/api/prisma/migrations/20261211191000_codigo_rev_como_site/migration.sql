@@ -5,7 +5,7 @@
 -- (o do site manda enquanto o espelho estiver ligado).
 WITH numeros AS (
   SELECT s."credenciamento_id", c."organizacao_id",
-         substring(s."codigo_rev" from '^[Rr][Ee][Vv]-?([0-9]+)$')::BIGINT AS n
+         substring(s."codigo_rev" from '^[Rr][Ee][Vv]-?([0-9]{1,9})$')::BIGINT AS n
   FROM "credenciamentos_starlink" s
   JOIN "credenciamentos" c ON c."id" = s."credenciamento_id"
 ),

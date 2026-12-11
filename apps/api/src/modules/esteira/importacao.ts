@@ -199,6 +199,14 @@ export type EntradaDoEspelho = {
   responsavelNome: string | null;
 };
 
+/** Último contato registrado na plataforma num cartão espelhado (ainda sem id do site). */
+export type ContatoDaPlataforma = { data: Date; proximaAcao: string | null; proximaAcaoEm: Date | null };
+
+/** O contato daqui manda quando é do mesmo dia do último contato dela ou mais novo. */
+export function contatoPrevalece(daqui: ContatoDaPlataforma | null, ultimoDela: Date | null): boolean {
+  return !!daqui && (!ultimoDela || daqui.data.getTime() >= ultimoDela.getTime());
+}
+
 export type PlanoDeEspelho<E extends EstagioDoPlano> = {
   movimento: { para: E; motivoSituacao: string | null; classeMotivo: ClasseMotivo | null } | null;
   starlink: CamposStarlink;
@@ -218,8 +226,17 @@ export type PlanoDeEspelho<E extends EstagioDoPlano> = {
  * (lá o parceiro pode voltar atrás — perdido que volta a negociar, contrato que
  * deixa de estar assinado). A etapa é a derivada dos campos; o responsável só
  * muda quando o nome dela casou com um usuário (`responsavelId`).
+ *
+ * Contato registrado aqui (`contatoDaqui`, o último sem id do site) do mesmo dia do último
+ * contato dela ou mais novo: a ficha fica com a data, a próxima ação e a data da próxima
+ * ação dele, como no site (manual 4.4). Sem isso a rodada seguinte desfaria o registro.
  */
-export function planejarEspelho<E extends EstagioDoPlano>(p: PontoDePartida<E>, entrada: EntradaDoEspelho, responsavelId: string | null): PlanoDeEspelho<E> {
+export function planejarEspelho<E extends EstagioDoPlano>(
+  p: PontoDePartida<E>,
+  entrada: EntradaDoEspelho,
+  responsavelId: string | null,
+  contatoDaqui: ContatoDaPlataforma | null = null,
+): PlanoDeEspelho<E> {
   const depois: CamposStarlink = { ...p.starlink, ...semIndefinidos(entrada.campos), responsavelTexto: entrada.responsavelNome };
   const destino = derivarEtapaStarlink(depois);
   const para = p.estagios.find((e) => e.chave === destino);
@@ -234,6 +251,9 @@ export function planejarEspelho<E extends EstagioDoPlano>(p: PontoDePartida<E>, 
     starlink: depois,
     vinculo: {
       ...entrada.vinculo,
+      ...(contatoPrevalece(contatoDaqui, entrada.vinculo.ultimoContatoEm)
+        ? { ultimoContatoEm: contatoDaqui!.data, proximaAcao: contatoDaqui!.proximaAcao, proximaAcaoEm: contatoDaqui!.proximaAcaoEm }
+        : {}),
       ...(responsavelId ? { responsavelId } : {}),
       ...(trocouMotivo ? { motivoSituacao, classeMotivo } : {}),
     },

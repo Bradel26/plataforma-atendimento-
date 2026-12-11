@@ -24,6 +24,7 @@ describe('numeroDoRev', () => {
     [' REV-7 ', 7],
     ['REV-', null],
     ['ABC-12', null],
+    ['REV-99999999999999999999', null],
     [null, null],
   ])('%s → %s', (codigo, n) => {
     expect(numeroDoRev(codigo)).toBe(n);

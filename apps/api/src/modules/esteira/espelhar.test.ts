@@ -116,3 +116,30 @@ describe('semCamposEspelhados — conciliação num cartão espelhado', () => {
     expect(semCamposEspelhados({ statusComercial: 'Em atendimento', mei: true, origemLead: 'EVENTO' } as Partial<CamposStarlink>)).toEqual({ mei: true });
   });
 });
+
+describe('planejarEspelho — contato registrado na plataforma (manual 4.4)', () => {
+  const d = (s: string) => new Date(`${s}T00:00:00Z`);
+  const dela = (ultimo: string | null) =>
+    cartao({}, { vinculo: { observacoes: null, proximaAcao: 'Ligar (site)', proximaAcaoEm: d('2026-12-20'), ultimoContatoEm: ultimo ? d(ultimo) : null } });
+  const daqui = { data: d('2026-12-11'), proximaAcao: 'Visitar a loja', proximaAcaoEm: d('2026-12-15') };
+
+  it('contato daqui mais novo que o último dela: a ficha fica com ele', () => {
+    const p = planejarEspelho(ponto({}, 'SL_AGUARDANDO'), dela('2026-12-01'), null, daqui);
+    expect(p.vinculo).toMatchObject({ ultimoContatoEm: daqui.data, proximaAcao: 'Visitar a loja', proximaAcaoEm: daqui.proximaAcaoEm });
+  });
+
+  it('mesmo dia: o daqui vale (foi registrado depois de ela copiar)', () => {
+    const p = planejarEspelho(ponto({}, 'SL_AGUARDANDO'), dela('2026-12-11'), null, daqui);
+    expect(p.vinculo.proximaAcao).toBe('Visitar a loja');
+  });
+
+  it('ela registrou depois: o site manda', () => {
+    const p = planejarEspelho(ponto({}, 'SL_AGUARDANDO'), dela('2026-12-12'), null, daqui);
+    expect(p.vinculo).toMatchObject({ ultimoContatoEm: d('2026-12-12'), proximaAcao: 'Ligar (site)' });
+  });
+
+  it('sem contato daqui, cópia fiel do site', () => {
+    const p = planejarEspelho(ponto({}, 'SL_AGUARDANDO'), dela(null), null);
+    expect(p.vinculo).toMatchObject({ ultimoContatoEm: null, proximaAcao: 'Ligar (site)' });
+  });
+});

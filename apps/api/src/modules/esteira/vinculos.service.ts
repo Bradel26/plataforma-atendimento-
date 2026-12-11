@@ -56,6 +56,7 @@ import {
   espelhoAtivo,
   MOTIVO_IMPORTACAO,
   planejarEspelho,
+  type ContatoDaPlataforma,
   planejarImportacao,
   type EntradaDoEspelho,
   type EntradaDeImportacao,
@@ -1170,13 +1171,8 @@ export async function adicionarNota(operacao: Operacao, id: string, textoNota: s
 export async function registrarContato(operacao: Operacao, id: string, input: ContatoInput): Promise<VinculoDetalhe> {
   if (input.responsavelId) await exigirUsuarioDaOrganizacao(input.responsavelId);
   const v = await carregarVisivel(operacao, id);
-  // Cartão espelhado: a rodada seguinte do espelho regravaria próxima ação e último contato
-  // com os do site, e o contato não chega lá. Registra-se no site; o espelho copia o histórico.
-  if (operacao === 'STARLINK' && (await cartaoEspelhado(v.id))) {
-    throw new AppError(409, 'CAMPO_ESPELHADO', 'Este parceiro vem do site de prospecção: registre o contato lá. A plataforma copia em até 30 minutos.', {
-      campos: ['contato'],
-    });
-  }
+  // Cartão espelhado também aceita contato, como no site (manual 4.4): o espelho não desfaz a
+  // próxima ação enquanto este for o contato mais recente (`planejarEspelho`, `contatoDaqui`).
   const agora = new Date();
   const valido = validarContato(input, diaCivil(agora));
   if (!valido.ok) throw new AppError(400, 'CONTATO_INVALIDO', `Corrija: ${valido.faltando.join(', ')}`, { campos: valido.faltando });
@@ -1604,8 +1600,8 @@ export async function espelharVinculo(
 ): Promise<ResultadoDoEspelho> {
   const agora = new Date();
   const usuarioId = usuarioAtualOuNulo()?.id ?? null;
-  const gravacaoDe = (v: VinculoDb): Gravacao => {
-    const plano = planejarEspelho(pontoDoVinculo(v), cartao, responsavelId);
+  const gravacaoDe = (v: VinculoDb, contatoDaqui: ContatoDaPlataforma | null = null): Gravacao => {
+    const plano = planejarEspelho(pontoDoVinculo(v), cartao, responsavelId, contatoDaqui);
     return {
       usuarioId,
       movimento: plano.movimento
@@ -1626,11 +1622,17 @@ export async function espelharVinculo(
   if (alvo) {
     const v = await prisma.credenciamento.findFirst({ where: { id: alvo.credenciamentoId, operacao: 'STARLINK' }, include: inclusao });
     if (!v) throw notFound('Cartão do espelho não encontrado');
+    // Contato registrado aqui que ainda não chegou ao site: a ficha fica com ele (planejarEspelho).
+    const contatoDaqui = await prisma.credenciamentoContato.findFirst({
+      where: { credenciamentoId: v.id, idSiteAntigo: null },
+      orderBy: [{ data: 'desc' }, { criadoEm: 'desc' }],
+      select: { data: true, proximaAcao: true, proximaAcaoEm: true },
+    });
     // Cidade/UF da ficha dela no contato e na conta (a UF do contato costuma vir do DDD do telefone).
     const noContato = enderecoDoEspelho({ cidade: v.contato.cidade, uf: v.contato.uf }, cartao.parceiro);
     const naConta = v.conta ? enderecoDoEspelho({ cidade: v.conta.cidade, uf: v.conta.uf }, cartao.parceiro) : {};
     const g: Gravacao = {
-      ...gravacaoDe(v),
+      ...gravacaoDe(v, contatoDaqui),
       auditoriaExtra: (Object.keys(noContato) as Array<'cidade' | 'uf'>).map((campo) => ({ campo, de: v.contato[campo], para: noContato[campo]! })),
     };
     const reativar = v.arquivadoEm != null;

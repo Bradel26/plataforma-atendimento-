@@ -51,7 +51,8 @@ export function ContatosVinculo({
   const [errosReagendar, setErrosReagendar] = useState<string[]>([]);
 
   const vencida = !!detalhe.proximaAcaoEm && detalhe.proximaAcaoEm < hoje;
-  // Cartão do site de prospecção: a próxima ação vem de lá (a API recusa a edição aqui).
+  // Cartão do site de prospecção: reagendar/remover direto é recusado (o espelho desfaria);
+  // registrar contato vale, como no site, e o espelho respeita o contato mais recente daqui.
   const acaoDoSite = detalhe.espelhado;
 
   const registrar = async () => {
@@ -166,7 +167,7 @@ export function ContatosVinculo({
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-100 px-3 py-2 text-slate-700">
-          <span>Sem próxima ação agendada.{leitura || acaoDoSite ? '' : ' Registre um contato ou agende o próximo passo.'}</span>
+          <span>Sem próxima ação agendada.{leitura ? '' : acaoDoSite ? ' Registre um contato com o próximo passo.' : ' Registre um contato ou agende o próximo passo.'}</span>
           {!leitura && !acaoDoSite && (
             <Button variante="neutro" tamanho="sm" disabled={ocupado} onClick={abrirReagendar}>
               Agendar
@@ -209,7 +210,7 @@ export function ContatosVinculo({
         </form>
       )}
 
-      {!leitura && !acaoDoSite && (
+      {!leitura && (
         <form
           className="flex flex-col gap-3"
           noValidate

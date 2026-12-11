@@ -142,9 +142,12 @@ export const ROTULO_TIPO_HISTORICO: Record<TipoHistoricoEsteira, string> = {
 
 /** Aviso da ficha de um cartão espelhado (o mesmo texto do 409 `CAMPO_ESPELHADO` da API). */
 export const AVISO_ESPELHO = 'Este dado vem do site de prospecção: altere lá, a plataforma copia em até 30 minutos.';
-/** Cartão espelhado: contato e próxima ação se registram no site (a rodada seguinte desfaria o daqui). */
+/**
+ * Cartão espelhado: o contato se registra aqui também (como no site), mas não sobe para o
+ * site; a próxima ação dele vale enquanto ele for o contato mais recente.
+ */
 export const AVISO_CONTATO_ESPELHO =
-  'Este parceiro vem do site de prospecção: registre o contato e a próxima ação lá. A plataforma copia o histórico em até 30 minutos.';
+  'Este parceiro vem do site de prospecção. O contato registrado aqui fica na plataforma (não vai para o site) e a próxima ação dele vale enquanto for o contato mais recente. Para só mudar a data, registre um contato.';
 
 /** Campo travado na ficha: cartão espelhado e campo que o espelho grava. */
 export function travadoPeloEspelho(detalhe: Pick<VinculoDetalhe, 'espelhado'>, estrutura: Pick<EstruturaEsteira, 'camposEspelhados'>, nome: string): boolean {
