@@ -74,8 +74,15 @@ const insensitive = (valor: string) => ({ contains: valor, mode: 'insensitive' a
  * Nome do contato/conta e cidade; com ≥ 3 dígitos, também CNPJ, CPF e telefone normalizado.
  * Na Starlink, também ID VSM e código REV (trecho: "452" acha "REV-452", como no site de prospecção).
  */
+/** "REV452", "rev 452" e "Rev-452" viram o código gravado, "REV-452". */
+export function codigoRevDaBusca(busca: string): string | null {
+  const n = /^rev\W*(\d+)$/i.exec(busca.trim())?.[1];
+  return n ? `REV-${n}` : null;
+}
+
 function condicaoDeBusca(busca: string, operacao: Operacao): Where {
   const digitos = busca.replace(/\D/g, '');
+  const rev = codigoRevDaBusca(busca);
   return {
     OR: [
       { contato: { nome: insensitive(busca) } },
@@ -83,7 +90,11 @@ function condicaoDeBusca(busca: string, operacao: Operacao): Where {
       { contato: { cidade: insensitive(busca) } },
       { conta: { is: { cidade: insensitive(busca) } } },
       ...(operacao === 'STARLINK'
-        ? [{ starlink: { is: { idVsm: insensitive(busca) } } }, { starlink: { is: { codigoRev: insensitive(busca) } } }]
+        ? [
+            { starlink: { is: { idVsm: insensitive(busca) } } },
+            { starlink: { is: { codigoRev: insensitive(busca) } } },
+            ...(rev ? [{ starlink: { is: { codigoRev: { equals: rev, mode: 'insensitive' as const } } } }] : []),
+          ]
         : []),
       ...(digitos.length >= MIN_DIGITOS_BUSCA
         ? [

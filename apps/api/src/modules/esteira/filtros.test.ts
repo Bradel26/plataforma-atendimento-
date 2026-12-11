@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { FILTROS_ESPECIFICOS, codificarCursor, decodificarCursor, parseFiltros, whereDepoisDoCursor, whereDosFiltros } from './filtros';
+import { FILTROS_ESPECIFICOS, codificarCursor, codigoRevDaBusca, decodificarCursor, parseFiltros, whereDepoisDoCursor, whereDosFiltros } from './filtros';
+
+describe('codigoRevDaBusca', () => {
+  it('REV452, rev 452 e Rev-452 viram REV-452; o resto não é código', () => {
+    expect(codigoRevDaBusca('REV452')).toBe('REV-452');
+    expect(codigoRevDaBusca('rev 452')).toBe('REV-452');
+    expect(codigoRevDaBusca('Rev-452')).toBe('REV-452');
+    expect(codigoRevDaBusca('452')).toBeNull();
+    expect(codigoRevDaBusca('revenda')).toBeNull();
+  });
+});
 
 const agora = new Date('2026-10-23T12:00:00Z');
 const DIA = 86_400_000;
