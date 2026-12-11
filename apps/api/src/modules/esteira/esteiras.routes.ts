@@ -14,8 +14,10 @@ import { estruturaDaEsteira, kanban, kanbanColuna, lista } from './consultas.ser
 import {
   configEtapaSchema,
   contatoSchema,
+  cadastroEmpresaSchema,
   criarVinculoSchema,
   editarVinculoSchemas,
+  filialContaSchema,
   exportarCorpoSchema,
   exportarQuerySchema,
   importarCorpoSchema,
@@ -27,8 +29,10 @@ import {
   vencidasQuerySchema,
   vendedorSchema,
   type ConfigEtapaInput,
+  type CadastroEmpresaInput,
   type ContatoInput,
   type ExportarCorpo,
+  type FilialContaInput,
   type ExportarQuery,
   type KanbanColunaQuery,
   type KanbanQuery,
@@ -44,12 +48,16 @@ import { funilDaOperacao, periodoDosFiltros } from './funil';
 import { LIMITE_IMPORTACAO_BYTES, exportar, importar } from './planilhas.service';
 import {
   adicionarNota,
+  adicionarFilialConta,
   criarVinculo,
+  editarCadastroEmpresa,
   editarCampos,
   excluirContato,
   inativarVendedor,
   moverVinculo,
   obterVinculo,
+  listarFiliaisConta,
+  removerFilialConta,
   registrarContato,
   salvarVendedor,
 } from './vinculos.service';
@@ -341,6 +349,32 @@ esteirasRoutes.delete(
   asyncHandler(async (req, res) => {
     res.json({ vinculo: await excluirContato(res.locals.operacao, param(req, 'id'), param(req, 'contatoId')) });
   }),
+);
+
+esteirasRoutes.get(
+  '/:operacao/vinculos/:id/filiais',
+  exigirOperacao('LEITURA'),
+  asyncHandler(async (req, res) => res.json(await listarFiliaisConta(res.locals.operacao, param(req, 'id')))),
+);
+
+esteirasRoutes.post(
+  '/:operacao/vinculos/:id/filiais',
+  exigirOperacao('EDICAO'),
+  validateBody(filialContaSchema),
+  asyncHandler(async (req, res) => res.status(201).json(await adicionarFilialConta(res.locals.operacao, param(req, 'id'), req.body as FilialContaInput))),
+);
+
+esteirasRoutes.delete(
+  '/:operacao/vinculos/:id/filiais/:filialId',
+  exigirOperacao('EDICAO'),
+  asyncHandler(async (req, res) => res.json(await removerFilialConta(res.locals.operacao, param(req, 'id'), param(req, 'filialId')))),
+);
+
+esteirasRoutes.patch(
+  '/:operacao/vinculos/:id/empresa',
+  exigirOperacao('EDICAO'),
+  validateBody(cadastroEmpresaSchema),
+  asyncHandler(async (req, res) => res.json({ vinculo: await editarCadastroEmpresa(res.locals.operacao, param(req, 'id'), req.body as CadastroEmpresaInput) })),
 );
 
 esteirasRoutes.put(

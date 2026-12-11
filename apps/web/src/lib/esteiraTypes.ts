@@ -173,6 +173,17 @@ export type VinculoResumo = {
     telefone: string | null;
     cidade: string | null;
     uf: string | null;
+    logradouro?: string | null;
+    numero?: string | null;
+    complemento?: string | null;
+    bairro?: string | null;
+    cep?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    nomeFantasia?: string | null;
+    inscricaoEstadual?: string | null;
+    email?: string | null;
+    site?: string | null;
   };
   responsavel: { id: string; nome: string } | null;
   etapa: { chave: ChaveEtapa | null; nome: string; tipo: TipoEtapa; diasParado: number | null };
@@ -308,6 +319,7 @@ export type ContatoVinculo = {
   proximaAcao: string | null;
   proximaAcaoEm: string | null;
   autorId: string | null;
+  responsavelId?: string | null;
   criadoEm: string;
 };
 

@@ -295,9 +295,9 @@ const especificasStarlink: Definicao[] = [
  */
 function colunasDoSite(): ColunaDeCampo[] {
   const ler = (c: ColunaDeCampo): ColunaDeCampo => ({ ...c, editavel: false });
-  const texto = (chave: string, rotulo: string, padrao = false) => ler({ chave, rotulo, tipo: 'texto', padrao });
-  const numero = (chave: string, rotulo: string) => ler({ chave, rotulo, tipo: 'numero' });
-  const data = (chave: string, rotulo: string) => ler({ chave, rotulo, tipo: 'data' });
+  const texto = (chave: string, rotulo: string, padrao = false) => ({ chave, rotulo, tipo: 'texto' as const, padrao });
+  const numero = (chave: string, rotulo: string) => ({ chave, rotulo, tipo: 'numero' as const });
+  const data = (chave: string, rotulo: string) => ler({ chave, rotulo, tipo: 'data', padrao: false });
   return [
     texto('statusComercial', 'Status comercial', true),
     texto('statusVsm', 'Status VSM'),
@@ -323,7 +323,7 @@ function colunasDoSite(): ColunaDeCampo[] {
     texto('respTelefone', 'Contato: telefone'),
     texto('respWhatsapp', 'Contato: WhatsApp'),
     texto('respEmail', 'Contato: e-mail'),
-    texto('responsavelTexto', 'Responsável no site'),
+    ler(texto('responsavelTexto', 'Responsável no site')),
     data('dataLead', 'Data do lead'),
     data('dataApresentacao', 'Data da apresentação'),
     data('dataInteresse', 'Data do interesse'),

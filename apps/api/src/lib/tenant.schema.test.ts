@@ -75,6 +75,7 @@ const FILHAS: Record<string, string> = {
   // (conta, lead ou oportunidade), que ja carrega a organizacao e passou pela
   // politica de visibilidade antes de qualquer leitura ou escrita de valor.
   ValorCampoCustomizadoConta: 'Account',
+  AccountFilial: 'Account',
   ValorCampoCustomizadoLead: 'Lead',
   ValorCampoCustomizadoOportunidade: 'Opportunity',
   // Rastreio de proposta gerada (painel do vendedor): mesma logica da trilha de

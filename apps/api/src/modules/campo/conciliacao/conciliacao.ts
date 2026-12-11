@@ -17,6 +17,7 @@ export type FichaConciliacao = {
   cnpj: string | null;
   /** ID VSM do cartão (vem do espelho); compara só os dígitos iniciais, como o site dela. */
   idVsm: string | null;
+  origemContato?: string | null;
   /** Campos Starlink preenchidos: desempata quem fica. */
   camposPreenchidos: number;
   /** Nome da conta, razão social, nome fantasia e nome do contato (os que existirem). */
@@ -31,6 +32,8 @@ export type FichaConciliacao = {
   /** Etapa de saída (perdido/desistiu). */
   etapaSaida: boolean;
   ultimaInteracaoEm: Date;
+  /** Cadastro do cartão (usado como último critério do mestre sugerido). */
+  criadoEm?: Date;
 };
 
 export type SinalConciliacao = 'idVsm' | 'idVsmDiferente' | 'contato' | 'cpf' | 'nome' | 'nomeFantasia' | 'telefone' | 'cidade' | 'uf' | 'email' | 'cnpjDiferente';
@@ -193,6 +196,16 @@ export function pontuar(a: FichaConciliacao, b: FichaConciliacao): Pontuacao {
  * cartão com CNPJ não perde o andamento registrado no outro.
  */
 export function escolherPrincipal(a: FichaConciliacao, b: FichaConciliacao): string {
+  const origemA = normalizar(a.origemContato);
+  const origemB = normalizar(b.origemContato);
+  const formularioA = origemA.includes('formulario');
+  const formularioB = origemB.includes('formulario');
+  if (formularioA !== formularioB) return formularioA ? a.id : b.id;
+  const vsmA = normalizarIdVsm(a.idVsm).length > 0;
+  const vsmB = normalizarIdVsm(b.idVsm).length > 0;
+  if (vsmA !== vsmB) return vsmA ? b.id : a.id;
+  if (a.criadoEm && b.criadoEm && a.criadoEm.getTime() !== b.criadoEm.getTime()) return a.criadoEm < b.criadoEm ? a.id : b.id;
+  // Compatibilidade para cartões anteriores à identificação de origem/data no payload.
   if (a.etapaSaida !== b.etapaSaida) return a.etapaSaida ? b.id : a.id;
   const temA = digitos(a.cnpj).length > 0;
   const temB = digitos(b.cnpj).length > 0;

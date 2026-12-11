@@ -357,12 +357,23 @@ export function ProdutividadeView({ podeAbrirCartao }: { podeAbrirCartao: boolea
         </Painel>
       </div>
 
-      <p className="text-[12.5px] text-slate-500">
-        O funil pré-venda → processamento → elegível → habilitação continua no relatório da Starlink:{' '}
-        <a href={POWER_BI_FUNIL} target="_blank" rel="noopener noreferrer" className="font-medium text-sky-700 hover:underline">
-          abrir no Power BI ↗
-        </a>
-      </p>
+      <details className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">
+          Funil pré-venda → processamento → elegível → habilitação (Power BI)
+        </summary>
+        <div className="border-t border-slate-200 p-3">
+          <iframe
+            title="Funil de pré-venda Starlink no Power BI"
+            src={POWER_BI_FUNIL}
+            className="h-[min(75vh,850px)] min-h-[480px] w-full rounded-lg border-0"
+            loading="lazy"
+            allowFullScreen
+          />
+          <a href={POWER_BI_FUNIL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-medium text-sky-700 hover:underline">
+            Abrir em nova aba ↗
+          </a>
+        </div>
+      </details>
     </div>
   );
 }

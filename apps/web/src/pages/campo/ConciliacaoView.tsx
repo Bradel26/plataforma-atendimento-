@@ -75,9 +75,15 @@ export function ConciliacaoView() {
   };
 
   const recusar = async (p: ParConciliacao) => {
+    const observacao = window.prompt('Por que estes cadastros são de parceiros diferentes?');
+    if (observacao === null) return;
+    if (!observacao.trim()) {
+      mostrar('erro', 'Informe o motivo para recusar este par');
+      return;
+    }
     setOcupado(p.chave);
     try {
-      await api.post('/campo/conciliacao/recusar', { a: p.a.id, b: p.b.id });
+      await api.post('/campo/conciliacao/recusar', { a: p.a.id, b: p.b.id, observacao: observacao.trim() });
       setDados((d) => (d ? { ...d, pares: d.pares.filter((x) => x.chave !== p.chave) } : d));
       mostrar('sucesso', 'Marcado como parceiros diferentes; o par não volta à lista');
     } catch (e) {

@@ -54,6 +54,14 @@ function etiquetasDe(l: VinculoLinha, rotuloDe: RotuloDe): Array<{ tom: Tom; tex
   if (potencial) lista.push({ tom: 'ambar', texto: `Potencial ${potencial}` });
   if (v.vsm === true) lista.push({ tom: 'azul', texto: 'VSM' });
   if (v.prontoVenda === true) lista.push({ tom: 'verde', texto: 'Pronto para vender' });
+  const situacaoCadastro = typeof v.situacaoCadastro === 'string' ? v.situacaoCadastro : null;
+  if (situacaoCadastro) {
+    const rotulo = rotuloDe('situacaoCadastro', situacaoCadastro) ?? situacaoCadastro;
+    const tomSituacao: Tom = situacaoCadastro === 'PRONTO' ? 'verde' : ['INAPTO_CNAE'].includes(situacaoCadastro) ? 'vermelho' : ['NAO_CADASTRADO', 'CHAVE_PIX'].includes(situacaoCadastro) ? 'ambar' : 'azul';
+    lista.push({ tom: tomSituacao, texto: rotulo });
+  }
+  const pendenciaDoSite = typeof v.pendenciaVsm === 'string' ? v.pendenciaVsm.trim() : '';
+  if (pendenciaDoSite) lista.push({ tom: /sem pend[eê]ncia|conclu[ií]d|aprovad/i.test(pendenciaDoSite) ? 'verde' : 'ambar', texto: pendenciaDoSite });
   const pendencia = l.operacao === 'STARLINK' ? pendenciaStarlink(v) : null;
   if (pendencia) lista.push(pendencia);
   if (l.operacao === 'STARLINK') lista.push(...vendasStarlink(v));
@@ -231,6 +239,9 @@ export function AgendaView({ operacao, estrutura, filtros }: PropsDaVisao) {
               </>
             )}
           </p>
+          {dados.total > 0 && dados.contagem.vencidas === 0 && dados.contagem.paraHoje === 0 && dados.contagem.proximas === 0 && dados.contagem.parados === 0 && (
+            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">Tudo em dia 🎉</p>
+          )}
           {estado.tipo === 'todosEncerrados' ? (
             <EmptyState
               titulo="Todos os parceiros desta carteira estão encerrados"

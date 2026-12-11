@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, Field, Input, Select, Textarea } from '../../components/ui';
+import { useAuth } from '../../features/auth/AuthProvider';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { ApiError, api } from '../../lib/api';
@@ -8,6 +9,7 @@ import { avisarFollowUpMudou } from '../../lib/useFollowUpPendentes';
 import { TIPOS_CONTATO_WEB, dataBr, validarReagendamento } from './followUpEsteira';
 import { AVISO_CONTATO_ESPELHO } from './gavetaVinculo';
 import { useNomes } from './useNomes';
+import { useResponsaveis } from './BarraDeFiltros';
 
 /** Dia civil de hoje em Brasília (`AAAA-MM-DD`): limite da data do contato. */
 const hojeBrasilia = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
@@ -32,7 +34,10 @@ export function ContatosVinculo({
   const mostrar = useToast();
   const confirmar = useConfirm();
   const nomes = useNomes(detalhe);
+  const { usuario } = useAuth();
+  const responsaveis = useResponsaveis() ?? [];
   const hoje = hojeBrasilia();
+  const [responsavelId, setResponsavelId] = useState('');
   const [tipo, setTipo] = useState('');
   const [data, setData] = useState(hoje);
   const [resumo, setResumo] = useState('');
@@ -64,11 +69,13 @@ export function ContatosVinculo({
       const r = await api.post<RespostaVinculo>(`${base}/vinculos/${detalhe.id}/contatos`, {
         tipo,
         data,
+        responsavelId: responsavelId || usuario?.id,
         resumo: resumo.trim(),
         proximaAcao: acao.trim(),
         proximaAcaoEm: acaoEm,
       });
       setTipo('');
+      setResponsavelId('');
       setData(hoje);
       setResumo('');
       setAcao('');
@@ -191,6 +198,12 @@ export function ContatosVinculo({
               <Input type="date" value={novaData} onChange={(e) => setNovaData(e.target.value)} />
             </Field>
           </div>
+          <Field label="Responsável pelo contato">
+            <Select value={responsavelId || usuario?.id || ''} onChange={(e) => setResponsavelId(e.target.value)}>
+              {responsaveis.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+              {usuario && !responsaveis.some((u) => u.id === usuario.id) && <option value={usuario.id}>{usuario.nome}</option>}
+            </Select>
+          </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variante="neutro" tamanho="sm" onClick={() => setReagendando(false)}>
               Cancelar
@@ -264,6 +277,7 @@ export function ContatosVinculo({
                     {dataBr(c.data)} · {c.tipo}
                   </b>{' '}
                   <span className="text-slate-500">· {(c.autorId && nomes.get(c.autorId)) ?? 'Usuário'}</span>
+                  {c.responsavelId && <span className="text-slate-500">· Responsável: {nomes.get(c.responsavelId) ?? 'Usuário'}</span>}
                 </span>
                 {!leitura && (
                   <Button variante="neutro" tamanho="sm" aria-label={`Excluir contato de ${dataBr(c.data)}`} onClick={() => excluir(c.id)}>

@@ -28,6 +28,8 @@ export const VALORES_DA_AGENDA = [
   'jaVendeu',
   'vendasVsm',
   'instalacoesVsm',
+  'situacaoCadastro',
+  'pendenciaVsm',
   'dep',
   'vendaLiberada',
 ] as const;

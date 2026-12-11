@@ -4,6 +4,7 @@ import { SkeletonBloco } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import { useTema } from '../../features/tema/TemaProvider';
 import { ApiError, api } from '../../lib/api';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { EstruturaEsteira, VinculoResumo } from '../../lib/esteiraTypes';
 import { DetalheVinculo } from '../esteira/DetalheVinculo';
 import {
@@ -58,7 +59,9 @@ type Caixa = { x: number; y: number; w: number; h: number };
  */
 export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
   const mostrar = useToast();
-  const [filtro, setFiltro] = useState<FiltroMapa>({});
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [filtro, setFiltro] = useState<FiltroMapa>(() => filtroDaUrl(new URLSearchParams(location.search)));
   const [dados, setDados] = useState<RespostaMapa | null>(null);
   const [visaoGeral, setVisaoGeral] = useState<GeoVisaoGeral | null>(null);
   const [geoUf, setGeoUf] = useState<GeoEstado | null>(null);
@@ -67,6 +70,9 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
   const [aberto, setAberto] = useState<VinculoResumo | null>(null);
   const [estrutura, setEstrutura] = useState<EstruturaEsteira | null>(null);
   const [dica, setDica] = useState<Dica | null>(null);
+  const [destaque, setDestaque] = useState<string | null>(null);
+
+  useEffect(() => setFiltro(filtroDaUrl(new URLSearchParams(location.search))), [location.search]);
 
   // Carteira inteira (recarrega sem apagar a tela, ex.: depois de editar um parceiro).
   useEffect(() => {
@@ -108,7 +114,21 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       });
   }, [aberto, estrutura, mostrar]);
 
-  const mudar = useCallback((p: Partial<FiltroMapa>) => setFiltro((f) => ({ ...f, ...p })), []);
+  const salvarUrl = useCallback((f: FiltroMapa) => {
+    const params = new URLSearchParams(location.search);
+    for (const k of CHAVES_FILTRO_URL) params.delete(k);
+    for (const k of CHAVES_FILTRO_URL) {
+      const valor = f[k as keyof FiltroMapa];
+      if (valor !== undefined && valor !== false && valor !== '') params.set(k, String(valor));
+    }
+    navigate({ search: params.toString() ? `?${params}` : '' }, { replace: true });
+  }, [location.search, navigate]);
+  const mudar = useCallback((p: Partial<FiltroMapa>) => {
+    const novo = { ...filtro, ...p };
+    setFiltro(novo);
+    salvarUrl(novo);
+  }, [filtro, salvarUrl]);
+  const limpar = useCallback(() => { setFiltro({}); salvarUrl({}); }, [salvarUrl]);
   const abrir = (m: MarcadorMapa) => podeAbrirCartao && setAberto(resumoParaAbrir(m.id, m.nome));
 
   const todos = dados?.marcadores ?? [];
@@ -148,7 +168,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
         titulo="Filtros"
         acao={
           temFiltro ? (
-            <button type="button" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400" onClick={() => setFiltro({})}>
+            <button type="button" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400" onClick={limpar}>
               limpar
             </button>
           ) : undefined
@@ -298,6 +318,7 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
               mudar(filtro.uf === uf && filtro.microrregiao === mr ? { microrregiao: undefined } : { uf, microrregiao: mr })
             }
             aoClicarParceiro={abrir}
+            destaque={destaque}
           />
         )}
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
@@ -332,17 +353,9 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       <div className="lg:col-span-2 2xl:col-span-3">
         <Cartao
           titulo={`Empresas (${daLista.length})`}
-          acao={
-            <Input
-              type="search"
-              placeholder="Buscar nome, CNPJ, REV, cidade, telefone…"
-              value={filtro.busca ?? ''}
-              onChange={(e) => mudar({ busca: e.target.value || undefined })}
-              className="w-72 max-w-full"
-            />
-          }
+          acao={<div className="flex flex-wrap gap-2"><a className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium" href="/api/campo/modelo">Baixar modelo 40 colunas</a><Input type="search" placeholder="Buscar nome, CNPJ, REV, cidade, telefone…" value={filtro.busca ?? ''} onChange={(e) => mudar({ busca: e.target.value || undefined })} className="w-72 max-w-full" /><Button variante="neutro" tamanho="sm" disabled={!daLista.length} onClick={() => baixarCsvMapa(daLista)}>Exportar CSV</Button></div>}
         >
-          <ListaDeParceiros itens={daLista} podeAbrir={podeAbrirCartao} aoAbrir={abrir} />
+          <ListaDeParceiros itens={daLista} podeAbrir={podeAbrirCartao} aoAbrir={abrir} aoDestacar={setDestaque} />
         </Cartao>
       </div>
 
@@ -372,6 +385,24 @@ export function MapaView({ podeAbrirCartao }: { podeAbrirCartao: boolean }) {
       )}
     </div>
   );
+}
+
+const CHAVES_FILTRO_URL = ['uf','microrregiao','segmento','status','potencial','pendencia','situacaoCadastro','vendeu','responsavel','canal','soProntos','soPotenciais','soTelecom','busca'] as const;
+function filtroDaUrl(p: URLSearchParams): FiltroMapa {
+  const f: FiltroMapa = {};
+  for (const k of CHAVES_FILTRO_URL) {
+    const v = p.get(k); if (!v) continue;
+    if (k === 'soProntos' || k === 'soPotenciais' || k === 'soTelecom') { if (v === 'true') f[k] = true; continue; }
+    if (k === 'vendeu') { if (v === 'sim' || v === 'nao') f.vendeu = v; continue; }
+    if (k === 'pendencia') { f.pendencia = v as PendenciaSite; continue; }
+    (f as Record<string, unknown>)[k] = v;
+  }
+  return f;
+}
+function baixarCsvMapa(itens: MarcadorMapa[]) {
+  const linhas = [['Empresa','CNPJ','Código REV','Cidade','UF','Microrregião','Segmento','Potencial','Status comercial','Telefone','Responsável'], ...itens.map(m => [m.nome,m.cnpj ?? '',m.codigoRev ?? '',m.cidade,m.uf,m.microrregiao,m.segmento ?? '',m.faixa ?? '',m.status ?? '',m.telefone ?? '',m.responsavelSite ?? m.responsavel ?? ''])];
+  const csv = '\uFEFF' + linhas.map(l => l.map(v => `"${String(v).replaceAll('"','""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'mapa-starlink.csv'; a.click(); URL.revokeObjectURL(a.href);
 }
 
 function Cartao({ titulo, subtitulo, acao, children }: { titulo: string; subtitulo?: string; acao?: ReactNode; children: ReactNode }) {
@@ -576,7 +607,7 @@ function Indicadores({
   );
 }
 
-function ListaDeParceiros({ itens, podeAbrir, aoAbrir }: { itens: MarcadorMapa[]; podeAbrir: boolean; aoAbrir: (m: MarcadorMapa) => void }) {
+function ListaDeParceiros({ itens, podeAbrir, aoAbrir, aoDestacar }: { itens: MarcadorMapa[]; podeAbrir: boolean; aoAbrir: (m: MarcadorMapa) => void; aoDestacar: (id: string | null) => void }) {
   if (!itens.length) return <EmptyState titulo="Nenhuma empresa para os filtros atuais" descricao="Mude ou limpe os filtros para ver mais empresas." />;
   return (
     <div className="overflow-x-auto">
@@ -597,6 +628,8 @@ function ListaDeParceiros({ itens, podeAbrir, aoAbrir }: { itens: MarcadorMapa[]
             <tr
               key={m.id}
               onClick={() => aoAbrir(m)}
+              onMouseEnter={() => aoDestacar(m.id)}
+              onMouseLeave={() => aoDestacar(null)}
               className={podeAbrir ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60' : undefined}
             >
               <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100">
@@ -646,6 +679,7 @@ function Desenho({
   aoDica,
   aoClicarRegiao,
   aoClicarParceiro,
+  destaque,
 }: {
   chave: string;
   geo: GeoVisaoGeral | GeoEstado;
@@ -657,6 +691,7 @@ function Desenho({
   aoDica: (d: Dica | null) => void;
   aoClicarRegiao: (uf: string, microrregiao: string) => void;
   aoClicarParceiro: (m: MarcadorMapa) => void;
+  destaque: string | null;
 }) {
   const inicial = useMemo<Caixa>(() => ({ x: 0, y: 0, w: geo.w, h: geo.h }), [geo]);
   const [caixa, setCaixa] = useState<Caixa>(inicial);
@@ -739,6 +774,7 @@ function Desenho({
 
   return (
     <div ref={quadro} className="relative overflow-hidden bg-white dark:bg-slate-900">
+      <button type="button" className="absolute right-3 top-3 z-10 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow hover:bg-slate-50" onClick={() => setCaixa(inicial)} title="Enquadrar todos os pontos">⤢ Enquadrar</button>
       <svg
         ref={svg}
         role="img"
@@ -804,7 +840,7 @@ function Desenho({
                 key={m.id}
                 cx={pos[0]}
                 cy={pos[1]}
-                r={2.9 * px}
+                r={(m.id === destaque ? 5 : 2.9) * px}
                 fill={m.cor}
                 stroke={escuro ? '#0e141c' : '#fff'}
                 strokeWidth={0.8}

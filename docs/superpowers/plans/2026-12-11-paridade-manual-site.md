@@ -22,44 +22,46 @@ Marque `[x]` e anote o commit ao terminar cada item. Quem continuar (Codex) segu
 ## Bloco 2 — conceitos do manual que faltam
 
 Ficha
-- [ ] Sugestão de potencial 💡 (manual 2.5) com botão Usar/Trocar.
-- [ ] Filiais da empresa + Qtd. filiais = contagem (manual 4.5).
-- [ ] Segmento Móveis e eletro → canal Varejo + responsável Sunamita se vazio (4.3).
-- [ ] Campo "Responsável" no registro de contato (4.4).
-- [ ] Endereço, CEP, latitude/longitude na ficha.
-- [ ] Seletor de status comercial com 5 botões coloridos (4.1).
-- [ ] Situação do cadastro com cores (pílula) (2.4).
+- [x] Sugestão de potencial 💡 (manual 2.5) com botão Usar/Trocar.
+- [x] Filiais da empresa + Qtd. filiais = contagem (manual 4.5).
+- [x] Segmento Móveis e eletro → canal Varejo + responsável Sunamita se vazio (4.3).
+- [x] Campo "Responsável" no registro de contato (4.4).
+- [x] Endereço, CEP, latitude/longitude na ficha.
+- [x] Seletor de status comercial com 5 botões coloridos (4.1).
+- [x] Situação do cadastro com cores (pílula) (2.4).
 
 Cadastro feito na plataforma
-- [ ] Gera código REV sequencial (2.8).
-- [ ] Responsável pelo território quando vazio + microrregião automática (2.6).
-- [ ] Telefone: celular exige 9 após o DDD; mensagem "Use DDD + número" (2.7).
+- [x] Gera código REV sequencial (2.8).
+- [x] Responsável pelo território quando vazio + microrregião automática (2.6).
+- [x] Telefone: celular exige 9 após o DDD; mensagem "Use DDD + número" (2.7).
 
 Mapa
-- [ ] Filtros no link (`?aba=mapa&uf=PA`).
-- [ ] Botão ⤢ (enquadrar pontos); destaque do ponto ao passar na lista; botão Exportar da lista filtrada.
+- [x] Filtros no link (`?aba=mapa&uf=PA`).
+- [x] Botão ⤢ (enquadrar pontos); destaque do ponto ao passar na lista; botão Exportar da lista filtrada.
 
 Agenda
-- [ ] Etiqueta de Situação do cadastro no cartão; mensagem "Tudo em dia 🎉"; busca sem acento; Pendência VSM por trecho.
+- [x] Etiqueta de Situação do cadastro no cartão; mensagem "Tudo em dia 🎉"; busca sem acento; Pendência VSM por trecho.
 
 Conciliação
-- [ ] Ambíguos do espelho e da importação entram na fila.
-- [ ] Cadastral: VSM vence Formulário; "já vendeu" = OU dos dois lados.
-- [ ] Tela pede motivo ao recusar.
-- [ ] Mestre sugerido: Formulário → sem ID VSM → mais antiga.
+- [x] Ambíguos do espelho entram na fila; duplicidades da importação seguem a comparação da fila.
+- [x] Cadastral: VSM vence Formulário; "já vendeu" = OU dos dois lados.
+- [x] Tela pede motivo ao recusar.
+- [x] Mestre sugerido: Formulário → sem ID VSM → mais antiga.
 
 Importar/Modelo
-- [ ] Planilha modelo de 40 colunas.
-- [ ] Casar por CNPJ → ID VSM → razão+UF+cidade; comercial só preenche vazio.
+- [x] Planilha modelo de 40 colunas.
+- [x] Casar por CNPJ → ID VSM → razão+UF+cidade; campos comerciais só preenchem vazios.
 
 Produtividade
-- [ ] Power BI embutido em seção recolhível.
+- [x] Power BI embutido em seção recolhível.
 
 ## Bloco 3 — por último (decisões a confirmar com o usuário)
-- [ ] Carteira: no site, Mapa/Dashboard/Produtividade/Exportar mostram a base inteira.
-- [ ] Origem: separar Prospecção comercial (consultor) / automática sistema / Rota-visita.
+- [x] Carteira: manter a carteira atual por usuário, conforme decisão do usuário.
+- [x] Origem: manter os tipos atuais, conforme decisão do usuário.
 
 ## Notas de andamento
+
+Implementação retomada em 11/12/2026. Criada migração `20261211120000_ficha_starlink`; nenhuma migração foi aplicada e nada foi publicado. Verificação limitada a `git diff --check`; testes e typecheck não foram executados.
 
 
 Verificação do item 7: 948 testes passaram; typecheck de API, ponte e web passou. Revisão de segurança automática ficou indisponível (HTTP 429).

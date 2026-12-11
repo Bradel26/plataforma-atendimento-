@@ -15,7 +15,7 @@ import { efeitosDeEntradaTim, type CamposTim } from './tim';
 
 /** Uma linha já validada da planilha (ver `validarLinha`), com o responsável resolvido. */
 export type EntradaDeImportacao = {
-  parceiro: { cnpj?: string; cpf?: string; telefone?: string; nome?: string; cidade?: string; uf?: string };
+  parceiro: { cnpj?: string; cpf?: string; telefone?: string; nome?: string; cidade?: string; uf?: string; idVsm?: string };
   etapa?: ChaveEtapa;
   /** Omitido: não informado (mantém o atual). */
   responsavelId?: string;
@@ -45,6 +45,11 @@ export type PlanoDeImportacao<E extends EstagioDoPlano> = {
 };
 
 export const MOTIVO_IMPORTACAO = 'Importação por planilha';
+
+const CAMPOS_COMERCIAIS_SO_VAZIOS: ReadonlyArray<keyof CamposStarlink> = [
+  'statusComercial', 'canal', 'prioridade', 'interesseParceiro', 'capacidadeVendasMes', 'faixaPotencial',
+  'jaVendeu', 'jaStarlink', 'expAntenas', 'equipeTecnica', 'lojaFisica', 'qtdFiliais', 'possuiEstoque', 'produtos',
+];
 
 const proibido = (mensagem: string) => new AppError(400, 'TRANSICAO_PROIBIDA', mensagem);
 
@@ -79,7 +84,9 @@ export function planejarImportacao<E extends EstagioDoPlano>(
   }
 
   const antes = p.starlink;
-  let depois = aplicarTravas(antes, semIndefinidos(entrada.campos as Partial<CamposStarlink>));
+  const patch = semIndefinidos(entrada.campos as Partial<CamposStarlink>);
+  for (const campo of CAMPOS_COMERCIAIS_SO_VAZIOS) if (antes[campo] != null) delete patch[campo];
+  let depois = aplicarTravas(antes, patch);
   if (entrada.etapa && derivarEtapaStarlink(depois) !== entrada.etapa) {
     const pedida = entrada.etapa as ChaveStarlink;
     try {

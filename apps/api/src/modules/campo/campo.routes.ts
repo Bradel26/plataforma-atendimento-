@@ -9,6 +9,7 @@ import { redis } from '../../lib/redis';
 import { organizacaoAtual } from '../../lib/tenant';
 import { requireModulo } from '../../lib/modulos';
 import { z } from 'zod';
+import ExcelJS from 'exceljs';
 import { acessoDoUsuarioAtual, resolverAcesso } from '../esteira/acesso';
 import { limparCachesNasGravacoes } from '../esteira/cachesDaEsteira';
 import { parseFiltros } from '../esteira/filtros';
@@ -49,11 +50,27 @@ export const campoRoutes = Router();
 campoRoutes.use(requireAuth);
 campoRoutes.use(requireModulo('campo'));
 
+const COLUNAS_MODELO_STARLINK = [
+  'Razão social','Nome fantasia','CNPJ','Inscrição estadual','Telefone comercial','WhatsApp','E-mail comercial','Site/Instagram','Endereço','CEP','Cidade','UF','Microrregião','Latitude','Longitude',
+  'Responsável (nome)','Responsável (cargo)','Responsável (telefone)','Responsável (WhatsApp)','Responsável (email)','Segmento','Produtos','Trabalha com telecom?','Equipe técnica?','Experiência com antenas?','Já vende Starlink?','Loja física?','Possui estoque?','Qtd. filiais','Capacidade vendas/mês','Faixa potencial','Já fez venda?','Interesse','Origem contato','Canal','Responsável interno','Prioridade','Status comercial','ID VSM','Observações',
+];
 const exigirStarlink: RequestHandler = asyncHandler(async (_req, _res, next) => {
   const acesso = await acessoDoUsuarioAtual();
   if (!acesso.STARLINK) throw forbidden('Você não tem acesso à operação Starlink');
   next();
 });
+
+campoRoutes.get('/modelo', exigirStarlink, asyncHandler(async (_req, res) => {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('Modelo Starlink');
+  sheet.addRow(COLUNAS_MODELO_STARLINK).font = { bold: true };
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  sheet.columns = COLUNAS_MODELO_STARLINK.map((h) => ({ width: Math.min(34, Math.max(14, h.length + 2)) }));
+  const buffer = Buffer.from(await book.xlsx.writeBuffer());
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="modelo-importacao-starlink.xlsx"');
+  res.send(buffer);
+}));
 
 /** Parceiros Starlink por microrregião (PA, TO, MA, GO), com os filtros da query (`ufs`, `etapas`...). */
 campoRoutes.get(
@@ -107,7 +124,7 @@ const exigirGestaoStarlink: RequestHandler[] = [
 
 const obs = z.string().trim().max(500).optional().transform((v) => (v ? v : null));
 const fundirSchema = z.object({ principalId: z.string().min(1), absorvidoId: z.string().min(1), observacao: obs });
-const recusarSchema = z.object({ a: z.string().min(1), b: z.string().min(1), observacao: obs });
+const recusarSchema = z.object({ a: z.string().min(1), b: z.string().min(1), observacao: z.string().trim().min(1, 'Informe o motivo da recusa').max(500) });
 
 campoRoutes.get(
   '/conciliacao',

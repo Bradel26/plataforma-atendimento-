@@ -30,6 +30,7 @@ import { ufDoTelefone } from '../../lib/ddd';
 import { numeroNormalizado } from '../channels/whatsapp.modo';
 import { estagioIniciaCiclo } from '../crm/cicloParceiro';
 import { camposDeFichaNovaStarlink } from './fichaNovaStarlink';
+import { responsavelDoTerritorio } from '../campo/prospeccao/territorio';
 import { dataDoDia, diaCivil, diaDaData, maiorData, validarContato } from './followup';
 import { iniciarCiclos } from '../crm/cicloParceiro.service';
 import { diasDesde } from '../crm/esteira';
@@ -46,7 +47,7 @@ import {
   type Diferenca,
 } from './auditoria';
 import { ETAPAS, MOTIVOS_PERDA, chaveConhecida, etapa, type ChaveEtapa, type ChaveStarlink, type ChaveTim } from './catalogo';
-import type { CriarVinculoInput } from './esteiras.schemas';
+import type { CadastroEmpresaInput, CriarVinculoInput, FilialContaInput } from './esteiras.schemas';
 import {
   MOTIVO_ESPELHO,
   camposEspelhadosNaEdicao,
@@ -109,7 +110,7 @@ const estagioSelect = { id: true, nome: true, chave: true, tipoEtapa: true, dias
 /** O que a leitura do vínculo carrega (card, linha e detalhe montam a partir disto). */
 export const inclusao = {
   contato: { select: { id: true, nome: true, telefone: true, cpf: true, cidade: true, uf: true } },
-  conta: { select: { id: true, nome: true, cnpj: true, cidade: true, uf: true } },
+  conta: { select: { id: true, nome: true, cnpj: true, nomeFantasia: true, inscricaoEstadual: true, telefone: true, email: true, site: true, logradouro: true, numero: true, complemento: true, bairro: true, cep: true, cidade: true, uf: true, latitude: true, longitude: true } },
   estagio: { select: estagioSelect },
   estagioAntesDaSaida: { select: { chave: true } },
   responsavel: { select: { id: true, nome: true } },
@@ -133,6 +134,17 @@ export type VinculoResumo = {
     telefone: string | null;
     cidade: string | null;
     uf: string | null;
+    nomeFantasia?: string | null;
+    inscricaoEstadual?: string | null;
+    email?: string | null;
+    site?: string | null;
+    logradouro?: string | null;
+    numero?: string | null;
+    complemento?: string | null;
+    bairro?: string | null;
+    cep?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
   };
   responsavel: { id: string; nome: string } | null;
   etapa: { chave: ChaveEtapa | null; nome: string; tipo: EstagioDb['tipoEtapa']; diasParado: number | null };
@@ -154,7 +166,7 @@ export type VinculoDetalhe = VinculoResumo & {
   espelhado: boolean;
   vendedores?: Array<{ id: string; nome: string; cpf: string | null; telefone: string | null; status: string; criadoEm: Date; atualizadoEm: Date }>;
   notas: Array<{ id: string; texto: string; autorId: string | null; criadoEm: Date }>;
-  contatos: Array<{ id: string; tipo: string; data: string; resumo: string; proximaAcao: string | null; proximaAcaoEm: string | null; autorId: string | null; criadoEm: Date }>;
+  contatos: Array<{ id: string; tipo: string; data: string; resumo: string; proximaAcao: string | null; proximaAcaoEm: string | null; autorId: string | null; responsavelId: string | null; criadoEm: Date }>;
   historico: Array<{
     id: string;
     tipo: TipoHistoricoEsteira;
@@ -227,6 +239,17 @@ function montarBase(v: VinculoDb, agora: Date): Omit<VinculoResumo, 'destinos'> 
       telefone: v.contato.telefone,
       cidade: v.contato.cidade ?? v.conta?.cidade ?? null,
       uf: v.contato.uf ?? v.conta?.uf ?? null,
+      nomeFantasia: v.conta?.nomeFantasia ?? null,
+      inscricaoEstadual: v.conta?.inscricaoEstadual ?? null,
+      email: v.conta?.email ?? null,
+      site: v.conta?.site ?? null,
+      logradouro: v.conta?.logradouro ?? null,
+      numero: v.conta?.numero ?? null,
+      complemento: v.conta?.complemento ?? null,
+      bairro: v.conta?.bairro ?? null,
+      cep: v.conta?.cep ?? null,
+      latitude: v.conta?.latitude ?? null,
+      longitude: v.conta?.longitude ?? null,
     },
     responsavel: v.responsavel,
     etapa: { chave, nome: estagio.nome, tipo, diasParado: estagio.diasParado },
@@ -320,6 +343,7 @@ async function montarDetalhe(v: VinculoDb): Promise<VinculoDetalhe> {
       proximaAcao: c.proximaAcao,
       proximaAcaoEm: diaDaData(c.proximaAcaoEm),
       autorId: c.autorId,
+      responsavelId: c.responsavelId,
       criadoEm: c.criadoEm,
     })),
     historico: historico.map((h) => ({
@@ -576,6 +600,18 @@ async function criarComPlano(
       const contato =
         plano.contato ?? (await tx.contact.create({ data: { ...plano.novoContato!, contaId }, select: contatoSelect }));
 
+      let codigoRev: string | undefined;
+      if (operacao === 'STARLINK' && opcoes.fichaNova) {
+        const sequencia = await tx.$queryRaw<Array<{ codigo: string }>>`SELECT 'REV-' || nextval('starlink_codigo_rev_seq')::text AS codigo`;
+        codigoRev = sequencia[0]?.codigo;
+      }
+      let responsavelId = input.responsavelId ?? contato.responsavelId;
+      if (!responsavelId && operacao === 'STARLINK' && opcoes.fichaNova) {
+        const regiao = camposDeFichaNovaStarlink({ cidade: input.cidade, uf: input.uf }, agora).microrregiao;
+        const nome = responsavelDoTerritorio(input.uf, regiao);
+        if (nome) responsavelId = (await tx.user.findFirst({ where: { nome: { equals: nome, mode: 'insensitive' }, ativo: true }, select: { id: true } }))?.id ?? null;
+      }
+
       const criado = await tx.credenciamento.create({
         data: {
           contatoId: contato.id,
@@ -583,7 +619,7 @@ async function criarComPlano(
           funilId,
           estagioId: primeiraId,
           operacao,
-          responsavelId: input.responsavelId !== undefined ? input.responsavelId : contato.responsavelId,
+          responsavelId,
           observacoes: input.observacoes ?? null,
           estagioDesde: agora,
           ultimaInteracaoEm: agora,
@@ -593,7 +629,7 @@ async function criarComPlano(
                 starlink: {
                   create: {
                     tipoCaptacao: input.tipoCaptacao ?? null,
-                    ...(opcoes.fichaNova ? camposDeFichaNovaStarlink({ cidade: input.cidade, uf: input.uf }, agora) : {}),
+                    ...(opcoes.fichaNova ? camposDeFichaNovaStarlink({ cidade: input.cidade, uf: input.uf }, agora, codigoRev) : {}),
                   },
                 },
               }),
@@ -1019,7 +1055,15 @@ export async function editarCampos(operacao: Operacao, id: string, input: Editar
     gravacao = { usuarioId: usuario.id, movimento: null, tim: patch, vinculo, justificativa: pendencias.length > 0 ? justificativa : null };
   } else {
     const antes = camposStarlink(v);
-    const depois = aplicarTravas(antes, semIndefinidos(input.campos as Partial<CamposStarlink>));
+    const patchCampos = semIndefinidos(input.campos as Partial<CamposStarlink>);
+    if (patchCampos.segmento === 'MOVEIS_ELETRO') {
+      if (!antes.canal && patchCampos.canal === undefined) patchCampos.canal = 'Varejo';
+      if (!v.responsavelId && input.responsavelId === undefined && vinculo.responsavelId === undefined) {
+        const sunamita = await prisma.user.findFirst({ where: { nome: { contains: 'Sunamita', mode: 'insensitive' }, ativo: true }, select: { id: true } });
+        if (sunamita) vinculo.responsavelId = sunamita.id;
+      }
+    }
+    const depois = aplicarTravas(antes, patchCampos);
     const { avaliacao, motivoSituacao, classeMotivo } = avaliarGravacaoStarlink(antes, depois, { justificativa, perfil, nivel, motivo: null });
     const destino = derivarEtapaStarlink(depois);
     const para = estagioDaChave(v, destino);
@@ -1141,6 +1185,7 @@ export async function registrarContato(operacao: Operacao, id: string, input: Co
         proximaAcao: c.proximaAcao,
         proximaAcaoEm: dataDoDia(c.proximaAcaoEm),
         autorId: usuario.id,
+        responsavelId: input.responsavelId ?? usuario.id,
       },
     });
     await gravar(tx, fresco, gravacao, agora);
@@ -1167,6 +1212,65 @@ export async function excluirContato(operacao: Operacao, id: string, contatoId: 
     );
   });
   return concluir(id, agora, false);
+}
+
+export async function listarFiliaisConta(operacao: Operacao, id: string) {
+  if (operacao !== 'STARLINK') throw notFound('Recurso não encontrado');
+  const v = await carregarVisivel(operacao, id);
+  if (!v.contaId) return { filiais: [], qtdFiliais: 0 };
+  const filiais = await prisma.accountFilial.findMany({ where: { contaId: v.contaId }, orderBy: [{ criadoEm: 'asc' }, { id: 'asc' }] });
+  return { filiais, qtdFiliais: filiais.length };
+}
+
+async function sincronizarQuantidadeDeFiliais(contaId: string): Promise<number> {
+  const qtdFiliais = await prisma.accountFilial.count({ where: { contaId } });
+  const ids = await prisma.credenciamento.findMany({ where: { contaId, operacao: 'STARLINK' }, select: { id: true } });
+  if (ids.length) await prisma.credenciamentoStarlink.updateMany({ where: { credenciamentoId: { in: ids.map((v) => v.id) } }, data: { qtdFiliais } });
+  return qtdFiliais;
+}
+
+export async function adicionarFilialConta(operacao: Operacao, id: string, input: FilialContaInput) {
+  if (operacao !== 'STARLINK') throw notFound('Recurso não encontrado');
+  const v = await carregarVisivel(operacao, id);
+  await exigirForaDoEspelho(v.id, ['qtdFiliais']);
+  if (!v.contaId) throw badRequest('Associe uma empresa ao cartão antes de cadastrar filiais');
+  const filial = await prisma.accountFilial.create({ data: { contaId: v.contaId, ...input } });
+  return { filial, qtdFiliais: await sincronizarQuantidadeDeFiliais(v.contaId) };
+}
+
+export async function removerFilialConta(operacao: Operacao, id: string, filialId: string) {
+  if (operacao !== 'STARLINK') throw notFound('Recurso não encontrado');
+  const v = await carregarVisivel(operacao, id);
+  await exigirForaDoEspelho(v.id, ['qtdFiliais']);
+  if (!v.contaId) throw notFound('Filial não encontrada');
+  const filial = await prisma.accountFilial.findFirst({ where: { id: filialId, contaId: v.contaId }, select: { id: true } });
+  if (!filial) throw notFound('Filial não encontrada');
+  await prisma.accountFilial.delete({ where: { id: filial.id } });
+  return { qtdFiliais: await sincronizarQuantidadeDeFiliais(v.contaId) };
+}
+
+export async function editarCadastroEmpresa(operacao: Operacao, id: string, input: CadastroEmpresaInput): Promise<VinculoDetalhe> {
+  if (operacao !== 'STARLINK') throw notFound('Recurso não encontrado');
+  const v = await carregarVisivel(operacao, id);
+  if (!v.contaId || !v.conta) throw badRequest('Este cartão ainda não tem uma empresa associada');
+  await exigirForaDoEspelho(v.id, ['cadastroEmpresa']);
+  const antes: Record<string, unknown> = {
+    nomeFantasia: v.conta.nomeFantasia, inscricaoEstadual: v.conta.inscricaoEstadual, telefone: v.conta.telefone,
+    email: v.conta.email, site: v.conta.site, logradouro: v.conta.logradouro, numero: v.conta.numero,
+    complemento: v.conta.complemento, bairro: v.conta.bairro, cep: v.conta.cep, cidade: v.conta.cidade,
+    uf: v.conta.uf, latitude: v.conta.latitude, longitude: v.conta.longitude,
+  };
+  const mudancas = diferencas(antes, input);
+  if (!mudancas.length) return montarDetalhe(v);
+  const usuario = usuarioAtual();
+  await prisma.$transaction(async (tx) => {
+    await tx.account.update({ where: { id: v.contaId! }, data: input });
+    await tx.credenciamentoAuditoria.createMany({ data: mudancas.map((m) => ({
+      credenciamentoId: v.id, operacao: 'STARLINK', campo: `empresa.${m.campo}`,
+      de: json(m.de), para: json(m.para), usuarioId: usuario.id,
+    })) });
+  });
+  return montarDetalhe(await recarregar(v.id));
 }
 
 // ---------------------------------------------------------------------------
@@ -1278,7 +1382,24 @@ async function acharVinculoDoParceiro(ctx: ContextoDeImportacao, p: EntradaDeImp
       include: inclusao,
       orderBy: { criadoEm: 'asc' },
     });
-  if (p.cnpj) return buscar({ conta: { is: { cnpj: p.cnpj } } });
+  if (p.cnpj) {
+    const porCnpj = await buscar({ conta: { is: { cnpj: p.cnpj } } });
+    if (porCnpj) return porCnpj;
+  }
+  if (p.idVsm) {
+    const porIdVsm = await buscar({ starlink: { is: { idVsm: p.idVsm } } });
+    if (porIdVsm) return porIdVsm;
+  }
+  if (!p.cnpj && p.nome && p.uf && p.cidade) {
+    const porCadastro = await buscar({
+      AND: [
+        { OR: [{ conta: { is: { razaoSocial: { equals: p.nome, mode: 'insensitive' } } } }, { conta: { is: { nome: { equals: p.nome, mode: 'insensitive' } } } }] },
+        { OR: [{ conta: { is: { uf: { equals: p.uf, mode: 'insensitive' } } } }, { contato: { uf: { equals: p.uf, mode: 'insensitive' } } }] },
+        { OR: [{ conta: { is: { cidade: { equals: p.cidade, mode: 'insensitive' } } } }, { contato: { cidade: { equals: p.cidade, mode: 'insensitive' } } }] },
+      ],
+    });
+    if (porCadastro) return porCadastro;
+  }
   if (p.cpf) {
     const porCpf = await buscar({ contato: { cpf: p.cpf } });
     if (porCpf) return porCpf;

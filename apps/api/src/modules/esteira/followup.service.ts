@@ -14,6 +14,7 @@ import { acessoDoUsuarioAtual, resolverAcesso } from './acesso';
 import type { VinculoLinha } from './colunas';
 import { whereDaConsulta } from './consultas.service';
 import type { FiltrosEsteira } from './filtros';
+import { PENDENCIAS_VSM } from './starlink';
 import { chaveDoVinculo, encerradoDoVinculo, selecaoDaEtapa } from './etapaDoVinculo';
 import {
   classificarFollowUp,
@@ -102,6 +103,13 @@ export async function cartoesDoEscopo(operacao: Operacao, agora: Date, extra?: P
 }
 
 const semFiltros = (f: FiltrosEsteira) => Object.values(f).every((v) => v === undefined || (Array.isArray(v) && v.length === 0));
+const buscaNormalizada = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim();
+function correspondeBusca(l: LinhaFollowUp, busca: string): boolean {
+  const termo = buscaNormalizada(busca);
+  if (!termo) return true;
+  const textos = [l.parceiro.nome, l.parceiro.cnpj, l.parceiro.cpf, l.parceiro.telefone, l.parceiro.cidade, l.parceiro.uf, l.responsavel?.nome, l.etapa.nome, ...Object.values(l.valores).map((v) => String(v ?? ''))];
+  return textos.some((v) => buscaNormalizada(String(v ?? '')).includes(termo));
+}
 
 /**
  * As linhas do escopo que passam nos filtros da tela. Os filtros so estreitam o escopo
@@ -137,7 +145,13 @@ async function calcularAgenda(operacao: Operacao, filtros: FiltrosEsteira): Prom
   const escopo = (await linhasDoEscopo(operacao, {}, agora, undefined, VALORES_DA_AGENDA))
     .map(soValoresDaAgenda)
     .map((l) => ({ ...l, prioridade: typeof l.valores.prioridade === 'string' ? l.valores.prioridade : null }));
-  const filtradas = semFiltros(filtros) ? escopo : await soAsDosFiltros(escopo, operacao, filtros, agora);
+  const { busca, starlink, ...resto } = filtros;
+  const { pendenciaVsm, ...outrosStarlink } = starlink ?? {};
+  const outrosFiltros: FiltrosEsteira = { ...resto, ...(Object.keys(outrosStarlink).length ? { starlink: outrosStarlink } : {}) };
+  const buscaPendencias = (pendenciaVsm ?? []).map((v) => (PENDENCIAS_VSM as Record<string, string>)[v] ?? v).map(buscaNormalizada);
+  const filtradas = (semFiltros(outrosFiltros) ? escopo : await soAsDosFiltros(escopo, operacao, outrosFiltros, agora))
+    .filter((l) => !busca || correspondeBusca(l, busca))
+    .filter((l) => !buscaPendencias.length || buscaPendencias.some((p) => buscaNormalizada(String(l.valores.pendenciaVsm ?? '')).includes(p)));
   const doEscopo = classificarFollowUp(escopo, hoje);
   const g = classificarFollowUp(filtradas, hoje);
   return {

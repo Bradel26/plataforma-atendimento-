@@ -119,12 +119,13 @@ export function cabecalhosDeExportacao(colunas: ColunaEsteira[]): string[] {
 const COMUNS_IMPORTAVEIS = new Set(['parceiro', 'cnpj', 'cpf', 'telefone', 'cidade', 'uf', 'responsavel', 'etapa', 'observacoes']);
 
 /** A importação grava a coluna? Comuns acima e campos editáveis da operação. */
-export const importavel = (c: ColunaEsteira): boolean => COMUNS_IMPORTAVEIS.has(c.chave) || !!c.campo?.startsWith('campos.');
+export const importavel = (c: ColunaEsteira): boolean => COMUNS_IMPORTAVEIS.has(c.chave) || !!c.campo?.startsWith('campos.') || c.chave === 'idVsm';
 
 const importaveis = (operacao: Operacao) => COLUNAS[operacao].filter(importavel);
 
 /** Coluna importável por cabeçalho: "Rótulo (chave)", chave ou rótulo, nesta ordem de preferência. */
 function colunaDoCabecalho(cabecalho: string, colunas: ColunaEsteira[]): ColunaEsteira | null {
+  if (normalizar(cabecalho) === 'razao social') return colunas.find((x) => x.chave === 'parceiro') ?? null;
   const entreParenteses = /\(([^()]+)\)\s*$/.exec(cabecalho)?.[1];
   if (entreParenteses) {
     const n = normalizar(entreParenteses);
@@ -151,7 +152,7 @@ export function chaveImportavelEmAlguma(chave: string): boolean {
 // Importação: validação da linha
 // ---------------------------------------------------------------------------
 
-export type ParceiroImportado = { cnpj?: string; cpf?: string; telefone?: string; nome?: string; cidade?: string; uf?: string };
+export type ParceiroImportado = { cnpj?: string; cpf?: string; telefone?: string; nome?: string; cidade?: string; uf?: string; idVsm?: string };
 
 export type LinhaImportada = {
   /** Linha na planilha (a 1 é o cabeçalho). */
@@ -282,6 +283,9 @@ export function validarLinha(
     }
 
     switch (coluna.chave) {
+      case 'idVsm':
+        r.parceiro.idVsm = texto;
+        break;
       case 'parceiro':
         if (texto.length < 2 || texto.length > 160) r.erros.push('Parceiro: informe um nome de 2 a 160 caracteres');
         else r.parceiro.nome = texto;

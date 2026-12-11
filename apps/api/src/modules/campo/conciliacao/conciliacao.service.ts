@@ -20,6 +20,7 @@ import { cartaoEspelhado, editarCampos } from '../../esteira/vinculos.service';
 import {
   camposParaCompletar,
   chaveDoPar,
+  escolherPrincipal,
   encontrarPares,
   type FichaConciliacao,
   type ParConciliacao,
@@ -38,7 +39,7 @@ const selecao = {
   estagio: { select: { nome: true, ordem: true, tipoEtapa: true } },
   responsavel: { select: { nome: true } },
   contato: { select: { nome: true, telefone: true, cpf: true, email: true, cidade: true, uf: true, contaId: true } },
-  conta: { select: { nome: true, razaoSocial: true, nomeFantasia: true, cnpj: true, telefone: true, email: true, cidade: true, uf: true } },
+  conta: { select: { nome: true, razaoSocial: true, nomeFantasia: true, cnpj: true, telefone: true, email: true, cidade: true, uf: true, cep: true, logradouro: true, numero: true, complemento: true, bairro: true } },
   starlink: true,
 } satisfies Prisma.CredenciamentoSelect;
 
@@ -77,6 +78,7 @@ function ficha(v: CartaoDb): FichaConciliacao {
     cpf: v.contato.cpf,
     cnpj: v.conta?.cnpj ?? null,
     idVsm: v.starlink?.idVsm ?? null,
+    origemContato: v.starlink?.origemContato ?? null,
     camposPreenchidos: Object.values(camposStarlinkDe(v.starlink)).filter((x) => x != null).length,
     nomes,
     fantasia: v.conta?.nomeFantasia ?? null,
@@ -87,6 +89,7 @@ function ficha(v: CartaoDb): FichaConciliacao {
     etapaOrdem: v.estagio.ordem,
     etapaSaida: v.estagio.tipoEtapa === 'SAIDA',
     ultimaInteracaoEm: v.ultimaInteracaoEm,
+    criadoEm: v.criadoEm,
   };
 }
 
@@ -122,13 +125,28 @@ async function cartoesVisiveis(ids?: string[]): Promise<CartaoDb[]> {
 }
 
 export async function listarConciliacao(): Promise<RespostaConciliacao> {
-  const [cartoes, recusas] = await Promise.all([
+  const [cartoes, recusas, execucaoEspelho] = await Promise.all([
     cartoesVisiveis(),
     prisma.conciliacaoDecisao.findMany({ where: { decisao: 'RECUSADO' }, select: { vinculoA: true, vinculoB: true } }),
+    prisma.espelhoExecucao.findFirst({ where: { erro: null, simulacao: false }, orderBy: { iniciadaEm: 'desc' }, select: { ambiguos: true } }),
   ]);
   const recusados = new Set(recusas.map((r) => chaveDoPar(r.vinculoA, r.vinculoB)));
   const porId = new Map(cartoes.map((c) => [c.id, c]));
   const pares = encontrarPares(cartoes.map(ficha), recusados);
+  const adicionados = new Set(pares.map((p) => p.chave));
+  const porCandidato = new Map<string, string[]>();
+  const ambiguos = Array.isArray(execucaoEspelho?.ambiguos) ? execucaoEspelho.ambiguos as Array<{ candidatos?: unknown }> : [];
+  for (const amb of ambiguos) {
+    const ids = Array.isArray(amb.candidatos) ? amb.candidatos.filter((id): id is string => typeof id === 'string' && porId.has(id)) : [];
+    if (ids.length > 1) porCandidato.set(ids.join('|'), ids);
+  }
+  for (const ids of porCandidato.values()) for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+    const a = ids[i]!, b = ids[j]!, chave = chaveDoPar(a, b);
+    if (adicionados.has(chave) || recusados.has(chave)) continue;
+    const principal = escolherPrincipal(ficha(porId.get(a)!), ficha(porId.get(b)!));
+    pares.push({ chave, a, b, score: 45, sinais: {}, decisivo: false, confianca: 'POSSIVEL', principal });
+    adicionados.add(chave);
+  }
   return {
     avaliados: cartoes.length,
     pares: pares.map((p) => ({ ...p, a: cartao(porId.get(p.a)!), b: cartao(porId.get(p.b)!) })),
@@ -157,7 +175,11 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
   //    Principal copiado do site de prospecção: os campos de lá vêm do site (e a trava recusaria),
   //    então só completa os que são só da plataforma.
   const espelhado = await cartaoEspelhado(principal.id);
-  const todos = camposParaCompletar(camposStarlinkDe(principal.starlink), camposStarlinkDe(absorvido.starlink));
+  const camposDoPrincipal = camposStarlinkDe(principal.starlink);
+  const camposDoAbsorvido = camposStarlinkDe(absorvido.starlink);
+  const todos = camposParaCompletar(camposDoPrincipal, camposDoAbsorvido);
+  // Indicador comercial é agregado: uma venda em qualquer cadastro mantém o Sim.
+  if (camposDoPrincipal.jaVendeu === true || camposDoAbsorvido.jaVendeu === true) todos.jaVendeu = true;
   const campos = espelhado ? semCamposEspelhados(todos) : todos;
   const herdaResponsavel = !principal.responsavelId && absorvido.responsavelId ? absorvido.responsavelId : undefined;
   const herdaAcao = !espelhado && !principal.proximaAcao && !principal.proximaAcaoEm && absorvido.proximaAcao && absorvido.proximaAcaoEm;
@@ -177,6 +199,10 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
 
   // 2) Move o histórico de conversa do absorvido, arquiva e registra a decisão.
   const agora = new Date();
+  const origemPrincipal = String(principal.starlink?.origemContato ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const origemAbsorvido = String(absorvido.starlink?.origemContato ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const vsm = origemPrincipal.includes('vsm') && origemAbsorvido.includes('formulario') ? principal :
+    origemAbsorvido.includes('vsm') && origemPrincipal.includes('formulario') ? absorvido : null;
   const [vinculoA, vinculoB] = principal.id < absorvido.id ? [principal.id, absorvido.id] : [absorvido.id, principal.id];
   const local = [absorvido.contato.cidade ?? absorvido.conta?.cidade, absorvido.contato.uf ?? absorvido.conta?.uf].filter(Boolean).join('/');
   const descricao = [
@@ -189,6 +215,25 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
     .join(' · ');
 
   await prisma.$transaction(async (tx) => {
+    // Quando um formulário e um registro VSM são conciliados, o cadastro do VSM
+    // é a fonte cadastral prioritária. Só copia valores informados.
+    if (vsm) {
+      const contato = vsm.contato;
+      const conta = vsm.conta;
+      if (principal.contaId && conta) {
+        const dadosConta = Object.fromEntries(Object.entries({
+          nome: conta.nome, razaoSocial: conta.razaoSocial, nomeFantasia: conta.nomeFantasia,
+          cnpj: conta.cnpj, telefone: conta.telefone, email: conta.email, cidade: conta.cidade,
+          uf: conta.uf, cep: conta.cep, logradouro: conta.logradouro, numero: conta.numero,
+          complemento: conta.complemento, bairro: conta.bairro,
+        }).filter(([, valor]) => valor != null && String(valor).trim() !== ''));
+        if (Object.keys(dadosConta).length) await tx.account.update({ where: { id: principal.contaId }, data: dadosConta });
+      }
+      const dadosContato = Object.fromEntries(Object.entries({
+        nome: contato.nome, telefone: contato.telefone, email: contato.email, cidade: contato.cidade, uf: contato.uf,
+      }).filter(([, valor]) => valor != null && String(valor).trim() !== ''));
+      if (Object.keys(dadosContato).length) await tx.contact.update({ where: { id: principal.contatoId }, data: dadosContato });
+    }
     await tx.credenciamentoNota.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
     await tx.credenciamentoContato.updateMany({ where: { credenciamentoId: absorvido.id }, data: { credenciamentoId: principal.id } });
     // A ficha do site de prospecção que era do absorvido passa a ser do principal: o espelho não recria o duplicado.
@@ -229,7 +274,7 @@ export async function fundirCartoes(principalId: string, absorvidoId: string, ob
   return { principalId: principal.id };
 }
 
-export async function recusarPar(aId: string, bId: string, observacao: string | null): Promise<void> {
+export async function recusarPar(aId: string, bId: string, observacao: string): Promise<void> {
   await carregarPar(aId, bId);
   const usuario = usuarioAtual();
   const [vinculoA, vinculoB] = aId < bId ? [aId, bId] : [bId, aId];

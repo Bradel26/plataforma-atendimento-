@@ -38,7 +38,11 @@ export const criarVinculoSchema = z
       .transform(digitos)
       .refine((v) => v.length === 11, 'Informe um CPF válido')
       .optional(),
-    telefone: z.string().trim().min(8, 'Telefone inválido').max(30).optional(),
+    telefone: z.string().trim().min(8, 'Telefone inválido').max(30).optional().refine((v) => {
+      if (!v) return true;
+      const n = v.replace(/\D/g, '');
+      return n.length === 10 || (n.length === 11 && n[2] === '9');
+    }, 'Telefone inválido. Use DDD + número; celular deve ter 9 após o DDD.'),
     email: z.string().trim().email('E-mail inválido').max(160).optional(),
     cidade: z.string().trim().max(120).optional(),
     uf: z
@@ -125,6 +129,28 @@ const camposStarlinkSchema = z
     situacaoCadastro: z.nativeEnum(SituacaoCadastroStarlink).nullable().optional(),
     situacaoCadastroObs: z.string().trim().max(500).nullable().optional(),
     trabalhaTelecom: triEstado,
+    statusComercial: textoOpcional(80),
+    statusVsm: textoOpcional(100),
+    pendenciaVsm: textoOpcional(160),
+    canal: textoOpcional(80),
+    prioridade: textoOpcional(40),
+    interesseParceiro: textoOpcional(100),
+    capacidadeVendasMes: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    jaStarlink: triEstado,
+    expAntenas: triEstado,
+    equipeTecnica: triEstado,
+    lojaFisica: triEstado,
+    qtdFiliais: z.number().int().min(0).max(100_000).nullable().optional(),
+    possuiEstoque: triEstado,
+    produtos: textoOpcional(1000),
+    microrregiao: textoOpcional(120),
+    siteInstagram: textoOpcional(500),
+    inscricaoEstadual: textoOpcional(40),
+    respNome: textoOpcional(160),
+    respCargo: textoOpcional(100),
+    respTelefone: textoOpcional(40),
+    respWhatsapp: textoOpcional(40),
+    respEmail: z.string().trim().email().max(160).nullable().optional(),
   })
   .strict();
 
@@ -157,10 +183,37 @@ export const editarVinculoSchemas = {
 export const contatoSchema = z.object({
   tipo: z.enum(TIPOS_CONTATO),
   data: diaIso,
+  responsavelId: z.string().uuid().optional(),
   resumo: z.string().trim().min(1, 'Escreva o resumo').max(5000),
   proximaAcao: z.string().trim().min(1, 'Informe a próxima ação').max(500),
   proximaAcaoEm: diaIso,
 });
+
+export const filialContaSchema = z.object({
+  nome: textoOpcional(160),
+  cidade: textoOpcional(120),
+  uf: z.string().trim().toUpperCase().transform((v) => v || undefined).pipe(z.string().length(2).optional()),
+  telefone: textoOpcional(40),
+}).refine((v) => !!v.nome || !!v.cidade, 'Informe o nome ou a cidade da filial');
+export type FilialContaInput = z.infer<typeof filialContaSchema>;
+
+export const cadastroEmpresaSchema = z.object({
+  nomeFantasia: textoOpcional(200),
+  inscricaoEstadual: textoOpcional(40),
+  telefone: textoOpcional(40),
+  email: z.string().trim().email().max(160).nullable().optional(),
+  site: textoOpcional(500),
+  logradouro: textoOpcional(200),
+  numero: textoOpcional(30),
+  complemento: textoOpcional(100),
+  bairro: textoOpcional(120),
+  cep: textoOpcional(10),
+  cidade: textoOpcional(120),
+  uf: z.string().trim().toUpperCase().length(2).nullable().optional(),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+}).strict();
+export type CadastroEmpresaInput = z.infer<typeof cadastroEmpresaSchema>;
 
 /** Gestão: vencidas há mais tempo. Operação aceita como na URL (tim/starlink) ou o código. */
 export const vencidasQuerySchema = z.object({
