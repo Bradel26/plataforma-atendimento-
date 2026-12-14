@@ -116,7 +116,8 @@ jobs:
 
           # Uma tentativa: dispara e acompanha ate o estado final (teto 15 min).
           implantar() {
-            http=$(curl -sS -o resposta.json -w '%{http_code}' \
+            # POST: o Coolify 4.7 recusa GET aqui (405).
+            http=$(curl -sS -X POST -o resposta.json -w '%{http_code}' \
               --connect-timeout 10 --max-time 30 --retry 3 --retry-all-errors --retry-delay 10 \
               -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
               "${COOLIFY_URL}/api/v1/deploy?uuid=${COOLIFY_UUID}&force=false" || echo 000)
@@ -124,7 +125,8 @@ jobs:
             case "${http}" in
               200|201) ;;
               401|403) echo "::error title=Token recusado::O Coolify recusou o COOLIFY_TOKEN (HTTP ${http}). Em Keys & Tokens, o token precisa de deploy + read."; exit 1 ;;
-              *) return 1 ;;
+              000*|5*) return 1 ;;
+              *) echo "::error title=Coolify recusou o disparo::HTTP ${http}. Corpo acima."; exit 1 ;;
             esac
             implantacao=$(jq -r '.deployments[0].deployment_uuid // empty' resposta.json)
             [ -n "${implantacao}" ] || return 1
