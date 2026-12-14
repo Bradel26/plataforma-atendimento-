@@ -40,9 +40,9 @@ describe('assistente de consultas do CRM', () => {
   });
 
   it('aplica a política de contato antes de pedir ao modelo que responda', async () => {
+    // As regras montam o plano; o modelo só redige a resposta (uma chamada).
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(respostaOllama({ entidade: 'contatos', metrica: 'lista', situacao: 'TODAS', busca: null, periodoDias: 30 }))
-      .mockResolvedValueOnce(respostaOllama('Há quatro contatos no período consultado.'));
+      .mockResolvedValueOnce(respostaOllama({ resposta: 'Há quatro contatos no período consultado.' }));
     vi.stubGlobal('fetch', fetchMock);
 
     const resultado = await perguntarAoAssistenteCrm(
@@ -56,6 +56,17 @@ describe('assistente de consultas do CRM', () => {
     expect(mocks.contactCount).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ AND: expect.arrayContaining([expect.objectContaining({ id: { in: ['permitido-pela-politica'] } })]) }),
     }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('pergunta que as regras não entendem: o modelo planeja e depois redige', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(respostaOllama({ entidade: 'contatos', metrica: 'lista', situacao: 'TODAS', busca: null, periodoDias: null }))
+      .mockResolvedValueOnce(respostaOllama({ resposta: 'Há quatro contatos.' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const resultado = await perguntarAoAssistenteCrm('Me conte sobre as pessoas cadastradas', undefined, { usuarioId: 'u', perfil: 'ADMIN', podeTelefonia: true });
+    expect(resultado.resposta).toBe('Há quatro contatos.');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
@@ -64,9 +75,7 @@ describe('assistente de consultas do CRM', () => {
     mocks.opportunityCount.mockResolvedValue(2);
     mocks.opportunityAggregate.mockResolvedValue({ _sum: { valor: 1500 } });
     mocks.opportunityFindMany.mockResolvedValue([{ titulo: 'Renovação', valor: 1500, status: 'ABERTA', conta: { nomeFantasia: 'Empresa X', razaoSocial: null } }]);
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(respostaOllama({ entidade: 'oportunidades', metrica: 'valor_total', situacao: 'ABERTAS', busca: null, periodoDias: null }))
-      .mockResolvedValueOnce(respostaOllama('Existem duas oportunidades abertas, somando R$ 1.500.'));
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
     const resultado = await perguntarAoAssistenteCrm(
@@ -76,6 +85,9 @@ describe('assistente de consultas do CRM', () => {
     );
 
     expect('valorTotal' in resultado ? resultado.valorTotal : null).toBe(1500);
+    // Valor e contagem já estão calculados: resposta direta, sem chamar o modelo.
+    expect(resultado.resposta).toMatch(/Existem 2 oportunidades abertas no CRM, somando R\$\s1\.500,00\./);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.opportunityAggregate).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ AND: expect.arrayContaining([expect.objectContaining({ status: 'ABERTA' })]) }),
     }));

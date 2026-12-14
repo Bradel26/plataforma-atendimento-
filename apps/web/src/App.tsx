@@ -20,6 +20,7 @@ import { WEBCHAT_ATIVO } from './lib/recursos';
 import { ConfiguracoesPage } from './pages/configuracoes/ConfiguracoesPage';
 import { CrmPage } from './pages/crm/CrmPage';
 import { EsteiraPage } from './pages/esteira/EsteiraPage';
+import { CampoPage } from './pages/campo/CampoPage';
 import { EditorFluxoPage } from './pages/fluxos/EditorFluxoPage';
 
 /**
@@ -33,6 +34,7 @@ const PAGINAS: Record<string, ComponentType> = {
   '/auditoria': AuditoriaPage,
   '/chamado-ti': ChamadoTiPage,
   '/esteira': EsteiraPage,
+  '/campo': CampoPage,
   '/monitoramento': MonitoramentoPage,
   '/gestao': GestaoPage,
   '/campanhas': CampanhasPage,
@@ -40,6 +42,14 @@ const PAGINAS: Record<string, ComponentType> = {
   '/relatorios': DesempenhoPage,
   '/crm': CrmPage,
   '/configuracoes': ConfiguracoesPage,
+};
+
+/**
+ * Rotas com parametro dentro do proprio modulo (mesma pagina, mesma permissao).
+ * `/esteira` sozinho redireciona para a operacao; a tela e `/esteira/:operacao`.
+ */
+const ROTAS_DA_PAGINA: Record<string, string[]> = {
+  '/esteira': ['/esteira/:operacao'],
 };
 
 /** Rotas publicas: nao exigem sessao e existem logado ou nao. */
@@ -55,11 +65,13 @@ function RotasPublicas() {
 }
 
 function AppRoutes() {
-  const { usuario, carregando, temPerfil, temModulo } = useAuth();
+  const { usuario, carregando, reconectando, temPerfil, temModulo, temEsteira } = useAuth();
 
   if (carregando) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-slate-500">Carregando sessão...</div>
+      <div className="flex h-full items-center justify-center text-sm text-slate-500">
+        {reconectando ? 'Servidor indisponível. Tentando reconectar...' : 'Carregando sessão...'}
+      </div>
     );
   }
 
@@ -74,7 +86,9 @@ function AppRoutes() {
   }
 
   const permitidos = NAV.filter((item) => temModulo(item.rota.slice(1)));
-  const inicial = permitidos[0]?.rota ?? '/atendimento';
+  // A Esteira sem nenhuma operação acessível continua registrada (a URL digitada
+  // mostra "sem acesso"), mas não é a tela inicial nem aparece no menu.
+  const inicial = permitidos.find((item) => item.rota !== '/esteira' || temEsteira)?.rota ?? '/atendimento';
 
   return (
     <Routes>
@@ -92,6 +106,7 @@ function AppRoutes() {
           // uma permissao divergir da do menu sem ninguem notar.
           return [
             <Route key={rota} path={rota} element={<Pagina />} />,
+            ...(ROTAS_DA_PAGINA[rota] ?? []).map((r) => <Route key={r} path={r} element={<Pagina />} />),
             // A subrota pode restringir mais que o modulo: quem ve o CRM nao
             // necessariamente ve `/oportunidades/:id`. A rota nem e registrada
             // para quem nao tem o perfil, e a URL digitada cai no

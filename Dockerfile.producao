@@ -1,0 +1,10 @@
+# Producao no Coolify: a imagem vem pronta do GitHub (.github/workflows/imagem-producao.yml).
+#
+# A VPS nao compila mais nada: so baixa a imagem do commit que o Coolify esta
+# implantando. O Coolify passa SOURCE_COMMIT porque o app tem "Include Source
+# Commit in Build" ligado; se a imagem desse commit ainda nao existe (workflow
+# rodando ou falhou), o deploy falha aqui e o container antigo segue no ar.
+#
+# Para voltar a compilar na VPS: no Coolify, Dockerfile Location = /Dockerfile.
+ARG SOURCE_COMMIT
+FROM ghcr.io/bradel26/plataforma-atendimento:${SOURCE_COMMIT}

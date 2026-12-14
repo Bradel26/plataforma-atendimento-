@@ -69,6 +69,22 @@ const COM_ORGANIZACAO = new Set([
   'MetaOperacional',
   // Permissao de modulo por perfil: tabela raiz, com organizacao e CHECK proprio.
   'ModulePermission',
+  'RegistroEsteira',
+  // Resumo de 2 em 2 horas da conversa: tabela raiz, com organizacao e CHECK proprio.
+  'ResumoConversa',
+  // Conciliação do Campo Starlink: tabela raiz, com organizacao e CHECK proprio.
+  'ConciliacaoDecisao',
+  // Histórico da Prospecção do Campo Starlink: tabela raiz, com organizacao e CHECK proprio.
+  'ProspeccaoPesquisa',
+  'ProspeccaoPendente',
+  'ProspeccaoVarredura',
+  'ProspeccaoEmpresaReceita',
+  // Espelho do site de prospecção: tabelas raiz, com organizacao e CHECK proprio.
+  'EspelhoVinculo',
+  'EspelhoExecucao',
+  // Planilhas da pasta de rede: tabelas raiz, com organizacao e CHECK proprio.
+  'PlanilhaSincronizacao',
+  'PlanilhaDono',
 ]);
 
 /** Operacoes que leem ou alteram por filtro: ganham `where`. */

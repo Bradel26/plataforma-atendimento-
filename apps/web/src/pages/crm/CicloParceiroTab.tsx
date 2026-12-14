@@ -14,6 +14,7 @@ import {
   type StatusCiclo,
 } from './cicloParceiro';
 import { PainelDoCiclo, SeloCiclo } from './PainelDoCiclo';
+import { CartaoDeAcao, type UrgenciaCartao } from '../../components/ui/CartaoDeAcao';
 
 /**
  * Ciclo de Vida do Parceiro: onde cada parceiro credenciado esta na relacao com
@@ -103,7 +104,7 @@ export function CicloParceiroTab() {
 
       <Card
         titulo="Ciclo de vida do parceiro"
-        descricao="Como esta a relação com cada parceiro depois de credenciado. Não mede vendas: ainda não há produção por parceiro no CRM."
+        descricao="Como está a relação com cada parceiro depois de credenciado. Não mede vendas: ainda não há produção por parceiro no CRM."
       >
         {resumo.total === 0 ? (
           <EmptyState
@@ -138,6 +139,12 @@ export function CicloParceiroTab() {
         )}
       </Card>
 
+      {resumo.total > 0 && (resumo.semResponsavel ?? 0) > 0 && (
+        <Alerta tipo="aviso">
+          {resumo.semResponsavel} parceiro(s) do ciclo ainda estão sem responsável. Defina o responsável em CRM &gt; Acompanhamentos &gt; Precisam de contato.
+        </Alerta>
+      )}
+
       {resumo.total > 0 && (
         <div className="grid gap-5 xl:grid-cols-[1fr_440px]">
           <div className="space-y-5">
@@ -152,7 +159,7 @@ export function CicloParceiroTab() {
               {atencao.length === 0 ? (
                 <p className="text-sm text-slate-500">Tudo em dia: nenhum parceiro sem acompanhamento, em risco ou inativo.</p>
               ) : (
-                <ul className="divide-y divide-slate-100">
+                <ul className="flex flex-col gap-2.5">
                   {atencao.slice(0, 12).map((i) => (
                     <LinhaDeParceiro key={i.id} item={i} destaque aoAbrir={() => setAberto(i.credenciamentoId)} aberto={aberto === i.credenciamentoId} />
                   ))}
@@ -185,7 +192,7 @@ export function CicloParceiroTab() {
               {visiveis.length === 0 ? (
                 <p className="text-sm text-slate-500">Nenhum parceiro com esse filtro.</p>
               ) : (
-                <ul className="divide-y divide-slate-100">
+                <ul className="flex flex-col gap-2.5">
                   {visiveis.map((i) => (
                     <LinhaDeParceiro key={i.id} item={i} aoAbrir={() => setAberto(i.credenciamentoId)} aberto={aberto === i.credenciamentoId} />
                   ))}
@@ -212,6 +219,16 @@ export function CicloParceiroTab() {
   );
 }
 
+export const URGENCIA_STATUS: Record<StatusCiclo, UrgenciaCartao> = {
+  NOVO_PARCEIRO: 'ok',
+  EM_IMPLANTACAO: 'media',
+  ATIVO: 'ok',
+  SEM_ACOMPANHAMENTO: 'media',
+  EM_RISCO: 'alta',
+  INATIVO: 'alta',
+  REATIVADO: 'ok',
+};
+
 function LinhaDeParceiro({
   item,
   aoAbrir,
@@ -225,25 +242,16 @@ function LinhaDeParceiro({
 }) {
   const alerta = destaque ? textoDeAtencao(item) : '';
   return (
-    <li>
-      <button
-        type="button"
-        onClick={aoAbrir}
-        aria-current={aberto || undefined}
-        className={`flex w-full items-start justify-between gap-3 px-1 py-2.5 text-left transition hover:bg-slate-50 ${aberto ? 'bg-slate-50' : ''}`}
-      >
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium text-slate-800">{item.contato.nome}</span>
-          <span className="block truncate text-xs text-slate-500">
-            {item.funil.nome} · parceiro desde {dataBr(item.credenciadoEm)} · {item.responsavel?.nome ?? 'sem responsável'}
-          </span>
-          {alerta && <span className="block text-xs text-amber-700">{alerta}</span>}
-        </span>
-        <span className="shrink-0">
-          <SeloCiclo status={item.status} />
-        </span>
-      </button>
-    </li>
+    <CartaoDeAcao
+      urgencia={URGENCIA_STATUS[item.status]}
+      destaque={aberto}
+      rotulo={`Abrir ${item.contato.nome}`}
+      aoClicar={aoAbrir}
+      titulo={item.contato.nome}
+      pilulas={<SeloCiclo status={item.status} />}
+      detalhe={`${item.funil.nome} · parceiro desde ${dataBr(item.credenciadoEm)} · ${item.responsavel?.nome ?? 'sem responsável'}`}
+      acao={[alerta, item.proximaAcao ? `Próxima ação: ${item.proximaAcao.texto}` : ''].filter(Boolean).join(' · ') || undefined}
+    />
   );
 }
 

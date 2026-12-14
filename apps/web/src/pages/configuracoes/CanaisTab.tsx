@@ -35,6 +35,7 @@ type CanalConfig = {
   /** Ultimo status que a ponte avisou para esta linha. Nulo antes do primeiro aviso. */
   ponteStatus?: string | null;
   ponteStatusEm?: string | null;
+  ponteDetalhe?: string | null;
   espelharCelular?: boolean;
   whatsappCallingHabilitado?: boolean;
   gravarChamadasWhatsapp?: boolean;
@@ -178,10 +179,11 @@ export function CanaisTab() {
       // Linhas pessoais podem pertencer a quem atende conversas ou a um ADMIN.
       // Perfis de gestao sem atuacao direta em conversas continuam fora da lista.
       setUsuarios(u.usuarios.filter((x) =>
-        x.perfil === 'ADMIN' || x.perfil === 'COMERCIAL' || x.perfil === 'AGENTE'
+        x.perfil === 'ADMIN' || x.perfil === 'COMERCIAL' || x.perfil === 'SUPORTE'
       ));
 
-      const zap = c.canais.find((x) => x.canal === 'WHATSAPP');
+      // O card "WhatsApp Business" é a linha compartilhada (sem dono); as pessoais aparecem em "Números pessoais".
+      const zap = c.canais.find((x) => x.canal === 'WHATSAPP' && !x.dono);
       if (!modoTocado.current) setModo(zap?.modo ?? 'OFICIAL');
 
       /*
@@ -239,7 +241,7 @@ export function CanaisTab() {
 
     socket.on(EVENTOS.canalStatus, (payload: { id: string; status: string; detalhe: string | null; em: string }) => {
       setCanais((atual) =>
-        atual.map((c) => (c.id === payload.id ? { ...c, ponteStatus: payload.status, ponteStatusEm: payload.em } : c)),
+        atual.map((c) => (c.id === payload.id ? { ...c, ponteStatus: payload.status, ponteStatusEm: payload.em, ponteDetalhe: payload.detalhe } : c)),
       );
     });
 
@@ -446,9 +448,9 @@ export function CanaisTab() {
       espelharCelular: numero.espelharCelular ?? true,
       whatsappCallingHabilitado: numero.whatsappCallingHabilitado ?? false,
       gravarChamadasWhatsapp: numero.gravarChamadasWhatsapp ?? false,
+      pesquisaHabilitada: numero.pesquisaHabilitada ?? false,
       transcreverChamadasWhatsapp: numero.transcreverChamadasWhatsapp ?? false,
       iaAtiva: ia?.ativa ?? false,
-      pesquisaHabilitada: numero.pesquisaHabilitada ?? false,
       iaUrlWebhook: ia?.webhook ?? '',
     });
   };
@@ -469,9 +471,9 @@ export function CanaisTab() {
     try {
       const corpo: Record<string, unknown> = { ativo: numeroForm.ativo, modo: numeroForm.modo };
       corpo.whatsappCallingHabilitado = numeroForm.modo === 'OFICIAL' && numeroForm.whatsappCallingHabilitado;
+      corpo.pesquisaHabilitada = numeroForm.pesquisaHabilitada;
       corpo.gravarChamadasWhatsapp = numeroForm.modo === 'OFICIAL' && numeroForm.gravarChamadasWhatsapp;
       corpo.transcreverChamadasWhatsapp = numeroForm.modo === 'OFICIAL' && numeroForm.transcreverChamadasWhatsapp;
-      corpo.pesquisaHabilitada = numeroForm.pesquisaHabilitada;
       if (numeroForm.modo === 'NAO_OFICIAL') corpo.espelharCelular = numeroForm.espelharCelular;
       if (numeroForm.nome) corpo.nome = numeroForm.nome;
       if (numeroForm.donoId) corpo.donoId = numeroForm.donoId;
@@ -531,7 +533,7 @@ export function CanaisTab() {
     });
   };
 
-  const atual = canais.find((c) => c.canal === editando);
+  const atual = canais.find((c) => c.canal === editando && !c.dono);
   const urlWebhook = `${window.location.origin}/api/webhooks/${editando.toLowerCase()}`;
 
   return (
@@ -542,7 +544,7 @@ export function CanaisTab() {
 
         <ul className="divide-y divide-slate-100">
           {SUPORTADOS.map((canal) => {
-            const config = canais.find((c) => c.canal === canal);
+            const config = canais.find((c) => c.canal === canal && !c.dono);
             return (
               <li key={canal} className="flex items-center justify-between gap-4 py-3">
                 <div className="min-w-0">
@@ -881,6 +883,9 @@ export function CanaisTab() {
                               )}
                               {n.modo === 'NAO_OFICIAL' && n.ponteStatus === 'AGUARDANDO_QR' && (
                                 <Badge>Aguardando conexão</Badge>
+                              )}
+                              {n.modo === 'NAO_OFICIAL' && n.ponteStatus !== 'CONECTADO' && n.ponteDetalhe && (
+                                <span className="basis-full text-xs text-amber-700">{n.ponteDetalhe}</span>
                               )}
                             </div>
                           </td>

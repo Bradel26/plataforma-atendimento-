@@ -35,7 +35,7 @@ import { inclusaoDetalhe, semNotasInternas, toConversaDetalhe, toMensagem } from
  * depois — o operador veria "enviada" para algo que o cliente nunca recebeu.
  */
 const JANELA_HORAS: Partial<Record<Channel, number>> = {
-  WHATSAPP: 24,
+  // WhatsApp sem janela: nao usamos a API oficial (webjs), entao nao ha regra de 24h.
   // Messenger e Instagram Direct: 7 dias na politica de mensagem padrao.
   FACEBOOK: 24 * 7,
   INSTAGRAM: 24 * 7,
@@ -416,7 +416,9 @@ export async function entregarParaIa(
     const corpo = JSON.stringify(corpoDaEntrega(mensagem, conversa, contato));
     const timestamp = Math.floor(Date.now() / 1000);
 
+    // `redirect: error`: um 302 do webhook nao pode empurrar a API para um host interno.
     const resposta = await fetch(config.iaUrlWebhook, {
+      redirect: 'error',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

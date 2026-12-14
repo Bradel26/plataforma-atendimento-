@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alerta, Badge, Button } from '../../components/ui';
 import { Dropdown } from '../../components/ui/Dropdown';
@@ -8,23 +8,33 @@ import { ApiError, api } from '../../lib/api';
 import { telefoneLegivel } from '../../lib/telefone';
 import { LABEL_CONVERSA_STATUS, type ConversaDetalhe, type Mensagem } from '../../lib/types';
 import { AvatarConversa } from './AvatarConversa';
-import { CLASSE_STATUS, clienteAguardandoDesde, esperaPorExtenso, rotuloDoDia } from './apresentacao';
+import { escondeTextoDaMidia } from './textoDeMidia';
+import { CLASSE_STATUS, clienteAguardandoDesde, esperaPorExtenso, rotuloDoDia, textoSeguroDaMensagem } from './apresentacao';
 import {
   IconeCadeado,
   IconeCheck,
-  IconeClipe,
   IconeCopiar,
   IconeEncerrar,
   IconeEnviar,
+  IconeMicrofone,
   IconeFicha,
   IconeMaisAcoes,
-  IconeRaio,
   IconeRelogio,
+  IconeTelefone,
   IconeTransferir,
   IconeVoltar,
+  IconeWhatsapp,
 } from './icones';
+import { BarraDeGravacao, MenuAnexos, ModalCamera, useGravadorDeVoz } from './AnexosEGravacao';
+import { microfoneLiberado } from './gravacao';
+import { textoDoErroDeEnvio } from './mensagemDeErroDeEnvio';
+import { BOTAO_ICONE, BotaoEmoji } from './FerramentasResposta';
 import { partesComLinks } from './links';
 import { useAtendimentosAnteriores, type BlocoAnterior } from './useAtendimentosAnteriores';
+
+/** Botao redondo de enviar, como o do WhatsApp. */
+const BOTAO_ENVIAR =
+  'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--brand-primary)] texto-sobre-cor-fixa transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50';
 
 const hora = (iso: string) =>
   new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -35,9 +45,7 @@ const dataHora = (iso: string) =>
   });
 
 const BOTAO_SECUNDARIO =
-  'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
-const BOTAO_FERRAMENTA =
-  'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-slate-600 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 function TextoComLinks({ texto }: { texto: string }) {
   return (
@@ -80,16 +88,18 @@ function SeparadorAnterior({ bloco }: { bloco: BlocoAnterior }) {
 
 function SeparadorDia({ iso }: { iso: string }) {
   return (
-    <li className="my-3 flex items-center gap-3" aria-hidden="true">
-      <span className="h-px flex-1 bg-slate-200" />
-      <span className="text-xs font-medium text-slate-500">{rotuloDoDia(iso)}</span>
-      <span className="h-px flex-1 bg-slate-200" />
+    <li className="my-4 flex items-center justify-center gap-3" aria-hidden="true">
+      <span className="h-px w-12 bg-slate-200" />
+      <span className="rounded-full border border-slate-200 bg-white px-3.5 py-1 text-[11.5px] font-semibold text-slate-500 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        {rotuloDoDia(iso)}
+      </span>
+      <span className="h-px w-12 bg-slate-200" />
     </li>
   );
 }
 
 /** Mensagens com um separador sempre que o dia muda. */
-function MensagensComDias({ mensagens }: { mensagens: Mensagem[] }) {
+function MensagensComDias({ mensagens, nomeContato }: { mensagens: Mensagem[]; nomeContato?: string }) {
   return (
     <>
       {mensagens.map((m, i) => {
@@ -98,7 +108,7 @@ function MensagensComDias({ mensagens }: { mensagens: Mensagem[] }) {
         return (
           <Fragment key={m.id}>
             {novoDia && <SeparadorDia iso={m.criadoEm} />}
-            <Bolha mensagem={m} />
+            <Bolha mensagem={m} nomeContato={nomeContato} />
           </Fragment>
         );
       })}
@@ -119,19 +129,55 @@ function rotuloDoAutor(m: Mensagem): string | null {
  * resolve. Anexo que a plataforma nao conseguiu baixar fica sem `anexoUrl` e a
  * bolha mostra apenas o texto ("[imagem recebida]").
  */
+/**
+ * Foto no padrao do WhatsApp: clicar amplia na propria tela (fundo escuro) e fecha com X, Esc ou
+ * clique fora, sem abrir outra guia.
+ */
+function FotoAmpliavel({ url, alt }: { url: string; alt: string }) {
+  const [aberta, setAberta] = useState(false);
+  useEffect(() => {
+    if (!aberta) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAberta(false);
+    };
+    window.addEventListener('keydown', aoTeclar);
+    return () => window.removeEventListener('keydown', aoTeclar);
+  }, [aberta]);
+  return (
+    <>
+      <button type="button" onClick={() => setAberta(true)} className="mb-1.5 block cursor-zoom-in" aria-label="Ampliar foto">
+        <img src={url} alt={alt} className="max-h-64 w-auto rounded-lg" />
+      </button>
+      {aberta && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto ampliada"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4"
+          onClick={() => setAberta(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setAberta(false)}
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-2xl leading-none text-white hover:bg-white/20"
+            aria-label="Fechar"
+          >
+            ×
+          </button>
+          <img src={url} alt={alt} className="max-h-full max-w-full rounded-md object-contain" onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function Anexo({ mensagem }: { mensagem: Mensagem }) {
   const { tipoAnexo, anexoUrl, conteudo } = mensagem;
   if (!anexoUrl || tipoAnexo === 'TEXTO') return null;
 
-  if (tipoAnexo === 'IMAGEM') {
-    return (
-      <a href={anexoUrl} target="_blank" rel="noreferrer" className="mb-1.5 block">
-        <img src={anexoUrl} alt={conteudo} className="max-h-64 w-auto rounded-lg" />
-      </a>
-    );
-  }
+  if (tipoAnexo === 'IMAGEM') return <FotoAmpliavel url={anexoUrl} alt={textoSeguroDaMensagem(conteudo)} />;
   if (tipoAnexo === 'AUDIO') {
-    return <audio controls src={anexoUrl} className="mb-1.5 w-full max-w-[260px]" />;
+    return <audio controls src={anexoUrl} className="mb-1.5 w-[260px] max-w-full" />;
   }
   if (tipoAnexo === 'VIDEO') {
     return <video controls src={anexoUrl} className="mb-1.5 max-h-64 w-auto rounded-lg" />;
@@ -178,7 +224,7 @@ function TiqueDeStatus({ status }: { status: Mensagem['status'] }) {
   );
 }
 
-function Bolha({ mensagem }: { mensagem: Mensagem }) {
+function Bolha({ mensagem, nomeContato }: { mensagem: Mensagem; nomeContato?: string }) {
   if (mensagem.autor === 'SISTEMA') {
     if (mensagem.evento) return <EventoConversa mensagem={mensagem} />;
     return (
@@ -191,13 +237,13 @@ function Bolha({ mensagem }: { mensagem: Mensagem }) {
   if (mensagem.interno) {
     return (
       <li className="flex justify-end">
-        <div className="max-w-[75%] rounded-2xl rounded-br-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-sm text-slate-800">
-          <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-amber-700">
+        <div className="max-w-[min(75%,42rem)] rounded-[18px] rounded-br-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-slate-800">
+          <p className="mb-1 flex items-center gap-1 text-[11.5px] font-semibold text-amber-700">
             <IconeCadeado tamanho={12} />
             Nota interna{mensagem.autorNome ? ` · ${mensagem.autorNome}` : ''}
           </p>
           <Anexo mensagem={mensagem} />
-          <TextoComLinks texto={mensagem.conteudo} />
+          {!escondeTextoDaMidia(mensagem) && <TextoComLinks texto={textoSeguroDaMensagem(mensagem.conteudo)} />}
           <p className="mt-1 text-right text-[11px] tabular-nums text-amber-700">{hora(mensagem.criadoEm)}</p>
         </div>
       </li>
@@ -205,20 +251,29 @@ function Bolha({ mensagem }: { mensagem: Mensagem }) {
   }
 
   const daEmpresa = mensagem.autor !== 'CLIENTE';
-  const doAgente = mensagem.autor === 'AGENTE' && !mensagem.enviadaPorDispositivo;
   const rotulo = rotuloDoAutor(mensagem);
-  const forma = daEmpresa ? 'rounded-2xl rounded-br-md' : 'rounded-2xl rounded-bl-md';
-  const cores = doAgente
-    ? 'border border-[color-mix(in_srgb,var(--brand-primary)_22%,transparent)] bg-[var(--brand-primary-soft)]'
-    : 'border border-slate-200 bg-white shadow-[0_1px_1px_rgba(15,23,42,0.04)]';
+  const forma = daEmpresa ? 'rounded-[18px] rounded-br-md' : 'rounded-[18px] rounded-bl-md';
+  // Modelo WhatsApp: o que a empresa envia (agente, bot ou outro aparelho) e verde; o que o cliente
+  // manda e branco, com a inicial ao lado.
+  const cores = daEmpresa
+    ? 'bg-[var(--bolha-enviada)] shadow-[0_1px_1px_rgba(11,20,26,0.15)]'
+    : 'border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]';
   return (
-    <li className={`flex ${daEmpresa ? 'justify-end' : 'justify-start'}`}>
-      <div className={`max-w-[75%] px-3.5 py-2 text-sm leading-relaxed text-slate-800 ${forma} ${cores}`}>
+    <li className={`flex items-end gap-2 ${daEmpresa ? 'justify-end' : 'justify-start'}`}>
+      {!daEmpresa && (
+        <span
+          aria-hidden="true"
+          className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--brand-primary-soft)] text-[11px] font-semibold text-[var(--brand-primary)]"
+        >
+          {(nomeContato ?? '?').charAt(0).toUpperCase()}
+        </span>
+      )}
+      <div className={`max-w-[min(75%,42rem)] px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 ${forma} ${cores}`}>
         {rotulo && (
-          <p className={`mb-0.5 text-xs font-semibold ${doAgente ? 'text-[var(--brand-primary)]' : 'text-slate-600'}`}>{rotulo}</p>
+          <p className={`mb-0.5 text-[11.5px] font-semibold ${daEmpresa ? 'text-emerald-700' : 'text-slate-500'}`}>{rotulo}</p>
         )}
         <Anexo mensagem={mensagem} />
-        <TextoComLinks texto={mensagem.conteudo} />
+        {!escondeTextoDaMidia(mensagem) && <TextoComLinks texto={textoSeguroDaMensagem(mensagem.conteudo)} />}
         <p className="mt-1 flex items-center justify-end gap-1 text-right text-[11px] tabular-nums text-slate-500">
           {hora(mensagem.criadoEm)}
           {daEmpresa && <TiqueDeStatus status={mensagem.status} />}
@@ -259,13 +314,19 @@ export function PainelChat({
   const [janelaFechada, setJanelaFechada] = useState(false);
   const [seletorRapido, setSeletorRapido] = useState<{ inicio: number; fim: number; busca: string } | null>(null);
   const textareaResposta = useRef<HTMLTextAreaElement>(null);
+  const textareaNota = useRef<HTMLTextAreaElement>(null);
+  const [cameraAberta, setCameraAberta] = useState(false);
   const [anterioresDaConversa, setAnterioresDaConversa] = useState<Mensagem[]>([]);
   const [cursorHistorico, setCursorHistorico] = useState<string | null>(null);
   const [fimDoHistorico, setFimDoHistorico] = useState(false);
   const fim = useRef<HTMLDivElement>(null);
   const topo = useRef<HTMLDivElement>(null);
   const mostrar = useToast();
-  const { usuario } = useAuth();
+  const { usuario, temModulo } = useAuth();
+  // "Ligar": leva para a Telefonia ja com o numero do cliente. So em conversa de WhatsApp com telefone e para
+  // quem tem o modulo Telefonia (sem ele a rota nem abriria).
+  const telefoneParaLigar = (conversa.contato.telefone ?? '').replace(/\D/g, '');
+  const podeLigar = conversa.canal === 'WHATSAPP' && telefoneParaLigar.length >= 8 && Boolean(temModulo?.('telefonia'));
   const atendimentosAnteriores = useAtendimentosAnteriores(conversa.id);
   const rascunhos = useRef<Map<string, { texto: string; textoPrivado: string }>>(new Map());
   const conversaIdAnterior = useRef(conversa.id);
@@ -355,6 +416,34 @@ export function PainelChat({
     });
   };
 
+  /** Abre a lista de mensagens rapidas no ponto do cursor (o mesmo que digitar "/"). */
+  const abrirRapidas = () => {
+    const campo = textareaResposta.current;
+    const pos = campo?.selectionStart ?? texto.length;
+    const fim = campo?.selectionEnd ?? pos;
+    setSeletorRapido({ inicio: pos, fim, busca: '' });
+    campo?.focus();
+  };
+
+  /** Insere o emoji na posicao do cursor (ou no fim) da resposta ou da nota privada. */
+  const inserirEmoji = (emoji: string, privada = false) => {
+    const campo = privada ? textareaNota.current : textareaResposta.current;
+    const atual = privada ? textoPrivado : texto;
+    const ini = campo?.selectionStart ?? atual.length;
+    const fim = campo?.selectionEnd ?? ini;
+    const proximo = `${atual.slice(0, ini)}${emoji}${atual.slice(fim)}`;
+    if (privada) setTextoPrivado(proximo);
+    else {
+      setTexto(proximo);
+      if (chavesEnvioPendente.current.get(conversa.id)?.conteudo !== proximo.trim()) chavesEnvioPendente.current.delete(conversa.id);
+    }
+    const cursor = ini + emoji.length;
+    requestAnimationFrame(() => {
+      campo?.focus();
+      campo?.setSelectionRange(cursor, cursor);
+    });
+  };
+
   const executar = async (acao: () => Promise<{ conversa: ConversaDetalhe }>) => {
     setErro(null);
     setOcupado(true);
@@ -417,7 +506,7 @@ export function PainelChat({
       setTexto('');
       onMudou(resp.conversa);
     } catch (err) {
-      setErro(err instanceof ApiError ? err.message : 'Falha ao enviar');
+      setErro(textoDoErroDeEnvio(err, 'Falha ao enviar'));
     } finally {
       enviandoMensagem.current = false;
       setOcupado(false);
@@ -479,11 +568,28 @@ export function PainelChat({
       else setTexto('');
       onMudou(resp.conversa);
     } catch (err) {
-      setErro(err instanceof ApiError ? err.message : 'Falha ao enviar o arquivo');
+      setErro(textoDoErroDeEnvio(err, 'Falha ao enviar o arquivo'));
     } finally {
       setOcupado(false);
     }
   };
+
+  // Microfone do campo de resposta: grava no navegador e manda pelo mesmo caminho dos anexos.
+  const gravador = useGravadorDeVoz((arquivo) => void anexar(arquivo));
+  // Escondido por padrao ate o audio ser aceito pelo WhatsApp; liga com ?microfone=1 (ver gravacao.ts).
+  const [microfoneAtivo] = useState(() =>
+    typeof window === 'undefined' ? false : microfoneLiberado(window.location.search, (() => { try { return window.localStorage; } catch { return null; } })()),
+  );
+  const mostrarMicrofone = gravador.suportado && microfoneAtivo;
+
+  // Campo de uma linha que cresce com o texto (ate ~5 linhas), como o do WhatsApp.
+  useLayoutEffect(() => {
+    for (const campo of [textareaResposta.current, textareaNota.current]) {
+      if (!campo) continue;
+      campo.style.height = 'auto';
+      campo.style.height = `${Math.min(campo.scrollHeight, 128)}px`;
+    }
+  }, [texto, textoPrivado, abaRodape, gravador.gravando]);
 
   const contatoLegivel = conversa.contato.telefone
     ? telefoneLegivel(conversa.contato.telefone)
@@ -493,8 +599,8 @@ export function PainelChat({
     // `@container`: os rotulos dos botoes do cabecalho somem quando o PAINEL fica
     // estreito (ficha aberta ao lado), nao quando a janela fica estreita.
     <div className="@container flex h-full min-h-0 flex-col">
-      <header className="border-b border-slate-200 bg-white px-5 py-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <header className="border-b border-slate-200 bg-white px-5 py-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
           {/* So existe no passo mobile "chat" — no notebook/tablet/desktop a
               lista fica sempre visivel ao lado, sem precisar de volta. */}
           {aoVoltarParaLista && (
@@ -507,20 +613,28 @@ export function PainelChat({
               <IconeVoltar tamanho={18} />
             </button>
           )}
-          <AvatarConversa conversaId={conversa.id} nome={conversa.contato.nome} className="h-10 w-10 text-sm" avatarPath={`/contatos/${conversa.contato.id}/avatar`} />
+          <AvatarConversa conversaId={conversa.id} nome={conversa.contato.nome} className="h-12 w-12 text-base" avatarPath={`/contatos/${conversa.contato.id}/avatar`} />
           <div className="min-w-[14rem] flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="truncate text-[15px] font-semibold text-slate-800">{conversa.contato.nome}</h2>
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${CLASSE_STATUS[conversa.status]}`}>
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <h2 className="truncate text-[17px] font-semibold text-slate-900">{conversa.contato.nome}</h2>
+              <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[11.5px] font-semibold ${CLASSE_STATUS[conversa.status]}`}>
+                <IconeRelogio tamanho={12} />
                 {LABEL_CONVERSA_STATUS[conversa.status]}
               </span>
               {conversa.arquivada && <Badge tom="neutro">Arquivada</Badge>}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-              <span className="tabular-nums">{contatoLegivel}</span>
-              {conversa.linha?.nome && <span>· {conversa.linha.nome}</span>}
-              {conversa.fila && <span>· {conversa.fila.nome}</span>}
-              <span>· {conversa.origem === 'ATIVO' ? '↗ Ativo' : '↙ Receptivo'}</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums text-slate-600">
+                {conversa.canal === 'WHATSAPP' && <IconeWhatsapp tamanho={14} className="text-emerald-500" />}
+                {contatoLegivel}
+              </span>
+              {conversa.linha?.nome && <><span aria-hidden="true" className="h-3.5 w-px bg-slate-200" /><span>{conversa.linha.nome}</span></>}
+              {conversa.fila && <><span aria-hidden="true" className="h-3.5 w-px bg-slate-200" /><span>{conversa.fila.nome}</span></>}
+              <span aria-hidden="true" className="h-3.5 w-px bg-slate-200" />
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${conversa.origem === 'ATIVO' ? 'bg-emerald-500' : 'bg-blue-500'}`} />
+                {conversa.origem === 'ATIVO' ? 'Ativo' : 'Receptivo'}
+              </span>
               {conversa.protocolo && (
                 <button
                   type="button"
@@ -531,7 +645,7 @@ export function PainelChat({
                   }}
                   className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                 >
-                  · Protocolo <span className="font-mono text-slate-700">{conversa.protocolo}</span>
+                  Protocolo <span className="font-mono text-slate-700">{conversa.protocolo}</span>
                   <IconeCopiar tamanho={12} />
                 </button>
               )}
@@ -562,6 +676,19 @@ export function PainelChat({
                     Aceitar
                   </Button>
                 )}
+                {podeLigar && (
+                  <Link
+                    // Telefone vai no estado de navegacao, nao na URL: fora do historico, de logs e do referrer.
+                    to="/telefonia"
+                    state={{ ligar: telefoneParaLigar }}
+                    aria-label="Ligar para o cliente"
+                    title={`Ligar para ${telefoneLegivel(telefoneParaLigar)} pela Telefonia`}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-green-600 px-3.5 text-[13px] font-semibold texto-sobre-cor-fixa shadow-[0_2px_6px_rgba(22,163,74,0.28)] transition hover:bg-green-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600"
+                  >
+                    <IconeTelefone tamanho={16} />
+                    <span className="hidden @[46rem]:inline">Ligar</span>
+                  </Link>
+                )}
                 {!finalizada && aoTransferir && (
                   <button type="button" disabled={ocupado} onClick={aoTransferir} aria-label="Transferir" title="Transferir" className={BOTAO_SECUNDARIO}>
                     <IconeTransferir tamanho={15} />
@@ -573,7 +700,7 @@ export function PainelChat({
                     type="button"
                     disabled={ocupado}
                     onClick={encerrar}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[13px] font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--brand-secondary)] px-4 text-[13px] font-semibold texto-sobre-cor-fixa transition hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <IconeEncerrar tamanho={15} />
                     Encerrar
@@ -620,12 +747,12 @@ export function PainelChat({
       )}
 
       {/*
-        Largura maxima no conteudo, nao no fundo: o painel continua esticando
-        em telas largas, mas a linha de texto para de crescer alem do
-        confortavel pra ler.
+        Padrao unico em todas as telas: a lista de mensagens ocupa a largura inteira do painel
+        (enviadas na borda direita, recebidas na esquerda). O que limita a leitura e a largura de
+        cada balao (max-w-[min(75%,42rem)] em Bolha), nao uma coluna central estreita.
       */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-5 py-5">
-        <div className="mx-auto max-w-3xl">
+      <div className="fundo-chat min-h-0 flex-1 overflow-y-auto px-5 py-6 @[40rem]:px-8">
+        <div className="w-full">
           <div ref={topo} aria-hidden="true" />
           {atendimentosAnteriores.carregando && (
             <p className="mb-2 text-center text-xs text-slate-500">Carregando atendimento anterior...</p>
@@ -641,18 +768,13 @@ export function PainelChat({
             </button>
           )}
 
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {atendimentosAnteriores.blocos.map((bloco) => (
               <Fragment key={bloco.id}>
                 <SeparadorAnterior bloco={bloco} />
-                {bloco.mensagens.map((m) => <Bolha key={m.id} mensagem={m} />)}
+                {bloco.mensagens.map((m) => <Bolha key={m.id} mensagem={m} nomeContato={conversa.contato.nome} />)}
               </Fragment>
             ))}
-            {conversa.pesquisaManual && (
-              <div className="flex justify-center pt-3">
-                <Button disabled={ocupado} onClick={enviarPesquisa}>Enviar pesquisa de satisfação</Button>
-              </div>
-            )}
             {atendimentosAnteriores.blocos.length > 0 && (
               <li className="my-3 flex justify-center">
                 <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600">
@@ -660,52 +782,30 @@ export function PainelChat({
                 </span>
               </li>
             )}
-            <MensagensComDias mensagens={[...anterioresDaConversa, ...conversa.mensagens]} />
+            <MensagensComDias mensagens={[...anterioresDaConversa, ...conversa.mensagens]} nomeContato={conversa.contato.nome} />
           </ul>
           <div ref={fim} />
         </div>
       </div>
 
-      {!somenteLeitura && <footer className="border-t border-slate-200 bg-white px-5 pb-4">
-        <div className="mx-auto max-w-3xl">
+      {!somenteLeitura && <footer className="border-t border-slate-200 bg-white px-3 pb-3 pt-2.5 @[40rem]:px-8">
+        <div className="w-full">
         {finalizada ? (
           <>
             {erro && <div className="pt-3"><Alerta>{erro}</Alerta></div>}
             <p className="pt-4 text-center text-sm text-slate-500">
               Atendimento finalizado em {new Date(conversa.finalizadoEm!).toLocaleString('pt-BR')}.
             </p>
+            {conversa.pesquisaManual && (
+              <div className="flex justify-center pt-3">
+                <Button disabled={ocupado} onClick={enviarPesquisa}>Enviar pesquisa de satisfação</Button>
+              </div>
+            )}
           </>
         ) : (
           <>
-            <div role="tablist" className="mb-3 flex gap-5 border-b border-slate-100">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={abaRodape === 'responder'}
-                onClick={() => setAbaRodape('responder')}
-                className={`-mb-px h-11 border-b-2 text-sm font-semibold transition ${
-                  abaRodape === 'responder'
-                    ? 'border-[var(--brand-primary)] text-slate-800'
-                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                Responder
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={abaRodape === 'privada'}
-                onClick={() => setAbaRodape('privada')}
-                className={`-mb-px inline-flex h-11 items-center gap-1.5 border-b-2 text-sm font-semibold transition ${
-                  abaRodape === 'privada' ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <IconeCadeado tamanho={14} />
-                Mensagem Privada
-              </button>
-            </div>
-
-            {erro && <div className="mb-3"><Alerta>{erro}</Alerta></div>}
+            {erro && <div className="mb-2"><Alerta>{erro}</Alerta></div>}
+            {gravador.erro && <div className="mb-2"><Alerta>{gravador.erro}</Alerta></div>}
 
             {abaRodape === 'responder' ? (
               <>
@@ -730,79 +830,89 @@ export function PainelChat({
                     ) : <p className="px-3 py-2 text-sm text-slate-500">Nenhuma mensagem encontrada. Esc para fechar.</p>}
                   </div>
                 )}
-                <div className="rounded-xl border border-slate-300 bg-white shadow-sm transition focus-within:border-[var(--brand-primary)]">
-                  <label htmlFor={`resposta-${conversa.id}`} className="sr-only">Resposta para o cliente</label>
-                  <textarea
-                    id={`resposta-${conversa.id}`}
-                    ref={textareaResposta}
-                    value={texto}
-                    onChange={(e) => {
-                      const valor = e.target.value;
-                      const caret = e.target.selectionStart;
-                      if (chavesEnvioPendente.current.get(conversa.id)?.conteudo !== valor.trim()) chavesEnvioPendente.current.delete(conversa.id);
-                      setTexto(valor);
-                      const trecho = valor.slice(0, caret);
-                      const gatilho = /(?:^|\s)\/([^\s]*)$/.exec(trecho);
-                      if (gatilho) {
-                        const token = gatilho[0];
-                        setSeletorRapido({ inicio: caret - token.length, fim: caret, busca: gatilho[1] ?? '' });
-                      } else setSeletorRapido(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (seletorRapido && e.key === 'Escape') { e.preventDefault(); setSeletorRapido(null); return; }
-                      if (seletorRapido && e.key === 'Enter' && visiveisRapidas[0]) { e.preventDefault(); escolherRapida(visiveisRapidas[0]); return; }
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void enviar(e);
-                      }
-                    }}
-                    rows={2}
-                    disabled={janelaFechada || ocupado}
-                    placeholder={janelaFechada ? 'Janela fechada — texto livre indisponível' : 'Escreva sua resposta…  Digite / para mensagens rápidas'}
-                    className="block max-h-40 min-h-[52px] w-full resize-none rounded-t-xl bg-transparent px-3.5 pb-1 pt-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed"
-                  />
-                  <div className="flex flex-wrap items-center gap-1 px-2 pb-2 pt-1">
-                    <button
-                      type="button"
-                      className={BOTAO_FERRAMENTA}
-                      disabled={janelaFechada || ocupado || respostasRapidas.length === 0}
-                      title="Inserir mensagem rápida"
-                      onClick={() => {
-                        const campo = textareaResposta.current;
-                        const pos = campo?.selectionStart ?? texto.length;
-                        const fim = campo?.selectionEnd ?? pos;
-                        setSeletorRapido({ inicio: pos, fim, busca: '' });
-                        campo?.focus();
-                      }}
-                    >
-                      <IconeRaio tamanho={15} />
-                      Rápidas
-                      <kbd className="rounded border border-slate-300 px-1 font-mono text-[11px] text-slate-500">/</kbd>
-                    </button>
-                    <label title="Anexar arquivo" className={`${BOTAO_FERRAMENTA} ${ocupado || janelaFechada ? 'pointer-events-none opacity-50' : ''}`}>
-                      <IconeClipe tamanho={15} />
-                      Anexar
-                      <input
-                        type="file"
-                        className="hidden"
-                        disabled={ocupado || janelaFechada}
-                        onChange={(e) => {
-                          const arquivo = e.target.files?.[0];
-                          e.target.value = '';
-                          if (arquivo) void anexar(arquivo);
-                        }}
+                {/* Uma linha so, como o WhatsApp: clipe, emoji, campo e microfone/enviar. */}
+                <div className="flex items-end gap-0.5 rounded-[26px] border border-slate-300 bg-white px-1.5 py-1 shadow-sm transition focus-within:border-[var(--brand-primary)]">
+                  {gravador.gravando ? (
+                    <BarraDeGravacao segundos={gravador.segundos} aoCancelar={gravador.cancelar} />
+                  ) : (
+                    <>
+                      <MenuAnexos
+                        desabilitado={janelaFechada || ocupado}
+                        aoArquivo={(arquivo) => void anexar(arquivo)}
+                        aoAbrirCamera={() => setCameraAberta(true)}
+                        rapidasDisponiveis={respostasRapidas.length > 0}
+                        aoRapidas={abrirRapidas}
                       />
-                    </label>
-                    <span className="ml-auto hidden pr-1 text-xs text-slate-500 md:inline">Enter envia · Shift+Enter quebra linha</span>
+                      <BotaoEmoji desabilitado={janelaFechada || ocupado} aoEscolher={(emoji) => inserirEmoji(emoji)} />
+                      <button
+                        type="button"
+                        className={BOTAO_ICONE}
+                        disabled={ocupado}
+                        aria-label="Nota interna"
+                        title="Nota interna (só a equipe vê)"
+                        onClick={() => setAbaRodape('privada')}
+                      >
+                        <IconeCadeado tamanho={18} />
+                      </button>
+                      <label htmlFor={`resposta-${conversa.id}`} className="sr-only">Resposta para o cliente</label>
+                      <textarea
+                        id={`resposta-${conversa.id}`}
+                        ref={textareaResposta}
+                        value={texto}
+                        onChange={(e) => {
+                          const valor = e.target.value;
+                          const caret = e.target.selectionStart;
+                          if (chavesEnvioPendente.current.get(conversa.id)?.conteudo !== valor.trim()) chavesEnvioPendente.current.delete(conversa.id);
+                          setTexto(valor);
+                          const trecho = valor.slice(0, caret);
+                          const gatilho = /(?:^|\s)\/([^\s]*)$/.exec(trecho);
+                          if (gatilho) {
+                            const token = gatilho[0];
+                            setSeletorRapido({ inicio: caret - token.length, fim: caret, busca: gatilho[1] ?? '' });
+                          } else setSeletorRapido(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (seletorRapido && e.key === 'Escape') { e.preventDefault(); setSeletorRapido(null); return; }
+                          if (seletorRapido && e.key === 'Enter' && visiveisRapidas[0]) { e.preventDefault(); escolherRapida(visiveisRapidas[0]); return; }
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void enviar(e);
+                          }
+                        }}
+                        rows={1}
+                        disabled={janelaFechada || ocupado}
+                        title="Enter envia · Shift+Enter quebra linha · Digite / para mensagens rápidas"
+                        placeholder={janelaFechada ? 'Janela fechada — texto livre indisponível' : 'Digite uma mensagem'}
+                        className="mx-1 block max-h-32 min-h-[40px] min-w-0 flex-1 resize-none self-center bg-transparent py-2.5 text-sm leading-5 text-slate-800 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed"
+                      />
+                    </>
+                  )}
+                  {gravador.gravando ? (
+                    <button type="button" onClick={gravador.enviar} aria-label="Enviar áudio" title="Enviar áudio" className={BOTAO_ENVIAR}>
+                      <IconeEnviar tamanho={17} />
+                    </button>
+                  ) : texto.trim() || !mostrarMicrofone ? (
                     <button
                       type="submit"
                       disabled={ocupado || janelaFechada || !texto.trim()}
-                      className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-4 text-[13px] font-semibold texto-sobre-cor-fixa transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 md:ml-0"
+                      aria-label="Enviar"
+                      title="Enviar"
+                      className={BOTAO_ENVIAR}
                     >
-                      Enviar
-                      <IconeEnviar tamanho={14} />
+                      <IconeEnviar tamanho={17} />
                     </button>
-                  </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={ocupado || janelaFechada}
+                      onClick={() => void gravador.iniciar()}
+                      aria-label="Gravar áudio"
+                      title="Gravar áudio"
+                      className={`${BOTAO_ICONE} h-10 w-10 rounded-full`}
+                    >
+                      <IconeMicrofone tamanho={20} />
+                    </button>
+                  )}
                 </div>
               </form>
               </>
@@ -821,16 +931,36 @@ export function PainelChat({
                     onMudou(nova);
                     setTextoPrivado('');
                   } catch (err) {
-                    setErro(err instanceof ApiError ? err.message : 'Falha ao enviar a nota interna');
+                    setErro(textoDoErroDeEnvio(err, 'Falha ao enviar a nota interna'));
                   } finally {
                     setOcupado(false);
                   }
                 }}
               >
-                <div className="relative rounded-xl border border-amber-200 bg-amber-50 transition focus-within:border-amber-500">
+                {/* Mesma linha unica, em ambar: a cor avisa que o cliente nao ve. */}
+                <div className="flex items-end gap-0.5 rounded-[26px] border border-amber-300 bg-amber-50 px-1.5 py-1 transition focus-within:border-amber-500">
+                  <button
+                    type="button"
+                    className={`${BOTAO_ICONE} bg-amber-200/70 text-amber-800`}
+                    aria-label="Voltar para a resposta ao cliente"
+                    title="Nota interna ligada — clique para voltar a responder o cliente"
+                    onClick={() => setAbaRodape('responder')}
+                  >
+                    <IconeCadeado tamanho={18} />
+                  </button>
+                  <MenuAnexos
+                    desabilitado={ocupado}
+                    aoArquivo={(arquivo) => void anexar(arquivo, true)}
+                    aoAbrirCamera={() => setCameraAberta(true)}
+                    rapidasDisponiveis={false}
+                    aoRapidas={() => undefined}
+                    semRapidas
+                  />
+                  <BotaoEmoji desabilitado={ocupado} aoEscolher={(emoji) => inserirEmoji(emoji, true)} />
                   <label htmlFor={`nota-${conversa.id}`} className="sr-only">Nota interna para a equipe</label>
                   <textarea
                     id={`nota-${conversa.id}`}
+                    ref={textareaNota}
                     value={textoPrivado}
                     onChange={(e) => setTextoPrivado(e.target.value)}
                     onKeyDown={(e) => {
@@ -839,45 +969,30 @@ export function PainelChat({
                         (e.target as HTMLTextAreaElement).form?.requestSubmit();
                       }
                     }}
-                    rows={2}
-                    placeholder="Escreva uma nota interna... só a equipe vê (Enter envia, Shift+Enter quebra linha)"
-                    className="block max-h-40 min-h-[52px] w-full resize-none rounded-t-xl bg-transparent px-3.5 pb-1 pt-3 text-sm text-slate-800 outline-none placeholder:text-slate-500"
+                    rows={1}
+                    title="Enter salva · Shift+Enter quebra linha"
+                    placeholder="Nota interna — só a equipe vê"
+                    className="mx-1 block max-h-32 min-h-[40px] min-w-0 flex-1 resize-none self-center bg-transparent py-2.5 text-sm leading-5 text-slate-800 outline-none placeholder:text-amber-800/70"
                   />
-                  <div className="flex flex-wrap items-center gap-1 px-2 pb-2 pt-1">
-                    <span className="inline-flex items-center gap-1.5 px-1.5 text-xs text-amber-700">
-                      <IconeCadeado tamanho={13} />
-                      O cliente não vê esta nota
-                    </span>
-                    <label
-                      title="Anexar arquivo (nota interna)"
-                      className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-amber-700 hover:bg-amber-200/40 ${ocupado ? 'pointer-events-none opacity-50' : ''}`}
-                    >
-                      <IconeClipe tamanho={15} />
-                      Anexar
-                      <input
-                        type="file"
-                        className="hidden"
-                        disabled={ocupado}
-                        onChange={(e) => {
-                          const arquivo = e.target.files?.[0];
-                          e.target.value = '';
-                          if (arquivo) void anexar(arquivo, true);
-                        }}
-                      />
-                    </label>
-                    {/* Cor fixa nos dois temas: o ambar da escala vira tom claro no escuro e apagaria o texto branco. */}
-                    <button
-                      type="submit"
-                      disabled={ocupado || !textoPrivado.trim()}
-                      className="ml-auto inline-flex h-9 items-center rounded-lg px-4 text-[13px] font-semibold texto-sobre-cor-fixa transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-                      style={{ backgroundColor: '#b54708' }}
-                    >
-                      Salvar nota
-                    </button>
-                  </div>
+                  {/* Cor fixa nos dois temas: o ambar da escala vira tom claro no escuro e apagaria o icone branco. */}
+                  <button
+                    type="submit"
+                    disabled={ocupado || !textoPrivado.trim()}
+                    aria-label="Salvar nota"
+                    title="Salvar nota"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full texto-sobre-cor-fixa transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                    style={{ backgroundColor: '#b54708' }}
+                  >
+                    <IconeEnviar tamanho={17} />
+                  </button>
                 </div>
               </form>
             )}
+            <ModalCamera
+              aberto={cameraAberta}
+              aoFechar={() => setCameraAberta(false)}
+              aoCapturar={(arquivo) => void anexar(arquivo, abaRodape === 'privada')}
+            />
           </>
         )}
         </div>

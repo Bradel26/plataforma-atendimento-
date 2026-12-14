@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../../http/async-handler';
+import { requireAlgumModulo } from '../../lib/modulos';
 import { requireAuth, requireRole } from '../../http/middleware/auth';
 import { validateBody, validateQuery } from '../../http/middleware/validate';
 import {
@@ -19,13 +20,13 @@ import {
  * CSAT, fila, agente) e este mede **venda**. Juntar os dois num modulo faria a
  * proxima pessoa procurar conversao de funil entre indicadores de fila.
  *
- * Todas as rotas sao de gestao: `AGENTE` e `COMERCIAL` nao entram. A politica de
+ * Todas as rotas sao de gestao: `COMERCIAL` e `SUPORTE` nao entram. A politica de
  * visibilidade ainda se aplica por dentro — GESTOR ve a equipe, nao a
  * organizacao —, entao o perfil diz *se* pode abrir e a politica diz *o que* ve.
  */
 export const comercialRoutes = Router();
 
-comercialRoutes.use(requireAuth);
+comercialRoutes.use(requireAuth, requireAlgumModulo('crm', 'gestao'));
 
 const DIA = 24 * 60 * 60 * 1000;
 

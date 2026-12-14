@@ -41,6 +41,10 @@ import { buscaRoutes } from './modules/busca/busca.routes';
 import { consumoIaRoutes } from './modules/ia/consumo.routes';
 import { funnelsRoutes, opportunitiesRoutes } from './modules/crm/opportunities.routes';
 import { credenciamentosRoutes } from './modules/crm/credenciamentos.routes';
+import { esteirasRoutes } from './modules/esteira/esteiras.routes';
+import { campoRoutes } from './modules/campo/campo.routes';
+import { planilhasAgenteRoutes } from './modules/campo/planilhas/planilhas.routes';
+import { preferenciasRoutes } from './modules/esteira/preferencias.routes';
 import { cicloParceiroRoutes } from './modules/crm/cicloParceiro.routes';
 import { produtosInstaladosRoutes } from './modules/crm/produtos-instalados.routes';
 import { atividadesRoutes, fichaRoutes } from './modules/crm/ficha.routes';
@@ -57,12 +61,21 @@ import { webchatRoutes } from './modules/webchat/webchat.routes';
 import { fluxosRoutes } from './modules/fluxos/fluxos.routes';
 import { assistenteCrmRoutes } from './modules/crm/assistente.routes';
 
+import { resolverTrustProxy } from './lib/trust-proxy';
+
 export function createApp() {
   const app = express();
 
   // Atras de proxy reverso o IP real vem no X-Forwarded-For; sem isto, o limite
   // por IP contaria todo mundo como o mesmo cliente (o proprio proxy).
-  if (env.TRUST_PROXY) app.set('trust proxy', true);
+  const proxy = resolverTrustProxy(env.TRUST_PROXY);
+  if (proxy.valor !== false) app.set('trust proxy', proxy.valor);
+  if (proxy.modoLegado && env.NODE_ENV === 'production') {
+    console.warn(
+      '[seguranca] TRUST_PROXY=true confia em todo o X-Forwarded-For: um cliente pode forjar o IP e escapar do limite de tentativas. ' +
+        'Defina o numero de saltos (ex.: TRUST_PROXY=1) ou os CIDRs dos proxies. Ver docs/seguranca/auditoria-seguranca.md.',
+    );
+  }
 
   // Nao anuncie HSTS nem forceHTTPS antes de haver HTTPS de verdade: os dois
   // fazem o navegador reescrever a visita para HTTPS, inclusive no dominio
@@ -166,6 +179,12 @@ export function createApp() {
   app.use('/api/tags', tagsRoutes);
   app.use('/api/oportunidades', opportunitiesRoutes);
   app.use('/api/credenciamentos', credenciamentosRoutes);
+  app.use('/api/esteiras', esteirasRoutes);
+  // Campo Starlink: mapa (rota e prospecção depois), modulo proprio.
+  app.use('/api/campo', campoRoutes);
+  // Agente da pasta de rede: autentica pela chave própria, sem sessão (ver planilhas.routes.ts).
+  app.use('/api/planilhas-dep', planilhasAgenteRoutes);
+  app.use('/api/preferencias', preferenciasRoutes);
   // Ciclo de vida do parceiro apos o credenciamento.
   app.use('/api/ciclo-parceiro', cicloParceiroRoutes);
   app.use('/api/comercial', comercialRoutes);

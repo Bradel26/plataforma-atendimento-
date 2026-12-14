@@ -272,6 +272,7 @@ describe('iniciarConversa — publicacao em tempo real (Fase 11.2)', () => {
     contactFindFirst.mockResolvedValue({ id: 'contato-1', telefone: '5511999998888' });
     conversationFindFirst
       .mockResolvedValueOnce(null) // nao ha conversa aberta ainda
+      .mockResolvedValueOnce(null) // nenhuma conversa encerrada para reabrir
       .mockResolvedValueOnce({ id: 'conv-1', fila: null, agente: { id: 'user-1' } }); // carregarOuFalhar em publicarNova
     channelConfigFindFirst.mockResolvedValue({ id: 'cfg-pessoal', donoId: 'user-1', filaId: null, ...CONFIG_OFICIAL_BASE });
     conversationCreate.mockResolvedValue({ id: 'conv-1' });
@@ -290,6 +291,7 @@ describe('iniciarConversa — publicacao em tempo real (Fase 11.2)', () => {
     contactFindFirst.mockResolvedValue({ id: 'contato-2', telefone: '5511988887777' });
     conversationFindFirst
       .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null) // nenhuma conversa encerrada para reabrir
       .mockResolvedValueOnce({ id: 'conv-2', fila: { id: 'fila-x' }, agente: null });
     // Sem linha pessoal: configWhatsappDoSolicitante cai no canal compartilhado.
     channelConfigFindFirst.mockResolvedValue(null);
@@ -310,6 +312,7 @@ describe('iniciarConversa — publicacao em tempo real (Fase 11.2)', () => {
     contactFindFirst.mockResolvedValue({ id: 'contato-3', telefone: '5511977776666' });
     conversationFindFirst
       .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null) // nenhuma conversa encerrada para reabrir
       .mockResolvedValueOnce({ id: 'conv-3', fila: null, agente: { id: 'user-1' } });
     channelConfigFindFirst.mockResolvedValue({ id: 'cfg-pessoal', donoId: 'user-1', filaId: null, ...CONFIG_OFICIAL_BASE });
     conversationCreate.mockResolvedValue({ id: 'conv-3' });
@@ -344,6 +347,7 @@ describe('iniciarConversa — publicacao em tempo real (Fase 11.2)', () => {
     contactFindFirst.mockResolvedValue({ id: 'contato-7', telefone: '+55 62 9812-5316' });
     conversationFindFirst
       .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null) // nenhuma conversa encerrada para reabrir
       .mockResolvedValueOnce({ id: 'conv-7', fila: null, agente: { id: 'user-1' } });
     channelConfigFindFirst.mockResolvedValue({ id: 'cfg-pessoal', donoId: 'user-1', filaId: null, ...CONFIG_OFICIAL_BASE });
     conversationCreate.mockResolvedValue({ id: 'conv-7' });
@@ -404,6 +408,7 @@ describe('iniciarConversa — publicacao em tempo real (Fase 11.2)', () => {
     channelConfigFindFirst.mockResolvedValue({ id: 'cfg-vendedor-b', donoId: 'user-1', filaId: null, ...CONFIG_OFICIAL_BASE });
     conversationFindFirst
       .mockResolvedValueOnce(null) // existente, filtrada pela linha do SOLICITANTE -- nao acha
+      .mockResolvedValueOnce(null) // nenhuma conversa encerrada para reabrir
       .mockResolvedValueOnce({ id: 'conv-nova-b', fila: null, agente: { id: 'user-1' } }); // carregarOuFalhar em publicarNova
     conversationCreate.mockResolvedValue({ id: 'conv-nova-b' });
 
@@ -504,7 +509,7 @@ describe('arquivarConversa / desarquivarConversa (Fase 11.9-B)', () => {
     expect(conversationUpdate).toHaveBeenCalledWith({ where: { id: 'conv-5' }, data: { arquivada: true } });
   });
 
-  it('permissoes: AGENTE (perfil sem privilegio de gestao) consegue arquivar uma conversa dentro do proprio escopo, sem checagem de perfil adicional', async () => {
+  it('permissoes: SUPORTE (perfil sem privilegio de gestao) consegue arquivar uma conversa dentro do proprio escopo, sem checagem de perfil adicional', async () => {
     // contextoVisibilidade para perfil nao-veTudo consulta queueAgent — sem
     // filas vinculadas, o que nao afeta este teste (o filtro so entra no
     // WHERE, que aqui e mockado).
@@ -513,11 +518,11 @@ describe('arquivarConversa / desarquivarConversa (Fase 11.9-B)', () => {
       .mockResolvedValueOnce({ id: 'conv-6', filaId: null, agenteId: 'agente-1', arquivada: false })
       .mockResolvedValueOnce({ id: 'conv-6', fila: null, agente: { id: 'agente-1' }, arquivada: true });
 
-    const solicitanteAgente: Solicitante = { sub: 'agente-1', perfil: 'AGENTE', nome: 'Agente Teste' };
+    const solicitanteAgente: Solicitante = { sub: 'agente-1', perfil: 'SUPORTE', nome: 'Suporte Teste' };
     await expect(
       comOrganizacao('org-1', () => arquivarConversa(solicitanteAgente, 'conv-6'), {
         id: 'agente-1',
-        perfil: 'AGENTE',
+        perfil: 'SUPORTE',
       }),
     ).resolves.toBeDefined();
 
@@ -924,7 +929,7 @@ describe('enviarMensagem/enviarArquivo — transicao de status', () => {
 
     await comOrganizacao(
       'org-1',
-      () => enviarArquivo(SOLICITANTE, conversa.id, { buffer: Buffer.from('x'), nome: 'arquivo.pdf', tipo: 'application/pdf' }, undefined, false),
+      () => enviarArquivo(SOLICITANTE, conversa.id, { buffer: Buffer.from('%PDF-1.4'), nome: 'arquivo.pdf', tipo: 'application/pdf' }, undefined, false),
       { id: 'user-1', perfil: 'ADMIN' },
     );
 
@@ -941,7 +946,7 @@ describe('enviarMensagem/enviarArquivo — transicao de status', () => {
 
     await comOrganizacao(
       'org-1',
-      () => enviarArquivo(SOLICITANTE, conversa.id, { buffer: Buffer.from('x'), nome: 'arquivo.pdf', tipo: 'application/pdf' }, undefined, true),
+      () => enviarArquivo(SOLICITANTE, conversa.id, { buffer: Buffer.from('%PDF-1.4'), nome: 'arquivo.pdf', tipo: 'application/pdf' }, undefined, true),
       { id: 'user-1', perfil: 'ADMIN' },
     );
 
@@ -1095,7 +1100,7 @@ describe('listarLinhasDeSaida e iniciarConversa com linha escolhida', () => {
 describe('listarDestinosTransferencia', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('lista usuarios ativos de todos os perfis que atendem (nao so AGENTE) e as filas ativas', async () => {
+  it('lista usuarios ativos de todos os perfis que atendem (nao so SUPORTE) e as filas ativas', async () => {
     userFindMany.mockResolvedValue([{ id: 'u-2', nome: 'Viviane', perfil: 'SUPORTE', status: 'DISPONIVEL' }]);
     queueFindMany.mockResolvedValue([{ id: 'f-1', nome: 'Suporte' }]);
 
@@ -1103,7 +1108,7 @@ describe('listarDestinosTransferencia', () => {
 
     expect(userFindMany.mock.calls[0]?.[0]?.where).toEqual({
       ativo: true,
-      perfil: { in: ['SUPERVISOR', 'GESTOR', 'COMERCIAL', 'SUPORTE', 'AGENTE'] },
+      perfil: { in: ['SUPERVISOR', 'GESTOR', 'COMERCIAL', 'SUPORTE'] },
     });
     expect(queueFindMany.mock.calls[0]?.[0]?.where).toEqual({ ativa: true });
     expect(r).toEqual({

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
-import { IconeCheck, IconeDesligar, IconeMicrofone, IconeMicrofoneMudo, IconeTelefone } from './icones';
+import { telefoneLegivel } from '../../lib/telefone';
+import { IconeCentralTelefonica, IconeCheck, IconeChevron, IconeDesligar, IconeFechar, IconeMicrofone, IconeMicrofoneMudo, IconeTelefone, IconeWhatsapp } from './icones';
 
 type Evento = { type: string; data?: any };
 type ChamadaAtiva = { from: string; fromMe: boolean; conectado?: boolean };
@@ -11,6 +12,37 @@ type AnaliseChamada = { base: string; transcript: string; transcriptOriginal?: s
 
 const SERVICO_LOCAL = 'http://127.0.0.1:4174';
 const ANALISE_LOCAL = 'http://127.0.0.1:4175';
+
+const CHAVE_FATOR_ANALISE = 'telefonia:fator-analise-v2';
+/** Segundos de processamento por segundo de áudio. Medido em CPU (Whisper small, 4 threads): ~0,4x; 0,5 deixa folga. */
+const FATOR_ANALISE_PADRAO = 0.5;
+/** Custo fixo da análise: carregar o modelo e gerar o resumo. */
+const CUSTO_FIXO_ANALISE = 25;
+
+function fatorDeAnalise() {
+  try {
+    const salvo = Number(localStorage.getItem(CHAVE_FATOR_ANALISE));
+    return Number.isFinite(salvo) && salvo >= 0.1 && salvo <= 20 ? salvo : FATOR_ANALISE_PADRAO;
+  } catch { return FATOR_ANALISE_PADRAO; }
+}
+
+/** Estimativa em segundos: proporcional à duração da chamada, com piso fixo para carregar modelo e resumo. */
+function estimarAnalise(duracaoChamada: number) {
+  const base = duracaoChamada > 0 ? duracaoChamada : 30;
+  return Math.min(3600, Math.max(20, Math.round(base * fatorDeAnalise() + CUSTO_FIXO_ANALISE)));
+}
+
+function aprenderFatorDeAnalise(duracaoChamada: number, gastoSegundos: number) {
+  if (duracaoChamada < 5) return;
+  const medido = Math.min(20, Math.max(0.1, (gastoSegundos - CUSTO_FIXO_ANALISE) / duracaoChamada));
+  try { localStorage.setItem(CHAVE_FATOR_ANALISE, String(((fatorDeAnalise() + medido) / 2).toFixed(2))); } catch { /* sem armazenamento: usa o padrão */ }
+}
+
+function formatarEspera(segundos: number) {
+  const total = Math.max(0, Math.round(segundos));
+  if (total < 60) return `${total} s`;
+  return `${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s`;
+}
 
 function formatarTempo(segundos: number) {
   const min = Math.floor(segundos / 60).toString().padStart(2, '0');
@@ -23,11 +55,90 @@ function nomeCurto(valor: string) {
   return limpo || valor;
 }
 
+const PAISES = [
+  { sigla: 'BR', nome: 'Brasil', ddi: '55' },
+  { sigla: 'PT', nome: 'Portugal', ddi: '351' },
+  { sigla: 'US', nome: 'EUA / Canadá', ddi: '1' },
+  { sigla: 'AR', nome: 'Argentina', ddi: '54' },
+  { sigla: 'PY', nome: 'Paraguai', ddi: '595' },
+  { sigla: 'UY', nome: 'Uruguai', ddi: '598' },
+  { sigla: 'CL', nome: 'Chile', ddi: '56' },
+  { sigla: 'CO', nome: 'Colômbia', ddi: '57' },
+  { sigla: 'MX', nome: 'México', ddi: '52' },
+  { sigla: 'ES', nome: 'Espanha', ddi: '34' },
+] as const;
+
+/** Codigos de pais do mais longo para o mais curto: "351" precisa ser testado antes de "3...". */
+const DDIS_POR_TAMANHO = PAISES.map((p) => p.ddi as string).sort((a, b) => b.length - a.length);
+
+/** Bandeira do Brasil desenhada (emoji de bandeira nao aparece no Windows); os demais mostram a sigla. */
+function Bandeira({ sigla }: { sigla: string }) {
+  if (sigla === 'BR') {
+    return (
+      <svg width="22" height="15" viewBox="0 0 24 16" aria-hidden="true" className="shrink-0 rounded-[3px]">
+        <rect width="24" height="16" fill="#009c3b" />
+        <path d="M12 2.2 21.6 8 12 13.8 2.4 8z" fill="#ffdf00" />
+        <circle cx="12" cy="8" r="3.3" fill="#002776" />
+      </svg>
+    );
+  }
+  return <span aria-hidden="true" className="flex h-[15px] w-[22px] shrink-0 items-center justify-center rounded-[3px] bg-slate-200 text-[9px] font-bold text-slate-600">{sigla}</span>;
+}
+
+/** Escolha do codigo do pais: botao com bandeira + "+55" e lista de paises. */
+function SeletorPais({ ddi, aoMudar }: { ddi: string; aoMudar: (ddi: string) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const raiz = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent) => { if (raiz.current && !raiz.current.contains(e.target as Node)) setAberto(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAberto(false); };
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc); };
+  }, [aberto]);
+  const atual = PAISES.find((p) => p.ddi === ddi) ?? PAISES[0];
+  return (
+    <div ref={raiz} className="relative">
+      <button
+        type="button"
+        onClick={() => setAberto((v) => !v)}
+        aria-label={`País: ${atual.nome}, código +${atual.ddi}`}
+        aria-haspopup="listbox"
+        aria-expanded={aberto}
+        className="flex h-12 w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-[15px] tabular-nums text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:bg-slate-50 sm:w-auto"
+      >
+        <Bandeira sigla={atual.sigla} />
+        <IconeChevron tamanho={14} className="text-slate-500" />
+        <span className="font-medium">+{atual.ddi}</span>
+      </button>
+      {aberto && (
+        <ul role="listbox" aria-label="Países" className="absolute left-0 top-full z-30 mt-1.5 max-h-64 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+          {PAISES.map((p) => (
+            <li key={p.sigla} role="option" aria-selected={p.ddi === ddi}>
+              <button
+                type="button"
+                onClick={() => { aoMudar(p.ddi); setAberto(false); }}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-slate-50 ${p.ddi === ddi ? 'font-semibold text-slate-900' : 'text-slate-700'}`}
+              >
+                <Bandeira sigla={p.sigla} />
+                <span className="flex-1">{p.nome}</span>
+                <span className="tabular-nums text-slate-500">+{p.ddi}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Painel integrado para o conector Web testado localmente. */
-export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste-local', numeroId = null }: { somenteRecebidas?: boolean; sessao?: string; numeroId?: string | null }) {
+export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste-local', numeroId = null, ligarPara = null, destinoSugerido = null }: { somenteRecebidas?: boolean; sessao?: string; numeroId?: string | null; ligarPara?: { numero: string; id: number } | null; destinoSugerido?: { numero: string; id: number } | null }) {
   const [status, setStatus] = useState('verificando conex?o');
   const [qr, setQr] = useState<string | null>(null);
   const [destino, setDestino] = useState('');
+  const [ddiEscolhido, setDdiEscolhido] = useState('55');
   const [chamada, setChamada] = useState<ChamadaAtiva | null>(null);
   const [conectada, setConectada] = useState(false);
   const [etapaLigacao, setEtapaLigacao] = useState(0);
@@ -39,6 +150,11 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
   const [baseAnalise, setBaseAnalise] = useState<string | null>(null);
   const [analisando, setAnalisando] = useState(false);
   const [erroAnalise, setErroAnalise] = useState<string | null>(null);
+  const [perdida, setPerdida] = useState<string | null>(null);
+  const [analiseInicio, setAnaliseInicio] = useState<number | null>(null);
+  const [analiseEstimativa, setAnaliseEstimativa] = useState(0);
+  const [agora, setAgora] = useState(() => Date.now());
+  const duracaoChamadaRef = useRef(0);
   const [transcricaoAberta, setTranscricaoAberta] = useState(false);
   const [transcricaoOriginalAberta, setTranscricaoOriginalAberta] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -132,6 +248,7 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
     if (atual) {
       const inicio = inicioRef.current;
       const duracao = inicio ? Math.max(0, Math.floor((Date.now() - inicio) / 1000)) : segundos;
+      duracaoChamadaRef.current = duracao;
       setResumo({ from: atual.from, fromMe: atual.fromMe, segundos: duracao, gravacao });
       registrar('Ligação encerrada.');
     }
@@ -235,7 +352,17 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
           };
           void persistirHistorico();
         }
+        // Chamada recebida e não atendida: sai da tela de atendimento e vai para o histórico como perdida.
+        if (registroRef.current?.direcao === 'ENTRANTE' && String(msg.data?.status || '') === 'NAO_ATENDIDA') {
+          const quem = String(msg.data?.telefone || registroRef.current.telefone || chamadaRef.current?.from || '');
+          limparAudio();
+          setResumo(null);
+          setPerdida(quem || 'número desconhecido');
+          registrar('Chamada perdida.');
+          return;
+        }
         finalizarChamada();
+        if (Number(msg.data?.duracao) > 0) duracaoChamadaRef.current = Number(msg.data.duracao);
         if (baseGravacaoRef.current) void analisarGravacao(baseGravacaoRef.current);
       }
       if (msg.type === 'recording') {
@@ -257,8 +384,8 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
       }
       if (msg.type === 'error') setErro(String(msg.data));
     };
-      ws.onerror = () => { setStatus('conector indisponível'); setErro(numeroId ? 'O serviço de chamadas não respondeu. Tente recarregar a página.' : 'Inicie o serviço local de chamadas na porta 4174.'); };
-    ws.onclose = () => { if (socketRef.current === ws) setStatus(numeroId ? 'conector desconectado' : 'conector local desconectado'); };
+      ws.onerror = () => { setStatus('conector indisponivel'); setErro(numeroId ? 'Falha ao abrir o canal de audio com o conector. Confira os eventos [webjs-call] no log da API no Coolify.' : 'Inicie o servico local de chamadas na porta 4174.'); };
+    ws.onclose = (event) => { if (socketRef.current === ws) { setStatus(numeroId ? 'conector desconectado' : 'conector local desconectado'); if (numeroId && event.code === 1011) setErro('O conector interno recusou ou perdeu o canal de audio. Confira os eventos [webjs-call] no log da API no Coolify.'); } };
     })().catch((e) => {
       if (vivo) setErro(e instanceof Error ? e.message : 'Não foi possível conectar o áudio da chamada.');
     });
@@ -311,20 +438,25 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
   }
 
   async function ligar(e: React.FormEvent) {
-    e.preventDefault(); setOcupado(true); setErro(null);
-    destinoRef.current = destino;
+    e.preventDefault();
+    await iniciarLigacao(destino);
+  }
+
+  async function iniciarLigacao(numero: string) {
+    setOcupado(true); setErro(null); setPerdida(null);
+    destinoRef.current = numero;
     plataformaCallIdRef.current = null;
     baseGravacaoRef.current = null;
     setResumo(null);
     setAnalise(null);
     setBaseAnalise(null);
     setErroAnalise(null);
-    const iniciada = { from: destino, fromMe: true };
+    const iniciada = { from: numero, fromMe: true };
     chamadaRef.current = iniciada;
     setChamada(iniciada);
     setEtapaLigacao(0);
     setSegundos(0);
-    try { await requisitar('/api/call', { phone: destino }); setDestino(''); }
+    try { await requisitar('/api/call', { phone: numero }); setDestino(''); }
     catch (err) {
       chamadaRef.current = null;
       setChamada(null);
@@ -333,8 +465,70 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
     finally { setOcupado(false); }
   }
 
+  // Botao "Ligar" do Atendimento: so preenche o numero do cliente. Nao disca; a pessoa liga no botao de sempre.
+  useEffect(() => {
+    if (destinoSugerido) setDestino(destinoSugerido.numero);
+  }, [destinoSugerido?.id]);
+
+  // "Ligar para o cliente" vindo do histórico: disca.
+  // O painel pode ainda estar "verificando conexao": o pedido fica pendente e disca UMA vez, quando o estado
+  // vira `conectado`. Estados de espera nao viram erro; qualquer outro estado cancela com aviso.
+  const ligarPendente = useRef<{ numero: string; id: number } | null>(null);
+  useEffect(() => {
+    if (!ligarPara) return;
+    ligarPendente.current = ligarPara;
+    setDestino(ligarPara.numero);
+  }, [ligarPara?.id]);
+  useEffect(() => {
+    const pedido = ligarPendente.current;
+    if (!pedido) return;
+    if (chamadaRef.current) {
+      ligarPendente.current = null;
+      setErro('Já existe uma ligação em andamento. Encerre-a antes de ligar para outro número.');
+      return;
+    }
+    if (status === 'conectado') {
+      ligarPendente.current = null;
+      void iniciarLigacao(pedido.numero);
+      return;
+    }
+    const aguardando = status.startsWith('verificando') || status === 'conectando' || status === 'autenticado';
+    if (!aguardando) {
+      ligarPendente.current = null;
+      setErro('O WhatsApp desta linha não está conectado. Conecte pelo Atendimento e tente de novo.');
+    }
+  }, [ligarPara?.id, status]);
+
+  // Rede de segurança: se o fim da chamada nunca chegar (queda da sessão), a que tocava e ninguém atendeu vira perdida.
+  useEffect(() => {
+    if (!chamada || chamada.fromMe || conectada) return;
+    const id = window.setTimeout(() => {
+      const atual = chamadaRef.current;
+      if (!atual || atual.fromMe) return;
+      if (registroRef.current) {
+        registroRef.current = { ...registroRef.current, status: 'NAO_ATENDIDA', encerradoEm: new Date().toISOString(), duracao: 0 };
+        void persistirHistorico();
+      }
+      limparAudio();
+      setResumo(null);
+      setPerdida(atual.from || 'número desconhecido');
+      registrar('Chamada perdida.');
+    }, 75_000);
+    return () => window.clearTimeout(id);
+  }, [chamada?.from, chamada?.fromMe, conectada]);
+
+  useEffect(() => {
+    if (!analisando) return;
+    const id = window.setInterval(() => setAgora(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [analisando]);
+
   async function analisarGravacao(base: string) {
     setBaseAnalise(base);
+    const inicioAnalise = Date.now();
+    setAnaliseInicio(inicioAnalise);
+    setAnaliseEstimativa(estimarAnalise(duracaoChamadaRef.current));
+    setAgora(inicioAnalise);
     setAnalisando(true);
     setErroAnalise(null);
     setAnalise(null);
@@ -355,6 +549,7 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
         resultado = body as AnaliseChamada;
       }
       setAnalise(resultado);
+      aprenderFatorDeAnalise(duracaoChamadaRef.current, (Date.now() - inicioAnalise) / 1000);
     } catch (e) {
       setErroAnalise(e instanceof Error ? e.message : 'Não foi possível analisar esta chamada.');
     } finally {
@@ -370,23 +565,83 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
   const contatoAtual = chamada ? nomeCurto(chamada.from) : resumo ? nomeCurto(resumo.from) : '';
   const inicial = (contatoAtual || 'W').replace(/\D/g, '').slice(-1) || (contatoAtual[0] || 'W').toUpperCase();
 
+  // `destino` continua sendo o numero COMPLETO (com codigo do pais) que o conector disca. O campo mostra so a parte
+  // local, e o seletor escolhe o codigo do pais; um numero que ja chega preenchido (do Atendimento) e reconhecido.
+  const digitosDestino = destino.replace(/\D/g, '');
+  const ddiAtual = digitosDestino ? (DDIS_POR_TAMANHO.find((d) => digitosDestino.startsWith(d)) ?? ddiEscolhido) : ddiEscolhido;
+  const numeroLocal = digitosDestino.startsWith(ddiAtual) ? digitosDestino.slice(ddiAtual.length) : digitosDestino;
+  const mudarDdi = (novo: string) => {
+    setDdiEscolhido(novo);
+    if (numeroLocal) setDestino(`${novo}${numeroLocal}`);
+  };
+  const mudarNumeroLocal = (valor: string) => {
+    const digitos = valor.replace(/\D/g, '');
+    setDestino(digitos ? `${ddiAtual}${digitos}` : '');
+  };
+
   if (somenteRecebidas && !chamada) return null;
 
   return (
-    <aside className={`${somenteRecebidas ? 'fixed bottom-5 right-5 z-[100] w-[min(420px,calc(100vw-2.5rem))] shadow-2xl' : ''} flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5`} aria-label="Chamadas do WhatsApp Web">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            {chamada ? (conectada ? 'Chamada em andamento' : chamada.fromMe ? 'Chamada de saída' : 'Chamada recebida') : 'Fazer chamada pelo WhatsApp'}
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            {chamada ? 'Acompanhe a chamada e o áudio nesta tela.' : 'Digite o número do cliente com o código do país.'}
-          </p>
+    <aside className={`${somenteRecebidas ? 'fixed bottom-5 right-5 z-[100] w-[min(420px,calc(100vw-2.5rem))] shadow-2xl' : ''} flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)] md:p-5`} aria-label="Chamadas do WhatsApp Web">
+      {/* Campo separado para ligar: titulo + numero a esquerda, estado da conexao a direita. */}
+      <div className="telefonia-discar grid min-w-0 gap-5">
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-start gap-3.5">
+            <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl telefonia-icone telefonia-icone-azul">
+              <IconeCentralTelefonica tamanho={24} />
+            </span>
+            <div>
+              <h2 className="text-base font-semibold leading-tight text-slate-900">
+                {chamada ? (conectada ? 'Chamada em andamento' : chamada.fromMe ? 'Chamada de saída' : 'Chamada recebida') : 'Fazer chamada pelo WhatsApp'}
+              </h2>
+              <p className="mt-1 text-[13px] text-slate-500">
+                {chamada ? 'Acompanhe a chamada e o áudio nesta tela.' : 'Digite o número do cliente com o código do país.'}
+              </p>
+            </div>
+          </div>
+
+          {!somenteRecebidas && !chamada && !resumo && (
+            <form onSubmit={(e) => void ligar(e)}>
+              <div className="telefonia-numero grid min-w-0 gap-3">
+                <SeletorPais ddi={ddiAtual} aoMudar={mudarDdi} />
+                <label className="min-w-0">
+                  <span className="sr-only">Telefone para ligar</span>
+                  <input
+                    aria-label="Telefone para ligar"
+                    value={numeroLocal}
+                    onChange={(e) => mudarNumeroLocal(e.target.value)}
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                    placeholder="DDD + número"
+                    className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[15px] tabular-nums text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] outline-none transition focus:border-blue-500 focus:shadow-[0_0_0_3px_rgba(37,99,235,0.15)]"
+                  />
+                </label>
+                <button type="submit" disabled={!conectadoAoWhatsApp || ocupado || destino.replace(/\D/g, '').length < 10} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-green-600 px-6 text-sm font-bold text-white shadow-[0_2px_6px_rgba(22,163,74,0.28)] transition hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"><IconeWhatsapp tamanho={18} />{ocupado ? 'Chamando…' : 'Ligar pelo WhatsApp'}</button>
+              </div>
+              {destino.replace(/\D/g, '').length >= 10 && <p className="mt-1.5 text-xs text-slate-500">Número: <span className="font-semibold tabular-nums text-slate-700">{telefoneLegivel(destino.replace(/\D/g, ''))}</span></p>}
+            </form>
+          )}
         </div>
-        <span className={`inline-flex h-7 items-center gap-2 rounded-full px-3 text-xs font-semibold ${conectadoAoWhatsApp ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-          <span className={`h-2 w-2 rounded-full ${conectadoAoWhatsApp ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-          {conectadoAoWhatsApp ? 'WhatsApp Web conectado' : status}
-        </span>
+
+        <div aria-hidden="true" className="telefonia-divisor hidden h-full w-px bg-slate-200" />
+
+        <div
+          role="status"
+          className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${conectadoAoWhatsApp ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}
+        >
+          <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white ${conectadoAoWhatsApp ? 'text-emerald-600' : 'text-amber-600'}`}>
+            <IconeWhatsapp tamanho={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={`block text-sm font-semibold ${conectadoAoWhatsApp ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {conectadoAoWhatsApp ? 'WhatsApp Web conectado' : status}
+            </span>
+            <span className={`block text-xs ${conectadoAoWhatsApp ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {conectadoAoWhatsApp ? 'Conexão ativa e pronta para uso.' : 'Conecte a linha para fazer e receber chamadas.'}
+            </span>
+          </span>
+          <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${conectadoAoWhatsApp ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+        </div>
       </div>
 
       {etapaAtual >= 0 && (
@@ -395,7 +650,7 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
             const concluida = indice < etapaAtual;
             const ativa = indice === etapaAtual;
             return (
-              <li key={etapa} aria-current={ativa ? 'step' : undefined} className={`flex min-h-10 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${ativa ? 'border-blue-200 bg-blue-50 text-blue-700' : concluida ? 'border-emerald-100 bg-emerald-50/70 text-emerald-700' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
+              <li key={etapa} aria-current={ativa ? 'step' : undefined} className={`flex min-h-11 items-center gap-2.5 rounded-xl border px-3.5 py-2 text-[13px] font-semibold transition ${ativa ? 'border-blue-200 bg-blue-50 text-blue-700 shadow-[0_1px_3px_rgba(37,99,235,0.15)]' : concluida ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
                 <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${concluida ? 'bg-emerald-500 text-white' : ativa ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
                   {concluida ? <IconeCheck tamanho={12} /> : indice + 1}
                 </span>
@@ -407,8 +662,8 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
       )}
 
       {!somenteRecebidas && !conectadoAoWhatsApp && !chamada && (
-        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 p-5 text-center">
-          {qr ? <img src={qr} alt="QR para conectar o WhatsApp" className="h-44 w-44" /> : <p className="text-sm text-slate-600">Conecte a mesma linha do Atendimento para fazer e receber chamadas.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5">
+          {qr ? <img src={qr} alt="QR para conectar o WhatsApp" className="h-14 w-14 shrink-0 rounded bg-white p-1" /> : <p className="text-xs text-slate-600">Conecte a mesma linha do Atendimento para fazer e receber chamadas.</p>}
           <a href="/atendimento" className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
             {qr ? 'Escaneie o mesmo QR no Atendimento' : 'Ir ao Atendimento para conectar'}
           </a>
@@ -416,7 +671,7 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
       )}
 
       {chamada && chamadaPendente && (
-        <section aria-label={chamada.fromMe ? 'Chamada de saída' : 'Chamada recebida'} className="grid gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:px-6 md:py-5">
+        <section aria-label={chamada.fromMe ? 'Chamada de saída' : 'Chamada recebida'} className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:px-6 md:py-5">
           <div className="flex min-w-0 items-center gap-4">
             <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xl font-bold text-blue-700 ring-4 ring-white">{inicial}</span>
             <span className="min-w-0">
@@ -427,8 +682,8 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
           </div>
           <div className="flex flex-wrap items-center gap-2 md:justify-end">
             {!chamada.fromMe && <button type="button" disabled={ocupado} onClick={() => void acao('/api/call/accept')} className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><IconeTelefone tamanho={16} />Atender no painel</button>}
-            <button type="button" disabled={ocupado} onClick={() => void acao(chamada.fromMe ? '/api/call/hangup' : '/api/call/reject')} className="h-10 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{chamada.fromMe ? 'Cancelar chamada' : 'Recusar'}</button>
-            {!microfoneAtivo && <button type="button" onClick={() => void habilitarMicrofone()} className="h-10 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-100">Ativar microfone</button>}
+            <button type="button" disabled={ocupado} onClick={() => void acao(chamada.fromMe ? '/api/call/hangup' : '/api/call/reject')} className="inline-flex h-10 items-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"><IconeFechar tamanho={16} />{chamada.fromMe ? 'Cancelar chamada' : 'Recusar'}</button>
+            {!microfoneAtivo && <button type="button" onClick={() => void habilitarMicrofone()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"><IconeMicrofone tamanho={16} />Ativar microfone</button>}
           </div>
         </section>
       )}
@@ -472,15 +727,6 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
         </section>
       )}
 
-      {!somenteRecebidas && conectadoAoWhatsApp && !chamada && !resumo && (
-        <form onSubmit={(e) => void ligar(e)} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <label className="min-w-0 text-xs font-medium text-slate-600">Número do cliente
-            <input aria-label="Telefone para ligar" value={destino} onChange={(e) => setDestino(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+55 62 9 0000-0000" className="mt-1.5 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-blue-500" />
-          </label>
-          <button type="submit" disabled={ocupado || destino.replace(/\D/g, '').length < 10} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"><IconeTelefone tamanho={16} />{ocupado ? 'Chamando…' : 'Ligar pelo WhatsApp'}</button>
-        </form>
-      )}
-
       {(resumo || analise || analisando || erroAnalise) && <section aria-label="Transcrição e resumo da chamada" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
             <div>
@@ -512,6 +758,18 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
               </> : analisando ? <div className="flex min-h-36 flex-col justify-center rounded-xl bg-blue-50 p-4">
                 <p className="text-sm font-semibold text-blue-900">Preparando a transcrição e o resumo…</p>
                 <p className="mt-1 text-xs leading-relaxed text-blue-700">O áudio está sendo processado neste computador. Chamadas longas podem levar alguns minutos.</p>
+                {(() => {
+                  const decorrido = analiseInicio ? Math.max(0, (agora - analiseInicio) / 1000) : 0;
+                  const restante = analiseEstimativa - decorrido;
+                  const progresso = analiseEstimativa > 0 ? Math.min(97, (decorrido / analiseEstimativa) * 100) : 0;
+                  return <div className="mt-3" role="status" aria-live="polite">
+                    <div className="h-1.5 overflow-hidden rounded-full bg-blue-100"><div className="h-full rounded-full bg-blue-600 transition-[width] duration-1000 ease-linear" style={{ width: `${progresso}%` }} /></div>
+                    <p className="mt-2 text-xs font-semibold text-blue-900">
+                      {restante > 0 ? `Pronto em cerca de ${formatarEspera(restante)}` : 'Finalizando… está levando um pouco mais que o previsto'}
+                    </p>
+                    <p className="text-[11px] text-blue-700">Previsão total: ~{formatarEspera(analiseEstimativa)} · decorrido {formatarEspera(decorrido)}</p>
+                  </div>;
+                })()}
               </div> : erroAnalise ? <div className="rounded-xl bg-amber-50 p-4">
                 <p className="text-sm font-semibold text-amber-900">A an?lise ainda não ficou pronta</p>
                 <p className="mt-1 text-xs leading-relaxed text-amber-800">{erroAnalise}</p>
@@ -554,6 +812,15 @@ export function WhatsAppWebCallPanel({ somenteRecebidas = false, sessao = 'teste
         <p className="text-xs leading-relaxed text-slate-500">{numeroId ? 'Após a chamada, o áudio e a transcrição são salvos no histórico da Telefonia para consulta.' : 'Áudio e gravação desta prova de conceito ficam neste computador.'}</p>
         {gravacaoAtual && chamada && <span className="text-xs font-medium text-emerald-700">Gravação em andamento</span>}
       </div>
+      {perdida && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-sm text-amber-900"><strong>Chamada perdida</strong> de {nomeCurto(perdida)}. Ela ficou no histórico, onde você pode ligar de volta.</p>
+          <div className="flex gap-2">
+            <button type="button" disabled={ocupado || status !== 'conectado'} onClick={() => void iniciarLigacao(perdida)} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Ligar agora</button>
+            <button type="button" onClick={() => setPerdida(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900">Fechar</button>
+          </div>
+        </div>
+      )}
       {erro && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</p>}
       {eventos.length > 0 && chamada && <div className="sr-only" aria-live="polite">{eventos[0]}</div>}
     </aside>

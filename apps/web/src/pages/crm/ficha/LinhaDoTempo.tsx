@@ -55,6 +55,106 @@ const diaLegivel = (iso: string) => {
 
 const chave = (iso: string) => new Date(iso).toDateString();
 
+type ResumoAgora = {
+  disponivel: boolean;
+  inicio: string;
+  fim: string;
+  mensagens: number;
+  texto: string | null;
+  motivo: 'sem-mensagens' | 'indisponivel' | 'falha' | null;
+  detalhe?: string | null;
+};
+
+const MENSAGEM_MOTIVO: Record<NonNullable<ResumoAgora['motivo']>, string> = {
+  'sem-mensagens': 'Não houve mensagens nas últimas 2 horas.',
+  indisponivel: 'O resumo automático não está configurado neste ambiente.',
+  falha: 'O modelo de resumo não respondeu. Tente de novo em instantes.',
+};
+
+type ResumoJanela = { inicio: string; fim: string; mensagens: number; texto: string | null; emAndamento: boolean };
+
+/** Resumo do que foi conversado, de 2 em 2 horas, para entender a situacao sem ler as mensagens. */
+function ResumosDaConversa({ conversaId }: { conversaId: string }) {
+  const [dados, setDados] = useState<{ disponivel: boolean; resumos: ResumoJanela[] } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [agora, setAgora] = useState<ResumoAgora | null>(null);
+  const [gerandoAgora, setGerandoAgora] = useState(false);
+  const [erroAgora, setErroAgora] = useState<string | null>(null);
+
+  const resumirAgora = () => {
+    setGerandoAgora(true);
+    setErroAgora(null);
+    api.post<ResumoAgora>(`/conversas/${conversaId}/resumos/agora`, {})
+      .then(setAgora)
+      .catch((e) => setErroAgora(e instanceof ApiError ? e.message : 'Não foi possível gerar o resumo.'))
+      .finally(() => setGerandoAgora(false));
+  };
+
+  useEffect(() => {
+    let ativo = true;
+    setDados(null);
+    setErro(null);
+    setAgora(null);
+    setErroAgora(null);
+    api.get<{ disponivel: boolean; resumos: ResumoJanela[] }>(`/conversas/${conversaId}/resumos`)
+      .then((r) => { if (ativo) setDados(r); })
+      .catch((e) => { if (ativo) setErro(e instanceof ApiError ? e.message : 'Não foi possível carregar os resumos.'); });
+    return () => { ativo = false; };
+  }, [conversaId]);
+
+  const faixa = (r: ResumoJanela) => {
+    const dia = new Date(r.inicio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    return `${dia} · ${hora(r.inicio)} às ${hora(r.fim)}`;
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Resumo da conversa · a cada 2 horas</h4>
+        <button
+          type="button"
+          onClick={resumirAgora}
+          disabled={gerandoAgora}
+          className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+        >
+          {gerandoAgora ? 'Resumindo…' : 'Resumir últimas 2 horas'}
+        </button>
+      </div>
+      {gerandoAgora && <p className="mt-2 text-sm text-slate-500">Lendo a conversa e gerando o resumo. Pode levar alguns segundos…</p>}
+      {erroAgora && <p className="mt-2 text-sm text-red-600">{erroAgora}</p>}
+      {agora && !gerandoAgora && (
+        <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-3">
+          <p className="text-[11px] font-semibold text-sky-800">
+            Últimas 2 horas · {hora(agora.inicio)} às {hora(agora.fim)} · {agora.mensagens} mensagem(ns)
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-slate-800">
+            {agora.texto ?? (agora.motivo ? MENSAGEM_MOTIVO[agora.motivo] : 'Sem resumo.')}
+          </p>
+          {!agora.texto && agora.detalhe && <p className="mt-1 text-[11px] text-slate-500">Código técnico: {agora.detalhe}</p>}
+        </div>
+      )}
+      {erro && <p className="mt-2 text-sm text-slate-500">{erro}</p>}
+      {!erro && !dados && <p className="mt-2 text-sm text-slate-500">Gerando resumos…</p>}
+      {dados && !dados.disponivel && <p className="mt-2 text-sm text-slate-500">O resumo automático não está configurado neste ambiente.</p>}
+      {dados && dados.disponivel && dados.resumos.length === 0 && <p className="mt-2 text-sm text-slate-500">Esta conversa ainda não tem mensagens.</p>}
+      {dados && dados.disponivel && dados.resumos.length > 0 && (
+        <ol className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+          {dados.resumos.map((r) => (
+            <li key={r.inicio} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <p className="text-[11px] font-semibold text-slate-600">
+                {faixa(r)} · {r.mensagens} mensagem(ns){r.emAndamento ? ' · em andamento' : ''}
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-slate-800">
+                {r.texto ?? 'Resumo ainda não gerado para este período. Abra novamente em instantes.'}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 type Props = {
   /** `/ficha/contato/:id` ou `/ficha/conta/:id`. */
   base: string;
@@ -237,7 +337,8 @@ export function LinhaDoTempo({ base, raizId, recarregar = 0, eventosDemonstracao
                         >
                           {hora(evento.ocorridoEm)}
                         </time>
-                        <span className="text-xs text-slate-500">{evento.situacao ?? LABEL_TIPO_EVENTO[evento.tipo]}</span>
+                        {/* O tipo aqui; a situação vai no selo logo adiante (antes saía duas vezes). */}
+                        <span className="text-xs text-slate-500">{LABEL_TIPO_EVENTO[evento.tipo]}</span>
                         {/* Marca so o que vem da empresa: na ficha do contato, o
                             resto e dele, e um selo em cada linha seria ruido. */}
                         {evento.escopo === 'CONTA' && <Badge>Da empresa</Badge>}
@@ -325,6 +426,7 @@ export function LinhaDoTempo({ base, raizId, recarregar = 0, eventosDemonstracao
               {eventoSelecionado.detalhe || 'Este registro não possui observações adicionais.'}
             </p>
           </div>
+          {eventoSelecionado.tipo === 'CONVERSA' && <ResumosDaConversa conversaId={eventoSelecionado.id} />}
           {eventoSelecionado.gravacaoUrl && <div>
             <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Gravação</h4>
             <audio

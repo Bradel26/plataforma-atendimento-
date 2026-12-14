@@ -1,15 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AUTH_EXPIRADA, api, loginRequest, refreshRequest, setAccessToken } from '../../lib/api';
-import type { AgentStatus, Perfil, Usuario } from '../../lib/types';
+import { restaurarSessao } from '../../lib/restaurarSessao';
+import type { AcessoOperacoes, AgentStatus, Perfil, Usuario } from '../../lib/types';
+import { operacoesPermitidas } from '../../pages/esteira/estadoEsteira';
 
 type AuthContextValue = {
   usuario: Usuario | null;
   carregando: boolean;
+  /** O servidor nao respondeu ao restaurar a sessao: tentando de novo, sem deslogar. */
+  reconectando: boolean;
   entrar: (email: string, senha: string) => Promise<void>;
   sair: () => Promise<void>;
   alterarStatus: (status: AgentStatus) => Promise<void>;
   temPerfil: (...perfis: Perfil[]) => boolean;
   temModulo: (modulo: string) => boolean;
+  /** Operações da esteira acessíveis e o nível (vem da sessão; `/auth/me` se faltar). */
+  operacoes: AcessoOperacoes;
+  /** Módulo Esteira liberado E alguma operação acessível: decide menu e rotas da Esteira. */
+  temEsteira: boolean;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -17,13 +25,21 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const [reconectando, setReconectando] = useState(false);
 
   // Restaura a sessao a partir do cookie de refresh (sobrevive a recarregar a pagina).
   useEffect(() => {
     let ativo = true;
-    refreshRequest()
+    // 401 confirmado -> login. Servidor fora (5xx/rede) -> continua tentando, com o
+    // cookie intacto, e entra sozinho quando o servico volta.
+    restaurarSessao({
+      renovar: refreshRequest,
+      aoIndisponivel: () => ativo && setReconectando(true),
+      cancelado: () => !ativo,
+    })
       .then((sessao) => {
         if (!ativo) return;
+        setReconectando(false);
         if (sessao) {
           setAccessToken(sessao.accessToken);
           setUsuario(sessao.usuario);
@@ -61,8 +77,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const alterarStatus = useCallback(async (status: AgentStatus) => {
     const { usuario: atualizado } = await api.patch<{ usuario: Usuario }>('/usuarios/me/status', { status });
-    setUsuario(atualizado);
+    // A resposta de status não traz as operações: mantém as da sessão.
+    setUsuario((atual) => ({ ...atualizado, operacoes: atualizado.operacoes ?? atual?.operacoes }));
   }, []);
+
+  // Sessão sem `operacoes` (API anterior a este campo no login/refresh): busca em `/auth/me` uma vez.
+  const faltamOperacoes = Boolean(usuario && usuario.operacoes === undefined);
+  useEffect(() => {
+    if (!faltamOperacoes) return;
+    let ativo = true;
+    api
+      .get<{ usuario: Usuario }>('/auth/me')
+      .then(({ usuario: me }) => ativo && setUsuario((atual) => (atual ? { ...atual, operacoes: me.operacoes ?? {} } : atual)))
+      .catch(() => ativo && setUsuario((atual) => (atual ? { ...atual, operacoes: {} } : atual)));
+    return () => {
+      ativo = false;
+    };
+  }, [faltamOperacoes]);
 
   const temPerfil = useCallback(
     (...perfis: Perfil[]) => (usuario ? perfis.includes(usuario.perfil) : false),
@@ -84,7 +115,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!usuario) return;
 
     const pingar = () => {
-      if (document.visibilityState === 'visible') void api.post('/usuarios/me/heartbeat').catch(() => undefined);
+      if (document.visibilityState !== 'visible') return;
+      // O servidor devolve o status gravado: se o job de inatividade marcou OFFLINE, o cabecalho acompanha.
+      void api
+        .post<{ status?: AgentStatus }>('/usuarios/me/heartbeat')
+        .then((r) => {
+          if (r?.status) setUsuario((atual) => (atual && atual.status !== r.status ? { ...atual, status: r.status as AgentStatus } : atual));
+        })
+        .catch(() => undefined);
     };
 
     pingar();
@@ -96,9 +134,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [usuario]);
 
+  const operacoes = useMemo<AcessoOperacoes>(() => usuario?.operacoes ?? {}, [usuario?.operacoes]);
+  const temEsteira = temModulo('esteira') && operacoesPermitidas(operacoes).length > 0;
+
   const valor = useMemo(
-    () => ({ usuario, carregando, entrar, sair, alterarStatus, temPerfil, temModulo }),
-    [usuario, carregando, entrar, sair, alterarStatus, temPerfil, temModulo],
+    () => ({ usuario, carregando, reconectando, entrar, sair, alterarStatus, temPerfil, temModulo, operacoes, temEsteira }),
+    [usuario, carregando, reconectando, entrar, sair, alterarStatus, temPerfil, temModulo, operacoes, temEsteira],
   );
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;

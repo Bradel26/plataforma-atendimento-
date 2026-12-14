@@ -33,6 +33,33 @@ export async function baixarFotoDePerfil(url: string): Promise<FotoPerfil | null
   }
 }
 
+/**
+ * Por quanto tempo guardar o resultado de uma busca de foto de perfil.
+ * - Com foto: 6 h.
+ * - Sem foto (o WhatsApp respondeu que nao ha): 10 min.
+ * - Falha (conector sem resposta a tempo, linha desconectada, erro): 1 min. Com a
+ *   VPS sem CPU o conector as vezes passa do limite, e 10 min sem foto por causa
+ *   de uma lentidao passageira parecia que as fotos tinham sumido.
+ */
+export const VALIDADE_DA_FOTO = { encontrada: 6 * 60 * 60_000, semFoto: 10 * 60_000, falha: 60_000 } as const;
+
+/** Espera a busca e avisa ate quando o resultado vale; uma falha vira "sem foto" por pouco tempo. */
+export function buscarFotoComValidade(
+  busca: Promise<FotoPerfil | null>,
+  definirValidade: (expiraEm: number) => void,
+): Promise<FotoPerfil | null> {
+  return busca.then(
+    (foto) => {
+      definirValidade(Date.now() + (foto ? VALIDADE_DA_FOTO.encontrada : VALIDADE_DA_FOTO.semFoto));
+      return foto;
+    },
+    () => {
+      definirValidade(Date.now() + VALIDADE_DA_FOTO.falha);
+      return null;
+    },
+  );
+}
+
 /** URL de foto nas respostas dos diferentes servidores WhatsApp. */
 export function urlDaFotoPerfil(corpo: unknown): string | null {
   if (!corpo || typeof corpo !== 'object') return null;

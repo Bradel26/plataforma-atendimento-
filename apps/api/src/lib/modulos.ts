@@ -24,10 +24,11 @@ export const MODULOS_EDITAVEIS = [
   'crm',
   'dashboards',
   'chamado-ti',
+  'campo',
 ] as const;
 
 /** Perfis que o painel deixa o ADMIN configurar — ADMIN de fora, sempre tem tudo. */
-export const PERFIS_EDITAVEIS: Role[] = ['SUPERVISOR', 'GESTOR', 'COMERCIAL', 'SUPORTE', 'AGENTE'];
+export const PERFIS_EDITAVEIS: Role[] = ['SUPERVISOR', 'GESTOR', 'COMERCIAL', 'SUPORTE'];
 
 /**
  * Modulos que este perfil ve, na organizacao do contexto atual.
@@ -52,6 +53,21 @@ export function requireModulo(modulo: string): RequestHandler {
     if (!req.user) return next(unauthorized());
     const permitidos = await modulosPermitidos(req.user.perfil);
     if (!permitidos.has(modulo)) return next(forbidden());
+    next();
+  });
+}
+
+/**
+ * Como `requireModulo`, mas passa se o perfil tem QUALQUER um dos modulos.
+ * Para rotas compartilhadas por mais de uma tela (ex.: CRM e Gestao leem o
+ * mesmo funil comercial): exigir so um deles esconderia dados de quem usa o
+ * outro legitimamente.
+ */
+export function requireAlgumModulo(...modulos: string[]): RequestHandler {
+  return asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user) return next(unauthorized());
+    const permitidos = await modulosPermitidos(req.user.perfil);
+    if (!modulos.some((m) => permitidos.has(m))) return next(forbidden());
     next();
   });
 }
