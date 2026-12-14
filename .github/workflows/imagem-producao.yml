@@ -5,10 +5,11 @@ name: Imagem de producao
 # Aqui o GitHub compila o Dockerfile da raiz e publica no GHCR com a tag do
 # commit; o Coolify usa `Dockerfile.producao`, que so baixa essa imagem.
 #
-# O deploy continua manual. Ordem: push -> este workflow verde -> no servidor,
-# `docker pull` da imagem do SHA -> Redeploy no Coolify. Sem o pull antes, o
-# build do Coolify cai com exit 255 ao baixar a imagem ele mesmo. Redeploy antes
-# da imagem existir falha sem derrubar a producao.
+# Deploy automatico: depois da imagem, o job `implantar` dispara o Coolify. O
+# servidor baixa a imagem sozinho (cron de scripts/servidor/prepull-producao.sh,
+# a cada 2 min): sem esse pull antes, o build do Coolify cai com exit 255 ao
+# baixar a imagem ele mesmo. Um deploy que falha nao derruba a producao: o
+# container antigo segue no ar e o job tenta de novo.
 
 on:
   push:
@@ -79,4 +80,91 @@ jobs:
       - name: Resumo
         run: |
           echo "Imagem publicada: \`${IMAGEM}:${GITHUB_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "Agora: Redeploy do app no Coolify." >> "$GITHUB_STEP_SUMMARY"
+          echo "O job implantar dispara o Coolify quando o servidor tiver a imagem." >> "$GITHUB_STEP_SUMMARY"
+
+  implantar:
+    needs: imagem
+    # So a branch que o app de producao do Coolify constroi (variable
+    # PRODUCAO_BRANCH; sem ela, a de hoje). Outras release/** so geram imagem.
+    if: github.ref_name == (vars.PRODUCAO_BRANCH || 'release/resumos-reabertura-2026-11-26')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: implantar-producao
+      cancel-in-progress: false
+    env:
+      COOLIFY_URL: ${{ vars.COOLIFY_URL || 'https://coolify.bradel.com.br' }}
+      COOLIFY_UUID: ${{ vars.COOLIFY_UUID || 'zios6of26x7kizkh57fxw62t' }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      PRODUCAO: ${{ vars.PRODUCAO_URL || 'https://atendimento.bradel.com.br' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Disparar o deploy e aguardar o resultado
+        run: |
+          set -euo pipefail
+          if [ -z "${COOLIFY_TOKEN}" ]; then
+            echo "::warning title=Deploy nao disparado::Sem o segredo COOLIFY_TOKEN. Faca o Redeploy no Coolify."
+            exit 0
+          fi
+
+          # O Coolify constroi o HEAD da branch: se chegou commit novo, o
+          # workflow dele implanta. Este para aqui.
+          ainda_e_o_head() {
+            head=$(curl -fsS -H "Authorization: Bearer ${GH_TOKEN}" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/branches/${GITHUB_REF_NAME}" | jq -r '.commit.sha')
+            [ "${head}" = "${GITHUB_SHA}" ]
+          }
+
+          # Uma tentativa: dispara e acompanha ate o estado final (teto 15 min).
+          implantar() {
+            http=$(curl -sS -o resposta.json -w '%{http_code}' \
+              --connect-timeout 10 --max-time 30 --retry 3 --retry-all-errors --retry-delay 10 \
+              -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+              "${COOLIFY_URL}/api/v1/deploy?uuid=${COOLIFY_UUID}&force=false" || echo 000)
+            echo "disparo: HTTP ${http} $(cat resposta.json 2>/dev/null || true)"
+            case "${http}" in
+              200|201) ;;
+              401|403) echo "::error title=Token recusado::O Coolify recusou o COOLIFY_TOKEN (HTTP ${http}). Em Keys & Tokens, o token precisa de deploy + read."; exit 1 ;;
+              *) return 1 ;;
+            esac
+            implantacao=$(jq -r '.deployments[0].deployment_uuid // empty' resposta.json)
+            [ -n "${implantacao}" ] || return 1
+            for i in $(seq 1 60); do
+              sleep 15
+              estado=$(curl -sS -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+                "${COOLIFY_URL}/api/v1/deployments/${implantacao}" | jq -r '.status // "desconhecido"' || echo desconhecido)
+              echo "  [${i}] ${estado}"
+              case "${estado}" in
+                finished) return 0 ;;
+                failed|cancelled-by-user) return 1 ;;
+              esac
+            done
+            return 1
+          }
+
+          # O cron do servidor confere a cada 2 min; o pull leva de segundos a ~4 min.
+          sleep 150
+          for tentativa in 1 2 3 4; do
+            if ! ainda_e_o_head; then
+              echo "::notice title=Deploy pulado::A branch ja tem commit mais novo; o workflow dele implanta."
+              exit 0
+            fi
+            echo "tentativa ${tentativa}"
+            if implantar; then
+              echo "deploy concluido"
+              exit 0
+            fi
+            echo "nao concluiu; o servidor pode ainda estar baixando a imagem"
+            sleep 180
+          done
+          echo "::error title=Deploy falhou::4 tentativas sem concluir. A producao segue na versao anterior. Veja o log em ${COOLIFY_URL} e /var/log/prepull-producao.log no servidor."
+          exit 1
+
+      # Um deploy concluido que subiu um container que nao atende nao esta concluido.
+      - name: Conferir a producao depois do deploy
+        if: env.COOLIFY_TOKEN != ''
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 8 --retry-delay 10 --retry-all-errors --max-time 20 \
+            -o saude.json "${PRODUCAO}/api/health"
+          cat saude.json
+          jq -e '.status == "ok" and .dependencias.postgres == "ok" and .dependencias.redis == "ok"' saude.json
