@@ -35,6 +35,18 @@ const FILHAS: Record<string, string> = {
   OpportunityStageLog: 'Opportunity',
   OpportunityAnalysis: 'Opportunity',
   CredenciamentoHistorico: 'Credenciamento',
+  // Esteiras TIM/Starlink: campos exclusivos, vendedores, notas e auditoria
+  // chegam sempre pelo vinculo (Credenciamento), que ja carrega a organizacao
+  // e passa pelo filtro de carteira/operacao antes de qualquer leitura.
+  CredenciamentoTim: 'Credenciamento',
+  CredenciamentoStarlink: 'Credenciamento',
+  PdvVendedor: 'Credenciamento',
+  CredenciamentoNota: 'Credenciamento',
+  CredenciamentoContato: 'Credenciamento',
+  CredenciamentoAuditoria: 'Credenciamento',
+  // Permissao por operacao e preferencias: sempre pelo usuario, ja da organizacao.
+  UsuarioOperacao: 'User',
+  PreferenciaUsuario: 'User',
   // Ciclo do parceiro: etapas e historico chegam sempre pelo ciclo, que ja
   // carrega a organizacao e so e lido depois de conferir o credenciamento visivel.
   CicloParceiroEtapa: 'CicloParceiro',
@@ -63,6 +75,7 @@ const FILHAS: Record<string, string> = {
   // (conta, lead ou oportunidade), que ja carrega a organizacao e passou pela
   // politica de visibilidade antes de qualquer leitura ou escrita de valor.
   ValorCampoCustomizadoConta: 'Account',
+  AccountFilial: 'Account',
   ValorCampoCustomizadoLead: 'Lead',
   ValorCampoCustomizadoOportunidade: 'Opportunity',
   // Rastreio de proposta gerada (painel do vendedor): mesma logica da trilha de

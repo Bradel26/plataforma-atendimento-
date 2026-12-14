@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { asyncHandler } from '../../http/async-handler';
-import { requireAuth } from '../../http/middleware/auth';
+import { requireAuth, requireRole } from '../../http/middleware/auth';
 import { param } from '../../http/params';
 import { badRequest } from '../../lib/errors';
 import { requireModulo } from '../../lib/modulos';
@@ -17,6 +17,7 @@ import {
   transferirSchema,
 } from './conversations.schemas';
 import { auditoriaSchema, listarAuditoria, opcoesDaAuditoria } from './conversations.auditoria';
+import { excluirConversa, excluirConversaSchema } from './conversations.exclusao';
 import {
   arquivarConversa,
   assumirConversa,
@@ -36,6 +37,8 @@ import {
   listarConversas,
   listarDestinosTransferencia,
   listarMensagens,
+  listarResumos,
+  resumirUltimasHoras,
   listarPrevias,
   marcarComoLida,
   obterConversa,
@@ -84,6 +87,21 @@ conversationsRoutes.get(
   validateQuery(listarMensagensSchema),
   asyncHandler(async (req, res) => {
     res.json(await listarMensagens(quem(req), param(req, 'id'), res.locals.query));
+  }),
+);
+
+conversationsRoutes.get(
+  '/:id/resumos',
+  asyncHandler(async (req, res) => {
+    res.json(await listarResumos(quem(req), param(req, 'id')));
+  }),
+);
+
+/** Botao "Resumir ultimas 2 horas" da ficha: gera na hora, nao guarda. */
+conversationsRoutes.post(
+  '/:id/resumos/agora',
+  asyncHandler(async (req, res) => {
+    res.json(await resumirUltimasHoras(quem(req), param(req, 'id')));
   }),
 );
 
@@ -151,6 +169,20 @@ conversationsRoutes.get(
   requireModulo('auditoria'),
   asyncHandler(async (_req, res) => {
     res.json(await opcoesDaAuditoria());
+  }),
+);
+
+/**
+ * Exclusao definitiva de uma conversa pela Auditoria. So ADMIN, com motivo obrigatorio; deixa registro na
+ * trilha de LGPD. Nao ha outra rota que apague conversa: a tela de Atendimento nao oferece isto.
+ */
+conversationsRoutes.post(
+  '/:id/exclusao',
+  requireRole('ADMIN'),
+  requireModulo('auditoria'),
+  validateBody(excluirConversaSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await excluirConversa(param(req, 'id'), req.body.motivo, req.user!.sub));
   }),
 );
 
@@ -235,18 +267,18 @@ conversationsRoutes.post(
     res.json({ conversa: await transferirConversa(quem(req), param(req, 'id'), req.body) });
   }),
 );
-conversationsRoutes.post(
-  '/:id/pesquisa',
-  asyncHandler(async (req, res) => {
-    res.json({ conversa: await enviarPesquisaManual(quem(req), param(req, 'id')) });
-  }),
-);
-
 
 conversationsRoutes.post(
   '/:id/finalizar',
   asyncHandler(async (req, res) => {
     res.json({ conversa: await finalizarConversa(quem(req), param(req, 'id')) });
+  }),
+);
+
+conversationsRoutes.post(
+  '/:id/pesquisa',
+  asyncHandler(async (req, res) => {
+    res.json({ conversa: await enviarPesquisaManual(quem(req), param(req, 'id')) });
   }),
 );
 

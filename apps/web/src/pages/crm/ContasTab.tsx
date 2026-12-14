@@ -3,6 +3,7 @@ import { Alerta, Badge, Button, Card, EmptyState, Field, Input, Select } from '.
 import { BarraDeSelecao } from '../../components/ui/BarraDeSelecao';
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { SkeletonBloco } from '../../components/ui/Skeleton';
+import { CartaoDeAcao, Pilula } from '../../components/ui/CartaoDeAcao';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { ApiError, api } from '../../lib/api';
@@ -51,6 +52,10 @@ type ResumoEmpresas = {
   empresasSemContatos: number;
   porOperacao: { tim: number; starlink: number; ambas: number; somenteTim: number; somenteStarlink: number };
   contatos: { total: number; tim: number; starlink: number };
+  contatosConciliacao?: {
+    somenteTim: number; somenteStarlink: number; ambas: number; semOperacao: number;
+    somaFaixas: number; consistente: boolean; geradoEm: string; fonte: string; definicao: string;
+  };
 };
 
 const mascararCnpj = (cnpj: string | null) =>
@@ -496,7 +501,21 @@ export function ContasTab({ selecionadoId, aoAbrir, aoFechar }: Props) {
         <StatTile rotulo="Contatos (total)" valor={resumoEmpresas.contatos.total} />
         <StatTile rotulo="Contatos TIM" valor={resumoEmpresas.contatos.tim} />
         <StatTile rotulo="Contatos Starlink" valor={resumoEmpresas.contatos.starlink} />
+        {resumoEmpresas.contatosConciliacao && (
+          <>
+            <StatTile rotulo="Contatos só TIM" valor={resumoEmpresas.contatosConciliacao.somenteTim} />
+            <StatTile rotulo="Contatos só Starlink" valor={resumoEmpresas.contatosConciliacao.somenteStarlink} />
+            <StatTile rotulo="Contatos nas duas operações" valor={resumoEmpresas.contatosConciliacao.ambas} />
+            <StatTile rotulo="Contatos sem operação" valor={resumoEmpresas.contatosConciliacao.semOperacao} />
+          </>
+        )}
       </div>}
+      {resumoEmpresas?.contatosConciliacao && (
+        <p className="mb-3 text-xs text-slate-500">
+          {resumoEmpresas.contatosConciliacao.definicao} Soma das faixas: {resumoEmpresas.contatosConciliacao.somaFaixas} de {resumoEmpresas.contatos.total}
+          {resumoEmpresas.contatosConciliacao.consistente ? '' : ' — atenção: não fecha, avise o suporte'}. Fonte: {resumoEmpresas.contatosConciliacao.fonte}. Atualizado em {new Date(resumoEmpresas.contatosConciliacao.geradoEm).toLocaleString('pt-BR')}.
+        </p>
+      )}
       <div className="mb-3">
         <VisoesSalvas<FiltroContaSalvo>
           entidade="CONTA"
@@ -623,37 +642,39 @@ export function ContasTab({ selecionadoId, aoAbrir, aoFechar }: Props) {
               />
               <span className="text-xs text-slate-500">Selecionar todas</span>
             </div>
-            <ul className="divide-y divide-slate-100">
-            {contas.map((c) => (
-              <li key={c.id} className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  className="mt-3"
-                  aria-label={`Selecionar ${c.nome}`}
-                  checked={selecionados.has(c.id)}
-                  onChange={() => alternarSelecao(c.id)}
+            <ul className="flex flex-col gap-2.5 p-0.5">
+              {contas.map((c) => (
+                <CartaoDeAcao
+                  key={c.id}
+                  urgencia={(c.totalContatos ?? 0) === 0 ? 'media' : 'ok'}
+                  destaque={selecionadoId === c.id}
+                  rotulo={`Abrir ${c.nome}`}
+                  aoClicar={() => aoAbrir(c.id)}
+                  antes={
+                    <input
+                      type="checkbox"
+                      className="mt-4"
+                      aria-label={`Selecionar ${c.nome}`}
+                      checked={selecionados.has(c.id)}
+                      onChange={() => alternarSelecao(c.id)}
+                    />
+                  }
+                  titulo={c.nome}
+                  pilulas={
+                    <>
+                      {(c.totalContatos ?? 0) === 0 ? (
+                        <Pilula tom="ambar">sem contatos</Pilula>
+                      ) : (
+                        <Pilula tom="azul">{c.totalContatos} contato{c.totalContatos === 1 ? '' : 's'}</Pilula>
+                      )}
+                      {(c.totalLeads ?? 0) > 0 && <Pilula tom="cinza">{c.totalLeads} lead(s)</Pilula>}
+                      {(c.totalOportunidades ?? 0) > 0 && <Pilula tom="roxo">{c.totalOportunidades} jornada(s)</Pilula>}
+                      {c.tags && c.tags.length > 0 && <Etiquetas tags={c.tags} />}
+                    </>
+                  }
+                  detalhe={mascararCnpj(c.cnpj)}
                 />
-                <button
-                  type="button"
-                  onClick={() => aoAbrir(c.id)}
-                  className={`flex-1 py-2.5 text-left transition hover:bg-slate-50 ${
-                    selecionadoId === c.id ? 'bg-slate-50' : ''
-                  }`}
-                >
-                  <p className="text-sm font-medium text-slate-800">{c.nome}</p>
-                  <p className="text-xs text-slate-500">{mascararCnpj(c.cnpj)}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {c.totalContatos ?? 0} contato(s) · {c.totalLeads ?? 0} lead(s) ·{' '}
-                    {c.totalOportunidades ?? 0} jornada(s)
-                  </p>
-                  {c.tags && c.tags.length > 0 && (
-                    <div className="mt-1.5">
-                      <Etiquetas tags={c.tags} />
-                    </div>
-                  )}
-                </button>
-              </li>
-            ))}
+              ))}
             </ul>
           </>
         )}
@@ -962,7 +983,8 @@ export function ContasTab({ selecionadoId, aoAbrir, aoFechar }: Props) {
 
           <CredenciamentosDaEmpresa
             contaId={ficha.conta.id}
-            contatos={(ficha.conta.contatos ?? []).map((c) => ({ id: c.id, nome: c.nome, segmentoParceiro: c.segmentoParceiro }))}
+            nomeEmpresa={ficha.conta.nome}
+            contatos={(ficha.conta.contatos ?? []).map((c) => ({ id: c.id, nome: c.nome }))}
           />
 
           <Card titulo="Base instalada" descricao={`${ficha.produtosInstalados.length} equipamento(s)`}>

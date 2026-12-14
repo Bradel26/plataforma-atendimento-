@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Alerta } from '../components/ui';
 import { HistoricoDeChamadas } from './telefonia/HistoricoDeChamadas';
 import { PainelLigacoes, relogio, type PosLigacao } from './telefonia/PainelLigacoes';
 import { WhatsAppWebCallPanel } from './telefonia/WhatsAppWebCallPanel';
+import './telefonia/icones-cores.css';
+import { IconeAtendida, IconeCheck, IconeFechar, IconeRelogio, IconeTelefone } from './telefonia/icones';
 import { Selo, type Tom } from './dashboard/blocos';
+import { useAuth } from '../features/auth/AuthProvider';
 import { ApiError, api, getAccessToken } from '../lib/api';
 import { conectar, EVENTOS } from '../lib/realtime';
 import { telefoneLegivel } from '../lib/telefone';
 import {
-  moeda,
   type Chamada,
   type IndicadoresVoz,
 } from '../lib/types';
 
-const custoCurto = (v: number | null | undefined) => v == null ? '—' : `R$ ${v.toFixed(4).replace('.', ',')}`;
 const STATUS_EM_CURSO = new Set(['CHAMANDO', 'EM_ANDAMENTO']);
 
 /** Mesmo alvo do Dashboards: abaixo disto a operacao esta perdendo ligacao. */
@@ -23,6 +25,7 @@ const TAXA_ATENDIMENTO_CRITICA = 80;
 const numeroLegivel = (numero: string) => (/^\d+$/.test(numero) ? telefoneLegivel(numero) : numero);
 
 export function TelefoniaPage() {
+  const { temPerfil } = useAuth();
   const [chamadas, setChamadas] = useState<Chamada[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [indicadores, setIndicadores] = useState<IndicadoresVoz | null>(null);
@@ -362,6 +365,43 @@ export function TelefoniaPage() {
     setCursor(proximoCursor);
   };
 
+  // "Ligar para o cliente" no histórico: entrega o número ao painel da linha WhatsApp e leva a tela até ele.
+  const [ligarPara, setLigarPara] = useState<{ numero: string; id: number } | null>(null);
+  // "Ligar" do Atendimento chega aqui com o numero no ESTADO de navegacao (nunca na URL). So PREENCHE o numero no
+  // painel: quem decide ligar e a pessoa, no botao de sempre. O estado e consumido uma vez e limpo.
+  const [destinoSugerido, setDestinoSugerido] = useState<{ numero: string; id: number } | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const pedido = (location.state as { ligar?: unknown } | null)?.ligar;
+    if (pedido === undefined) return;
+    navigate(location.pathname + location.search, { replace: true, state: null });
+    const numero = typeof pedido === 'string' ? pedido.replace(/\D/g, '') : '';
+    if (numero.length >= 8 && numero.length <= 15) setDestinoSugerido({ numero, id: Date.now() });
+  }, [location, navigate]);
+  const criarContato = async (chamada: Chamada, nome: string) => {
+    try {
+      const r = await api.post<{ contato: { id: string; nome: string }; criado: boolean; vinculadas: number }>(`/voz/chamadas/${encodeURIComponent(chamada.id)}/contato`, { nome });
+      setAviso(r.criado ? `Contato "${r.contato.nome}" criado e ${r.vinculadas} chamada(s) vinculada(s).` : `O número já era de "${r.contato.nome}"; ${r.vinculadas} chamada(s) vinculada(s).`);
+      window.dispatchEvent(new CustomEvent('voice-calls-updated'));
+    } catch (e) {
+      setErro(e instanceof ApiError ? e.message : 'Não foi possível criar o contato.');
+    }
+  };
+  const excluirChamada = async (chamada: Chamada) => {
+    try {
+      await api.del(`/voz/chamadas/${encodeURIComponent(chamada.id)}`);
+      setChamadas((atual) => atual.filter((c) => c.id !== chamada.id));
+      window.dispatchEvent(new CustomEvent('voice-calls-updated'));
+    } catch (e) {
+      setErro(e instanceof ApiError ? e.message : 'Não foi possível apagar a chamada.');
+    }
+  };
+  const ligarDeVolta = (numero: string) => {
+    setLigarPara({ numero, id: Date.now() });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const emCurso = chamadas.find((c) => STATUS_EM_CURSO.has(c.status));
   const recebidaTocando = chamadas.find((c) => c.direcao === 'ENTRANTE' && c.status === 'CHAMANDO');
 
@@ -372,54 +412,60 @@ export function TelefoniaPage() {
         : taxa < TAXA_ATENDIMENTO_ALVO ? { tom: 'atencao', texto: 'Abaixo do alvo' }
           : { tom: 'bom', texto: 'No alvo' };
 
-  const kpis: Array<{ rotulo: string; valor: string; detalhe: string; selo?: { tom: Tom; texto: string } | null; destaque?: string }> = [
+  const kpis: Array<{ rotulo: string; valor: string; detalhe: string; selo?: { tom: Tom; texto: string } | null; destaque?: string; icone: ReactNode; tomIcone: string }> = [
     {
       rotulo: 'Chamadas',
       valor: String(indicadores?.total ?? '—'),
       detalhe: `${indicadores?.entrantes ?? 0} recebidas · ${indicadores?.saintes ?? 0} feitas`,
+      icone: <IconeTelefone tamanho={24} />,
+      tomIcone: 'telefonia-icone telefonia-icone-azul',
     },
     {
       rotulo: 'Atendidas',
       valor: taxa === null ? String(indicadores?.atendidas ?? '—') : `${taxa}%`,
       detalhe: `${indicadores?.atendidas ?? 0} de ${indicadores?.entrantes ?? 0} recebidas · alvo ${TAXA_ATENDIMENTO_ALVO}%`,
       selo: estadoTaxa,
+      icone: <IconeAtendida tamanho={24} />,
+      tomIcone: 'telefonia-icone telefonia-icone-verde',
     },
     {
       rotulo: 'Perdidas',
       valor: String(indicadores?.naoAtendidas ?? '—'),
       detalhe: 'não atendidas ou ocupadas',
       destaque: indicadores && indicadores.naoAtendidas > 0 ? 'text-red-700' : undefined,
+      icone: <IconeFechar tamanho={26} />,
+      tomIcone: 'telefonia-icone telefonia-icone-vermelho',
     },
-    { rotulo: 'Tempo médio', valor: relogio(indicadores?.tma ?? null), detalhe: 'por ligação atendida' },
-    {
-      rotulo: 'Custo',
-      valor: indicadores?.custoTotal == null ? '—' : moeda(indicadores.custoTotal),
-      detalhe: indicadores?.chamadasComCusto
-        ? `média ${custoCurto(indicadores.custoMedio)} · ${indicadores.chamadasComCusto} com custo`
-        : 'O provedor não informou custo',
-    },
+    { rotulo: 'Tempo médio', valor: relogio(indicadores?.tma ?? null), detalhe: 'por ligação atendida', icone: <IconeRelogio tamanho={24} />, tomIcone: 'telefonia-icone telefonia-icone-roxo' },
   ];
 
   return (
-    <div className="mx-auto flex max-w-[1360px] flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-[-0.02em] text-slate-900">Ligações</h1>
-          <p className="mt-1.5 text-[13px] text-slate-600">
-            Chamadas de WhatsApp atendidas e feitas no navegador, com gravação no histórico do contato.
-          </p>
+    <div className="telefonia-pagina mx-auto flex min-w-0 w-full max-w-[1600px] flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl telefonia-icone telefonia-icone-azul">
+            <IconeTelefone tamanho={24} />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold tracking-[-0.02em] text-slate-900">Telefonia</h1>
+            <p className="mt-0.5 text-[13px] text-slate-600">
+              Gestão de ligações, histórico e integração com WhatsApp.
+            </p>
+          </div>
         </div>
         <span
-          className={`inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] font-semibold ${
-            linhaCloudAtiva ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+          className={`inline-flex min-h-9 max-w-full items-center gap-2 rounded-full px-3.5 py-2 text-[13px] font-semibold ${
+            linhaCloudAtiva || linhaWebAtiva ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
           }`}
         >
-          <span className={`h-2 w-2 rounded-full ${linhaCloudAtiva ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+          {linhaCloudAtiva || linhaWebAtiva ? <IconeCheck tamanho={15} /> : <span className="h-2 w-2 rounded-full bg-amber-500" />}
           {linhaCloudAtiva
             ? 'WhatsApp Calling ativo na sua linha'
-            : import.meta.env.DEV
-              ? 'Chamadas pelo conector WhatsApp Web local'
-              : 'Chamadas WhatsApp aguardando ativação da Meta'}
+            : linhaWebAtiva
+              ? 'Modo QR do WhatsApp Business configurado'
+              : import.meta.env.DEV
+                ? 'Chamadas pelo conector WhatsApp Web local'
+              : 'Conecte uma linha WhatsApp para habilitar chamadas'}
         </span>
       </div>
 
@@ -434,22 +480,25 @@ export function TelefoniaPage() {
         </section>
       )}
 
-      <section aria-label="Indicadores das últimas 24 horas" className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      <section aria-label="Indicadores das últimas 24 horas" className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((k) => (
-          <div key={k.rotulo} className="flex flex-col gap-1 rounded-2xl border border-slate-200 bg-white px-[18px] py-4">
-            <div className="flex min-h-[22px] items-center justify-between gap-1.5">
-              <span className="text-[13px] font-semibold text-slate-700">{k.rotulo}</span>
-              {k.selo && <Selo tom={k.selo.tom}>{k.selo.texto}</Selo>}
+          <div key={k.rotulo} className="flex min-w-0 min-h-[104px] items-center gap-3.5 rounded-xl border border-slate-200 bg-white px-[18px] py-4 shadow-[0_1px_3px_rgba(15,23,42,0.05)]">
+            <span aria-hidden="true" className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${k.tomIcone}`}>{k.icone}</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-h-[20px] items-center justify-between gap-1.5">
+                <span className="text-[13px] font-semibold text-slate-700">{k.rotulo}</span>
+                {k.selo && <Selo tom={k.selo.tom}>{k.selo.texto}</Selo>}
+              </div>
+              <span className={`text-[28px] font-bold leading-tight tracking-[-0.02em] ${k.destaque ?? 'text-slate-900'}`}>{k.valor}</span>
+              <span className="text-[12.5px] leading-snug text-slate-500">{k.detalhe}</span>
             </div>
-            <span className={`text-[28px] font-bold leading-tight tracking-[-0.02em] ${k.destaque ?? 'text-slate-900'}`}>{k.valor}</span>
-            <span className="text-[12.5px] text-slate-500">{k.detalhe}</span>
           </div>
         ))}
       </section>
 
       <div className="flex flex-col gap-5">
         <div className="w-full">
-          {linhaWebAtiva && linhaWebId ? <WhatsAppWebCallPanel sessao={sessaoChamadasWeb} numeroId={linhaWebId} /> : linhaCloudAtiva || !import.meta.env.DEV ? <PainelLigacoes
+          {linhaWebAtiva && linhaWebId ? <WhatsAppWebCallPanel sessao={sessaoChamadasWeb} numeroId={linhaWebId} ligarPara={ligarPara} destinoSugerido={destinoSugerido} /> : linhaCloudAtiva || !import.meta.env.DEV ? <PainelLigacoes
             linhaCloudAtiva={linhaCloudAtiva}
             transcricaoAtiva={transcricaoAtiva}
             aba={abaPainel}
@@ -481,7 +530,7 @@ export function TelefoniaPage() {
             aoNovaChamada={() => { setPosLigacao(null); setAbaPainel('fazer'); }}
           /> : <WhatsAppWebCallPanel sessao={sessaoChamadasWeb} />}
         </div>
-        <HistoricoDeChamadas chamadas={chamadas} cursor={cursor} onCarregarMais={() => void carregarMais()} />
+        <HistoricoDeChamadas chamadas={chamadas} cursor={cursor} onCarregarMais={() => void carregarMais()} aoLigar={linhaWebAtiva && linhaWebId ? ligarDeVolta : undefined} aoExcluir={temPerfil('ADMIN') ? excluirChamada : undefined} aoCriarContato={criarContato} />
       </div>
       <audio ref={audioRef} autoPlay className="hidden" />
     </div>

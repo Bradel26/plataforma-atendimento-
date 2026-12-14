@@ -3,10 +3,20 @@ import { Link, useLocation } from 'react-router-dom';
 import { Tooltip } from '../ui/Tooltip';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { useBranding } from '../../features/branding/BrandingProvider';
-import { api } from '../../lib/api';
+import { useFollowUpPendentes } from '../../lib/useFollowUpPendentes';
 import { NAV, itemDaRota } from './nav';
 
 const CHAVE_COLAPSO = 'plataforma:sidebar-colapsada';
+/** Abaixo desta largura de janela (px) o menu recolhe sozinho, se a pessoa nunca escolheu. */
+const LARGURA_AUTO_COLAPSO = 1600;
+
+function preferenciaSalva(): string | null {
+  try {
+    return localStorage.getItem(CHAVE_COLAPSO);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Menu lateral.
@@ -21,29 +31,33 @@ const CHAVE_COLAPSO = 'plataforma:sidebar-colapsada';
  *   de la, porque o botao que abre mora fora deste componente).
  */
 export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () => void }) {
-  const { temPerfil, temModulo } = useAuth();
+  const { temModulo, temEsteira, operacoes } = useAuth();
   const { branding } = useBranding();
   const { pathname } = useLocation();
+  // Sem preferencia salva, o menu acompanha a largura da janela: abaixo de
+  // LARGURA_AUTO_COLAPSO ele recolhe sozinho (escala do Windows a 125%/150% deixa
+  // a janela com 1536/1280 px e o conteudo ficava espremido). Quem clicou em
+  // Recolher/Expandir manda: a escolha explicita vale sempre.
   const [colapsada, setColapsada] = useState(() => {
-    try {
-      return localStorage.getItem(CHAVE_COLAPSO) === '1';
-    } catch {
-      return false;
-    }
+    const salva = preferenciaSalva();
+    if (salva !== null) return salva === '1';
+    return typeof window !== 'undefined' && window.innerWidth < LARGURA_AUTO_COLAPSO;
   });
-  const navRef = useRef<HTMLElement>(null);
-  const [temEsteira, setTemEsteira] = useState(true);
 
   useEffect(() => {
-    if (!temPerfil('ADMIN', 'SUPERVISOR', 'GESTOR', 'COMERCIAL')) return;
-    void api
-      .get<{ funis: unknown[] }>('/credenciamentos/funis')
-      .then((r) => setTemEsteira(r.funis.length > 0))
-      .catch(() => setTemEsteira(false));
-  }, [temPerfil]);
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const consulta = window.matchMedia(`(max-width: ${LARGURA_AUTO_COLAPSO - 1}px)`);
+    const aoMudar = (e: MediaQueryListEvent) => {
+      if (preferenciaSalva() === null) setColapsada(e.matches);
+    };
+    consulta.addEventListener('change', aoMudar);
+    return () => consulta.removeEventListener('change', aoMudar);
+  }, []);
+  const navRef = useRef<HTMLElement>(null);
+  const pendenciasDeFollowUp = useFollowUpPendentes(temEsteira);
 
   const itens = NAV.filter((item) => temModulo(item.rota.slice(1))).filter(
-    (item) => item.rota !== '/esteira' || temEsteira,
+    (item) => (item.rota !== '/esteira' || temEsteira) && (item.rota !== '/campo' || Boolean(operacoes.STARLINK)),
   );
   /**
    * O item ativo vem do proprio menu, nao do `isActive` do NavLink.
@@ -87,12 +101,14 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
   const link = (item: (typeof itens)[number]) => {
     const estaAtivo = item.rota === ativo;
     const Icone = item.icone;
+    const pendencias = item.rota === '/esteira' ? pendenciasDeFollowUp : 0;
+    const textoPendencias = `${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'} de follow-up`;
     const conteudo = (
       <Link
         key={item.rota}
         to={item.rota}
         aria-current={estaAtivo ? 'page' : undefined}
-        aria-label={colapsada ? item.label : undefined}
+        aria-label={colapsada ? (pendencias > 0 ? `${item.label}, ${textoPendencias}` : item.label) : undefined}
         className={`item-menu group anel-de-foco relative flex items-center gap-3 rounded-xl px-2 py-1.5 text-sm transition ${
           estaAtivo ? 'font-semibold texto-sobre-cor-fixa' : 'text-slate-400 hover:bg-[rgb(255_255_255/0.06)] hover:text-[#F1F5F9]'
         } ${colapsada ? 'md:justify-center md:px-0' : ''}`}
@@ -121,6 +137,17 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
           recolhido, texto visivel quando nao.
         */}
         <span className={`truncate ${colapsada ? 'md:sr-only' : ''}`}>{item.label}</span>
+        {pendencias > 0 && (
+          <span
+            aria-label={textoPendencias}
+            title="Follow-up vencido ou para hoje"
+            className={`ml-auto shrink-0 rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-5 texto-sobre-cor-fixa ${
+              colapsada ? 'md:absolute md:right-1 md:top-0 md:ml-0' : ''
+            }`}
+          >
+            {pendencias > 99 ? '99+' : pendencias}
+          </span>
+        )}
       </Link>
     );
     return colapsada ? (
@@ -143,7 +170,7 @@ export function Sidebar({ aberta, aoFechar }: { aberta: boolean; aoFechar: () =>
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col text-slate-300 transition-transform duration-150 md:static md:z-auto md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col text-slate-300 transition-transform duration-150 md:static md:z-auto md:translate-x-0 ${
           aberta ? 'translate-x-0' : '-translate-x-full'
         } ${colapsada ? 'md:w-16' : ''}`}
         style={{ backgroundColor: 'var(--brand-secondary)' }}

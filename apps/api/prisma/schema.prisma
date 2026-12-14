@@ -80,6 +80,7 @@ model Organizacao {
   funis                       Funnel[]
   oportunidades               Opportunity[]
   credenciamentos             Credenciamento[]
+
   ciclosParceiro              CicloParceiro[]
   metasOperacionais           MetaOperacional[]
   produtos                    Product[]
@@ -110,6 +111,17 @@ model Organizacao {
   produtosDoCliente           ProdutoDoCliente[]
   visoesSalvas                VisaoSalva[]
   permissoesModulo            ModulePermission[]
+  registrosEsteira            RegistroEsteira[]
+  resumosConversa             ResumoConversa[]
+  decisoesConciliacao         ConciliacaoDecisao[]
+  pesquisasProspeccao         ProspeccaoPesquisa[]
+  pendentesProspeccao         ProspeccaoPendente[]
+  varreduraProspeccao         ProspeccaoVarredura?
+  empresasReceita             ProspeccaoEmpresaReceita[]
+  espelhoVinculos             EspelhoVinculo[]
+  espelhoExecucoes            EspelhoExecucao[]
+  planilhaSincronizacoes      PlanilhaSincronizacao[]
+  planilhaDonos               PlanilhaDono[]
   filiais                     Filial[]
   camposCustomizados          CampoCustomizado[]
   mensagensRapidas            MensagemRapida[]
@@ -124,9 +136,8 @@ enum Role {
   GESTOR
   /// Vendas: enxerga a propria carteira e o que esta sem responsavel.
   COMERCIAL
-  /// Suporte: mesmo escopo de atendimento do agente, sem acesso a dados (import/export).
+  /// Suporte: atende cliente pela propria carteira, sem acesso a dados (import/export).
   SUPORTE
-  AGENTE
 }
 
 /// Status de presenca do agente, exibido no cabecalho.
@@ -144,9 +155,17 @@ model User {
   email           String
   senhaHash       String      @map("senha_hash")
   senhaPendente   Boolean     @default(false) @map("senha_pendente")
-  perfil          Role        @default(AGENTE)
+  /// Sem padrao de proposito: quem cadastra escolhe o perfil, para ninguem
+  /// nascer com um acesso que o admin nao decidiu.
+  perfil          Role
   status          AgentStatus @default(OFFLINE)
   ativo           Boolean     @default(true)
+  /// Versao das sessoes da pessoa. Todo token (acesso e refresh) carrega o valor
+  /// de quando foi emitido (claim `sv`); `requireAuth` e a renovacao recusam o que
+  /// nao bate com este numero. Sobe, na MESMA transacao da mudanca, quando o
+  /// perfil muda, a senha muda ou a conta e desativada — e com isso toda sessao
+  /// anterior deixa de valer. Nunca desce. Token legado, sem `sv`, vale como 0.
+  sessaoVersao    Int         @default(0) @map("sessao_versao")
   ultimoLogin     DateTime?   @map("ultimo_login")
   /// Ultimo "estou aqui" recebido do front (heartbeat) enquanto a aba fica
   /// visivel. Base do job que fecha a presenca de quem fechou a aba ou ficou
@@ -163,6 +182,7 @@ model User {
   criadoEm        DateTime    @default(now()) @map("criado_em")
   atualizadoEm    DateTime    @updatedAt @map("atualizado_em")
 
+  contatosEsteiraResponsavel CredenciamentoContato[] @relation("ResponsavelContatoEsteira")
   filas                       QueueAgent[]
   conversas                   Conversation[]            @relation("ConversaAgente")
   conversasIniciadas          Conversation[]            @relation("ConversaAtendenteInicial")
@@ -196,6 +216,8 @@ model User {
   cicloParceiroHistorico      CicloParceiroHistorico[]  @relation("CicloHistoricoUsuario")
   cicloParceiroEtapas         CicloParceiroEtapa[]      @relation("CicloEtapaUsuario")
   metasOperacionais           MetaOperacional[]
+  operacoesEsteira            UsuarioOperacao[]
+  preferencias                PreferenciaUsuario[]
   organizacao                 Organizacao               @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
   /// SetNull: desligar o gestor nao pode apagar a equipe dele.
   gestor                      User?                     @relation("Equipe", fields: [gestorId], references: [id], onDelete: SetNull)
@@ -286,6 +308,8 @@ model Branding {
   corPrimaria   String      @default("#2563eb") @map("cor_primaria")
   corSecundaria String      @default("#0f172a") @map("cor_secundaria")
   corDestaque   String      @default("#16a34a") @map("cor_destaque")
+  /// Modelo de fundo das conversas (id fixo, validado na API): liso, doodle, menta, azul, pontilhado, diagonal, ondas, grade.
+  fundoChat     String      @default("liso") @map("fundo_chat")
   atualizadoEm  DateTime    @updatedAt @map("atualizado_em")
   organizacao   Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
 
@@ -349,31 +373,33 @@ enum AttachmentType {
 
 /// Contato/cliente final. Base do CRM (expandido na Fase 2 com Conta, Lead e Oportunidade).
 model Contact {
-  id               String    @id @default(uuid())
-  organizacaoId    String    @default("") @map("organizacao_id")
-  nome             String
-  telefone         String?
+  id                  String    @id @default(uuid())
+  organizacaoId       String    @default("") @map("organizacao_id")
+  nome                String
+  telefone            String?
   /// Telefone em dígitos E.164, mantido por trigger para deduplicação entre formatos.
-  telefoneNormalizado String? @map("telefone_normalizado")
-  email            String?
-  canalOrigem      Channel   @default(WEBCHAT) @map("canal_origem")
-  origemImportacao String?   @map("origem_importacao")
-  tags             String[]  @default([])
-  observacoes      String?
+  telefoneNormalizado String?   @map("telefone_normalizado")
+  /// CPF so com digitos. Busca na esteira e vinculo de vendedores/responsaveis.
+  cpf                 String?
+  email               String?
+  canalOrigem         Channel   @default(WEBCHAT) @map("canal_origem")
+  origemImportacao    String?   @map("origem_importacao")
+  tags                String[]  @default([])
+  observacoes         String?
   /// Linha de negócio reconhecida na importação: TIM ou Starlink.
-  segmentoParceiro String?   @map("segmento_parceiro")
+  segmentoParceiro    String?   @map("segmento_parceiro")
   /// Estado (UF, duas letras maiusculas) e cidade do parceiro. Alimentam o
   /// "parceiros por estado/regiao" do Dashboard e o filtro de publico de
   /// campanha. Anulaveis: o contato que nasce no webchat nao tem endereco.
-  uf               String?   @db.VarChar(2)
-  cidade           String?
+  uf                  String?   @db.VarChar(2)
+  cidade              String?
   /// Momento em que o titular aceitou o aviso de privacidade (LGPD art. 8).
-  consentimentoEm  DateTime? @map("consentimento_em")
+  consentimentoEm     DateTime? @map("consentimento_em")
   /// Preenchido quando os dados pessoais foram substituidos por placeholders.
-  anonimizadoEm    DateTime? @map("anonimizado_em")
-  excluidoEm       DateTime? @map("excluido_em")
-  criadoEm         DateTime  @default(now()) @map("criado_em")
-  atualizadoEm     DateTime  @updatedAt @map("atualizado_em")
+  anonimizadoEm       DateTime? @map("anonimizado_em")
+  excluidoEm          DateTime? @map("excluido_em")
+  criadoEm            DateTime  @default(now()) @map("criado_em")
+  atualizadoEm        DateTime  @updatedAt @map("atualizado_em")
 
   contaId         String?       @map("conta_id")
   /// Papel desta pessoa na conta (item 5.2). Nulo = ninguem classificou ainda.
@@ -409,6 +435,7 @@ model Contact {
   @@index([organizacaoId, email])
   @@index([organizacaoId, telefone])
   @@index([organizacaoId, telefoneNormalizado])
+  @@index([organizacaoId, cpf])
   @@index([organizacaoId, responsavelId])
   @@index([organizacaoId, uf])
   /// "Quem sao as pessoas desta conta, e o que cada uma faz nela."
@@ -535,17 +562,18 @@ model Conversation {
   /// Protocolo legivel do atendimento: AAMMDD-NNNNN (ver conversations/protocolo.ts).
   protocolo          String?
 
-  contato          Contact        @relation(fields: [contatoId], references: [id], onDelete: Cascade)
-  fila             Queue?         @relation(fields: [filaId], references: [id], onDelete: SetNull)
-  agente           User?          @relation("ConversaAgente", fields: [agenteId], references: [id], onDelete: SetNull)
-  atendenteInicial User?          @relation("ConversaAtendenteInicial", fields: [atendenteInicialId], references: [id], onDelete: SetNull)
-  canalConfig      ChannelConfig? @relation(fields: [canalConfigId], references: [id], onDelete: SetNull)
+  contato          Contact          @relation(fields: [contatoId], references: [id], onDelete: Cascade)
+  fila             Queue?           @relation(fields: [filaId], references: [id], onDelete: SetNull)
+  agente           User?            @relation("ConversaAgente", fields: [agenteId], references: [id], onDelete: SetNull)
+  atendenteInicial User?            @relation("ConversaAtendenteInicial", fields: [atendenteInicialId], references: [id], onDelete: SetNull)
+  canalConfig      ChannelConfig?   @relation(fields: [canalConfigId], references: [id], onDelete: SetNull)
   mensagens        Message[]
   protocolos       Ticket[]
   pesquisa         Survey?
   chamadas         Call[]
   execucaoFluxo    ExecucaoFluxo?
-  organizacao      Organizacao    @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  resumos          ResumoConversa[]
+  organizacao      Organizacao      @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
 
   @@unique([organizacaoId, protocolo])
   @@index([organizacaoId, status, ultimaMensagemEm])
@@ -570,28 +598,28 @@ model ContadorProtocolo {
 }
 
 model Message {
-  id                    String          @id @default(uuid())
-  organizacaoId         String          @default("") @map("organizacao_id")
-  conversaId            String          @map("conversa_id")
+  id                    String           @id @default(uuid())
+  organizacaoId         String           @default("") @map("organizacao_id")
+  conversaId            String           @map("conversa_id")
   autor                 MessageAuthor
   /// Preenchido quando autor = AGENTE.
-  autorId               String?         @map("autor_id")
+  autorId               String?          @map("autor_id")
   conteudo              String
-  tipoAnexo             AttachmentType  @default(TEXTO) @map("tipo_anexo")
-  anexoUrl              String?         @map("anexo_url")
+  tipoAnexo             AttachmentType   @default(TEXTO) @map("tipo_anexo")
+  anexoUrl              String?          @map("anexo_url")
   /// Id da mensagem no provedor externo. Unico: o webhook da Meta reentrega.
-  idExterno             String?         @unique @map("id_externo")
+  idExterno             String?          @unique @map("id_externo")
   /// true = nota interna, visivel so a equipe; nunca sai pelo canal externo.
   /// Mesmo campo/semantica de TicketComment.interno, agora tambem em Message.
-  interno               Boolean         @default(false)
+  interno               Boolean          @default(false)
   /// Evento que mudou o responsavel (aceite, transferencia, encerramento). So em autor SISTEMA.
   evento                EventoConversa?
   /// true = digitada no celular/WhatsApp Web do numero, espelhada pela ponte (autor AGENTE, autorId nulo).
-  enviadaPorDispositivo Boolean         @default(false) @map("enviada_por_dispositivo")
+  enviadaPorDispositivo Boolean          @default(false) @map("enviada_por_dispositivo")
   /// Ack do provider (`mensagem.status` em eventos-de-canal.ts), por `idExterno`.
   /// Null = engine nao informa (ou mensagem ainda sem resposta do provider).
   status                StatusDeEntrega?
-  criadoEm              DateTime        @default(now()) @map("criado_em")
+  criadoEm              DateTime         @default(now()) @map("criado_em")
 
   conversa     Conversation @relation(fields: [conversaId], references: [id], onDelete: Cascade)
   autorUsuario User?        @relation(fields: [autorId], references: [id], onDelete: SetNull)
@@ -711,6 +739,8 @@ model Account {
   numero             String?
   complemento        String?
   bairro             String?
+  latitude           Float?
+  longitude          Float?
   responsavelNome    String?   @map("responsavel_nome")
   responsavelCpf     String?   @map("responsavel_cpf")
   origemCadastro     String?   @map("origem_cadastro")
@@ -743,6 +773,7 @@ model Account {
   organizacao        Organizacao                  @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
   /// Campos customizados (item 6.4): apagar a conta apaga os valores junto.
   camposCustomizados ValorCampoCustomizadoConta[]
+  filiaisProprias    AccountFilial[]
 
   /// CNPJ unico por organizacao: o mesmo cliente pode ser de duas empresas.
   @@unique([organizacaoId, cnpj])
@@ -751,6 +782,22 @@ model Account {
   @@index([organizacaoId, filialId])
   @@index([tags], type: Gin)
   @@map("contas")
+}
+
+/// Filiais comerciais de uma empresa (manual do site Starlink, item 4.5).
+model AccountFilial {
+  id       String   @id @default(uuid())
+  contaId  String   @map("conta_id")
+  nome     String?
+  cidade   String?
+  uf       String?  @db.VarChar(2)
+  telefone String?
+  criadoEm DateTime @default(now()) @map("criado_em")
+
+  conta Account @relation(fields: [contaId], references: [id], onDelete: Cascade)
+
+  @@index([contaId, criadoEm])
+  @@map("contas_filiais")
 }
 
 /// Retrato imutavel da analise comercial gerada sob demanda.
@@ -816,6 +863,9 @@ model Funnel {
   ativo          Boolean    @default(true)
   /// Prazo para criar tarefa interna de retomada. Nulo desliga a automacao.
   reativacaoDias Int?       @default(30) @map("reativacao_dias")
+  /// Operacao da esteira (so funis tipo ESTEIRA). Unico por organizacao via
+  /// indice parcial `funis_organizacao_operacao_esteira_key` (so na migration).
+  operacao       Operacao?
   criadoEm       DateTime   @default(now()) @map("criado_em")
 
   estagios        FunnelStage[]
@@ -848,16 +898,26 @@ model FunnelStage {
   /// Enunciados GPCT desta etapa; nulo usa as perguntas padrao da ficha.
   perguntasGpct     Json?   @map("perguntas_gpct")
 
-  funil           Funnel                    @relation(fields: [funilId], references: [id], onDelete: Cascade)
-  oportunidades   Opportunity[]
-  credenciamentos Credenciamento[]
-  atividades      Activity[]
-  saidas          OpportunityStageLog[]     @relation("EstagioSaida")
-  entradas        OpportunityStageLog[]     @relation("EstagioEntrada")
-  credSaidas      CredenciamentoHistorico[] @relation("CredEstagioSaida")
-  credEntradas    CredenciamentoHistorico[] @relation("CredEstagioEntrada")
+  /// Chave estavel da etapa (ex.: TIM_NEGOCIACAO). As regras usam a chave, nao o nome.
+  chave      String?
+  tipoEtapa  TipoEtapa @default(NORMAL) @map("tipo_etapa")
+  /// Dias sem movimento para o card ser considerado parado. Nulo = sem limite.
+  diasParado Int?      @map("dias_parado")
+  /// Etapa desativada some do kanban sem apagar o historico.
+  ativa      Boolean   @default(true)
+
+  funil            Funnel                    @relation(fields: [funilId], references: [id], onDelete: Cascade)
+  oportunidades    Opportunity[]
+  credenciamentos  Credenciamento[]
+  atividades       Activity[]
+  saidas           OpportunityStageLog[]     @relation("EstagioSaida")
+  entradas         OpportunityStageLog[]     @relation("EstagioEntrada")
+  credSaidas       CredenciamentoHistorico[] @relation("CredEstagioSaida")
+  credEntradas     CredenciamentoHistorico[] @relation("CredEstagioEntrada")
+  credAntesDaSaida Credenciamento[]          @relation("CredEstagioAntesDaSaida")
 
   @@unique([funilId, ordem])
+  @@unique([funilId, chave])
   @@map("funil_estagios")
 }
 
@@ -1114,12 +1174,12 @@ model Activity {
   registroPai   Activity?            @relation("TarefaDoRegistroManual", fields: [registroPaiId], references: [id], onDelete: SetNull)
   tarefaGerada  Activity?            @relation("TarefaDoRegistroManual")
 
+  @@unique([serieId, prazo])
   @@index([organizacaoId, contatoId, criadoEm])
   @@index([organizacaoId, contaId, criadoEm])
   @@index([organizacaoId, oportunidadeId, criadoEm])
   @@index([organizacaoId, responsavelId, prazo])
   @@index([organizacaoId, prazo])
-  @@unique([serieId, prazo])
   /// A pergunta do bloqueio: "esta oportunidade tem tarefa de etapa em aberto?"
   @@index([organizacaoId, oportunidadeId, obrigatoria, concluidoEm])
   /// "Que visitas estao em andamento agora?" — check-in feito, check-out nao.
@@ -1534,6 +1594,27 @@ model VisaoSalva {
 /// Permissao de modulo por perfil (ADMIN configura em Configuracoes >
 /// Usuarios e permissoes). Presenca da linha = perfil ve o modulo. ADMIN
 /// nunca aparece aqui: sempre ve tudo, tratado em codigo (lib/modulos.ts).
+/// Resumo de um trecho de 2 horas de uma conversa, para entender a situacao do cliente sem ler tudo.
+/// So janelas ja encerradas sao guardadas: a janela em andamento muda a cada mensagem.
+model ResumoConversa {
+  id            String   @id @default(cuid())
+  organizacaoId String   @default("") @map("organizacao_id")
+  conversaId    String   @map("conversa_id")
+  janelaInicio  DateTime @map("janela_inicio")
+  janelaFim     DateTime @map("janela_fim")
+  texto         String
+  mensagens     Int
+  motor         String
+  criadoEm      DateTime @default(now()) @map("criado_em")
+
+  conversa    Conversation @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  organizacao Organizacao  @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([conversaId, janelaInicio])
+  @@index([organizacaoId, conversaId])
+  @@map("resumos_conversa")
+}
+
 model ModulePermission {
   id            String   @id @default(cuid())
   organizacaoId String   @default("") @map("organizacao_id")
@@ -1848,28 +1929,57 @@ model Credenciamento {
   estagioId     String  @map("estagio_id")
   responsavelId String? @map("responsavel_id")
 
+  /// Esteira a que o vinculo pertence (copia de `funil.operacao`). Um parceiro tem no
+  /// maximo um vinculo nao arquivado por operacao: indices parciais
+  /// `credenciamentos_vinculo_conta_key` (conta) e `credenciamentos_vinculo_contato_key`
+  /// (sem conta), so na migration `esteiras_dados` — o Prisma nao representa indice parcial.
+  operacao Operacao
+
   situacaoExcecao SituacaoCredenciamento? @map("situacao_excecao")
   motivoExcecao   String?                 @map("motivo_excecao")
   observacoes     String?
 
   /// Desde quando esta no estagio atual. Diferente de `atualizadoEm`: editar a
   /// observacao do card nao pode zerar o "tempo parado" da Area da Gestao.
-  estagioDesde DateTime  @default(now()) @map("estagio_desde")
-  criadoEm     DateTime  @default(now()) @map("criado_em")
-  atualizadoEm DateTime  @updatedAt @map("atualizado_em")
-  fechadoEm    DateTime? @map("fechado_em")
+  estagioDesde          DateTime      @default(now()) @map("estagio_desde")
+  criadoEm              DateTime      @default(now()) @map("criado_em")
+  atualizadoEm          DateTime      @updatedAt @map("atualizado_em")
+  fechadoEm             DateTime?     @map("fechado_em")
+  /// Vinculo arquivado (duplicata ou saida definitiva) sai das listagens.
+  arquivadoEm           DateTime?     @map("arquivado_em")
+  motivoSituacao        String?       @map("motivo_situacao")
+  classeMotivo          ClasseMotivo? @map("classe_motivo")
+  situacaoDesde         DateTime?     @map("situacao_desde")
+  /// Etapa em que estava antes de uma saida, para reativar no ponto certo.
+  estagioAntesDaSaidaId String?       @map("estagio_antes_da_saida_id")
+  ultimaInteracaoEm     DateTime      @default(now()) @map("ultima_interacao_em")
+  /// Follow-up: proximo passo combinado, quando fazer e data do ultimo contato (dia civil, sem hora).
+  proximaAcao           String?       @map("proxima_acao")
+  proximaAcaoEm         DateTime?     @map("proxima_acao_em") @db.Date
+  ultimoContatoEm       DateTime?     @map("ultimo_contato_em") @db.Date
 
-  historico     CredenciamentoHistorico[]
-  cicloParceiro CicloParceiro?
-  contato       Contact                   @relation(fields: [contatoId], references: [id], onDelete: Cascade)
-  conta         Account?                  @relation(fields: [contaId], references: [id], onDelete: SetNull)
-  funil         Funnel                    @relation(fields: [funilId], references: [id], onDelete: Cascade)
-  estagio       FunnelStage               @relation(fields: [estagioId], references: [id])
-  responsavel   User?                     @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
-  organizacao   Organizacao               @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  historico           CredenciamentoHistorico[]
+  tim                 CredenciamentoTim?
+  starlink            CredenciamentoStarlink?
+  notas               CredenciamentoNota[]
+  contatos            CredenciamentoContato[]
+  auditoria           CredenciamentoAuditoria[]
+  cicloParceiro       CicloParceiro?
+  espelhoVinculos     EspelhoVinculo[]
+  planilhaDono        PlanilhaDono[]
+  contato             Contact                   @relation(fields: [contatoId], references: [id], onDelete: Cascade)
+  conta               Account?                  @relation(fields: [contaId], references: [id], onDelete: SetNull)
+  funil               Funnel                    @relation(fields: [funilId], references: [id], onDelete: Cascade)
+  estagio             FunnelStage               @relation(fields: [estagioId], references: [id])
+  responsavel         User?                     @relation(fields: [responsavelId], references: [id], onDelete: SetNull)
+  estagioAntesDaSaida FunnelStage?              @relation("CredEstagioAntesDaSaida", fields: [estagioAntesDaSaidaId], references: [id], onDelete: SetNull)
+  organizacao         Organizacao               @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
 
   @@index([organizacaoId, estagioId, atualizadoEm])
+  @@index([organizacaoId, operacao, estagioId, atualizadoEm])
+  @@index([organizacaoId, operacao, responsavelId])
   @@index([organizacaoId, funilId, estagioDesde])
+  @@index([organizacaoId, operacao, proximaAcaoEm])
   @@map("credenciamentos")
 }
 
@@ -1877,14 +1987,18 @@ model Credenciamento {
 /// `OpportunityStageLog`. E a base do "tempo medio na etapa" e do "tempo medio
 /// de credenciamento" da Area da Gestao e do Desempenho Operacional.
 model CredenciamentoHistorico {
-  id                String   @id @default(uuid())
-  credenciamentoId  String   @map("credenciamento_id")
-  deEstagioId       String?  @map("de_estagio_id")
-  paraEstagioId     String   @map("para_estagio_id")
-  usuarioId         String?  @map("usuario_id")
+  id                String               @id @default(uuid())
+  credenciamentoId  String               @map("credenciamento_id")
+  deEstagioId       String?              @map("de_estagio_id")
+  paraEstagioId     String               @map("para_estagio_id")
+  usuarioId         String?              @map("usuario_id")
   /// Quanto tempo ficou no estagio de origem. Nulo no registro de entrada.
-  segundosNoEstagio Int?     @map("segundos_no_estagio")
-  criadoEm          DateTime @default(now()) @map("criado_em")
+  segundosNoEstagio Int?                 @map("segundos_no_estagio")
+  criadoEm          DateTime             @default(now()) @map("criado_em")
+  operacao          Operacao
+  tipo              TipoHistoricoEsteira @default(MOVIMENTO)
+  motivo            String?
+  observacao        String?
 
   credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
   deEstagio      FunnelStage?   @relation("CredEstagioSaida", fields: [deEstagioId], references: [id], onDelete: SetNull)
@@ -2037,17 +2151,17 @@ model ChannelConfig {
   /// Fica em coluna propria, e nao reaproveita `accessToken`/`phoneNumberId`: os
   /// campos da Meta continuam significando o que significam, e um dia em que os
   /// dois modos estiverem configurados a troca de modo nao perde credencial.
-  ponteUrl      String?   @map("ponte_url")
+  ponteUrl         String?   @map("ponte_url")
   /// Token com que a plataforma se autentica NA ponte. Cifrado em repouso.
-  ponteToken    String?   @map("ponte_token")
+  ponteToken       String?   @map("ponte_token")
   /// Segredo HMAC com que a PONTE assina o que envia para ca. Cifrado.
-  ponteSegredo  String?   @map("ponte_segredo")
+  ponteSegredo     String?   @map("ponte_segredo")
   /// Nome da sessao/instancia na ponte, quando ela hospeda mais de um numero.
-  ponteSessao   String?   @map("ponte_sessao")
+  ponteSessao      String?   @map("ponte_sessao")
   /// Ultimo status de conexao (CONECTADO/DESCONECTADO/AGUARDANDO_QR). Nulo antes do primeiro aviso.
-  ponteStatus   String?   @map("ponte_status")
+  ponteStatus      String?   @map("ponte_status")
   /// Quando `ponteStatus` mudou pela ultima vez.
-  ponteStatusEm DateTime? @map("ponte_status_em")
+  ponteStatusEm    DateTime? @map("ponte_status_em")
   /// Primeira conexao confirmada. Distingue linha nunca pareada de WhatsApp que caiu.
   ponteConectadoEm DateTime? @map("ponte_conectado_em")
 
@@ -2079,11 +2193,11 @@ model ChannelConfig {
   iaSegredo    String? @map("ia_segredo")
 
   /// Calling API e gravacao configuradas nesta linha individual de WhatsApp.
-  whatsappCallingHabilitado Boolean @default(false) @map("whatsapp_calling_habilitado")
-  gravarChamadasWhatsapp Boolean @default(false) @map("gravar_chamadas_whatsapp")
+  whatsappCallingHabilitado   Boolean @default(false) @map("whatsapp_calling_habilitado")
+  gravarChamadasWhatsapp      Boolean @default(false) @map("gravar_chamadas_whatsapp")
   transcreverChamadasWhatsapp Boolean @default(false) @map("transcrever_chamadas_whatsapp")
   /// Libera o botao manual "Enviar pesquisa" nas conversas desta linha. Nunca envia sozinha (protege a linha de banimento).
-  pesquisaHabilitada Boolean @default(false) @map("pesquisa_habilitada")
+  pesquisaHabilitada          Boolean @default(false) @map("pesquisa_habilitada")
 
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
@@ -2611,15 +2725,15 @@ model Call {
   direcao       CallDirecao
   status        CallStatus  @default(INICIANDO)
 
-  numeroOrigem  String @map("numero_origem")
-  numeroDestino String @map("numero_destino")
+  numeroOrigem  String  @map("numero_origem")
+  numeroDestino String  @map("numero_destino")
   /// SDP remoto temporário para sinalizar uma chamada WhatsApp Cloud no navegador.
-  sdpRemoto String? @map("sdp_remoto")
+  sdpRemoto     String? @map("sdp_remoto")
 
-  contatoId  String? @map("contato_id")
-  conversaId String? @map("conversa_id")
-  agenteId   String? @map("agente_id")
-  filaId     String? @map("fila_id")
+  contatoId     String? @map("contato_id")
+  conversaId    String? @map("conversa_id")
+  agenteId      String? @map("agente_id")
+  filaId        String? @map("fila_id")
   /// Linha WhatsApp que transportou a chamada; nulo para telefonia organizacional.
   canalConfigId String? @map("canal_config_id")
 
@@ -2748,4 +2862,607 @@ model IntegrationToken {
 
 enum EscopoIntegracao {
   IA
+}
+
+/// Operacao da esteira de parceiros: duas esteiras independentes sobre o mesmo cadastro.
+enum Operacao {
+  TIM
+  STARLINK
+}
+
+enum AcaoRegistroEsteira {
+  EXPORTACAO
+  IMPORTACAO
+}
+
+/// Registro de exportacoes e importacoes da esteira (operacao, filtros, quantidade).
+model RegistroEsteira {
+  id            String              @id @default(uuid())
+  organizacaoId String              @default("") @map("organizacao_id")
+  operacao      Operacao
+  acao          AcaoRegistroEsteira
+  usuarioId     String?             @map("usuario_id")
+  detalhe       Json
+  criadoEm      DateTime            @default(now()) @map("criado_em")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@index([organizacaoId, operacao, criadoEm])
+  @@map("registros_esteira")
+}
+
+enum TipoEtapa {
+  NORMAL
+  DESVIO
+  SAIDA
+}
+
+enum NivelOperacao {
+  SEM_ACESSO
+  LEITURA
+  EDICAO
+}
+
+enum ClasseMotivo {
+  RECUPERAVEL
+  DEFINITIVO
+}
+
+enum TipoHistoricoEsteira {
+  MOVIMENTO
+  EXCECAO
+  AUTOMATICO
+  SAIDA
+  REATIVACAO
+  IMPORTACAO
+  CORRECAO
+}
+
+/// Quem trava o avanco na TIM.
+enum DepTim {
+  TIM
+  PARCEIRO
+  BRADEL
+}
+
+enum OrigemTim {
+  MANUAL
+  PLANILHA
+}
+
+enum StatusItemTim {
+  PENDENTE
+  CONCLUIDO
+}
+
+enum StatusParceria {
+  ATIVO
+  DESISTENTE
+  DESCREDENCIADO
+}
+
+enum TipoCaptacao {
+  LEAD_INBOUND
+  PROSPECCAO_ATIVA
+}
+
+enum VivensisStatus {
+  PENDENTE
+  APROVADO
+  REPROVADO
+}
+
+/// Origem do lead na Starlink, nas 7 opcoes do site de prospeccao (manual 2.2): Indicacao,
+/// Evento, Prospeccao comercial (consultor), Prospeccao automatica sistema, Formulario, VSM e
+/// Rota/visita presencial. INBOUND_SITE e PROSPECCAO_ATIVA sao valores antigos da plataforma
+/// (Postgres nao apaga valor de enum); nao sao oferecidos na tela.
+enum OrigemLeadStarlink {
+  INDICACAO
+  EVENTO
+  INBOUND_SITE
+  PROSPECCAO_ATIVA
+  FORMULARIO
+  VSM
+  PROSPECCAO_CONSULTOR
+  PROSPECCAO_SISTEMA
+  ROTA_VISITA
+}
+
+/// Faixa de potencial: capacidade ESTIMADA de vendas por mes ("10+" a "100+").
+enum FaixaPotencialStarlink {
+  MAIS_10
+  MAIS_20
+  MAIS_30
+  MAIS_40
+  MAIS_50
+  MAIS_60
+  MAIS_70
+  MAIS_80
+  MAIS_90
+  MAIS_100
+}
+
+/// Segmento da empresa (lista do site de prospeccao).
+enum SegmentoStarlink {
+  TELECOM_ISP
+  INFORMATICA_ELETRONICOS
+  MATERIAL_CONSTRUCAO
+  AGROPECUARIA
+  ENERGIA_SOLAR
+  SEGURANCA_ELETRONICA
+  ASSISTENCIA_TECNICA
+  SUPERMERCADO_VAREJO
+  MOVEIS_ELETRO
+  OUTRO
+}
+
+/// Situacao do cadastro do parceiro no Vivensis (pendencia cadastral do site de prospeccao).
+enum SituacaoCadastroStarlink {
+  CHAVE_PIX
+  INAPTO_CNAE
+  CADASTRO_VSM
+  PRONTO
+  NAO_CADASTRADO
+  OUTRO
+}
+
+enum MotivoPerdaStarlink {
+  NAO_RESPONDEU
+  SEM_CONTATO
+  OUTRO_PARCEIRO
+  SEM_ESTRUTURA
+  SEM_INTERESSE
+  SEM_PERFIL
+  CNPJ_IRREGULAR
+  REPROVADO_VIVENSIS
+  PRECO
+  OUTRO
+}
+
+enum StatusVendedor {
+  ATIVO
+  INATIVO
+}
+
+/// Campos exclusivos da TIM, 1:1 com o vinculo. "Pronto" nao e coluna: e calculado.
+model CredenciamentoTim {
+  credenciamentoId        String          @id @map("credenciamento_id")
+  origem                  OrigemTim?
+  flagTrafegoPago         Boolean         @default(false) @map("flag_trafego_pago")
+  statusDescritivo        String?         @map("status_descritivo")
+  dep                     DepTim?
+  dataCredenciamento      DateTime?       @map("data_credenciamento")
+  matriculaSappdv         String?         @map("matricula_sappdv")
+  promoStatus             String?         @map("promo_status")
+  tipoCarteira            String?         @map("tipo_carteira")
+  sistemaTimVendas        Boolean?        @map("sistema_tim_vendas")
+  sistemaGn               Boolean?        @map("sistema_gn")
+  sistemaTimFormaMais     Boolean?        @map("sistema_tim_forma_mais")
+  sistemaPortalFornecedor Boolean?        @map("sistema_portal_fornecedor")
+  sistemaMeuTim           Boolean?        @map("sistema_meu_tim")
+  compraChip              StatusItemTim?  @map("compra_chip")
+  treinamento             StatusItemTim?
+  statusParceria          StatusParceria? @map("status_parceria")
+
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+  vendedores     PdvVendedor[]
+
+  @@map("credenciamentos_tim")
+}
+
+/// Vendedores do PDV (vinculo TIM, 1:N).
+model PdvVendedor {
+  id               String         @id @default(uuid())
+  credenciamentoId String         @map("credenciamento_id")
+  nome             String
+  cpf              String?
+  telefone         String?
+  status           StatusVendedor @default(ATIVO)
+  criadoEm         DateTime       @default(now()) @map("criado_em")
+  atualizadoEm     DateTime       @updatedAt @map("atualizado_em")
+
+  tim CredenciamentoTim @relation(fields: [credenciamentoId], references: [credenciamentoId], onDelete: Cascade)
+
+  @@index([credenciamentoId])
+  @@map("pdv_vendedores")
+}
+
+/// Campos exclusivos da Starlink, 1:1 com o vinculo. Boolean? e tri-estado:
+/// NULL = nao respondido e nunca deve ser tratado como NAO.
+model CredenciamentoStarlink {
+  credenciamentoId    String                    @id @map("credenciamento_id")
+  tipoCaptacao        TipoCaptacao?             @map("tipo_captacao")
+  origemLead          OrigemLeadStarlink?       @map("origem_lead")
+  faixaPotencial      FaixaPotencialStarlink?   @map("faixa_potencial")
+  primeiroContatoEm   DateTime?                 @map("primeiro_contato_em")
+  cnpjApto            Boolean?                  @map("cnpj_apto")
+  mei                 Boolean?
+  altCnae             Boolean?                  @map("alt_cnae")
+  vsm                 Boolean?
+  treinamento         Boolean?
+  parceiro            Boolean?
+  contrato            Boolean?
+  prontoVenda         Boolean?                  @map("pronto_venda")
+  perdido             Boolean?
+  vivensisStatus      VivensisStatus?           @map("vivensis_status")
+  motivoPerda         MotivoPerdaStarlink?      @map("motivo_perda")
+  /// Ja fez venda (perfil comercial, marcado pelo consultor). Fora do trilho.
+  jaVendeu            Boolean?                  @map("ja_vendeu")
+  /// Vendas concluidas no VSM (planilha Vivensis).
+  vendasVsm           Int?                      @map("vendas_vsm")
+  /// Instalacoes executadas no VSM (planilha Vivensis).
+  instalacoesVsm      Int?                      @map("instalacoes_vsm")
+  /// Segmento da empresa (vocabulario do site de prospeccao). Fora do trilho.
+  segmento            SegmentoStarlink?         @map("segmento")
+  /// Situacao do cadastro no Vivensis (coluna BC do consolidado Oficial no site dela). Fora do trilho.
+  situacaoCadastro    SituacaoCadastroStarlink? @map("situacao_cadastro")
+  /// Texto original quando a situacao do cadastro e "Outro" (para conferencia).
+  situacaoCadastroObs String?                   @map("situacao_cadastro_obs")
+  /// Trabalha com internet/telecom/tecnologia (perfil mais aderente). Fora do trilho.
+  trabalhaTelecom     Boolean?                  @map("trabalha_telecom")
+
+  // --- Campos do site de prospecção (espelho; spec 2026-12-09). Fora do trilho. ---
+  /// Status comercial dela: Aguardando contato | Em atendimento | Pronto para venda | Não interessado | Sem retorno.
+  statusComercial     String?   @map("status_comercial")
+  /// status_vivensis dela, em texto (Aprovado, Reprovado, Impossibilitado..., Pendente, Não cadastrado ainda).
+  statusVsm           String?   @map("status_vsm")
+  pendenciaVsm        String?   @map("pendencia_vsm")
+  canal               String?
+  idVsm               String?   @map("id_vsm")
+  codigoRev           String?   @map("codigo_rev")
+  prioridade          String?
+  interesseParceiro   String?   @map("interesse_parceiro")
+  capacidadeVendasMes Int?      @map("capacidade_vendas_mes")
+  jaStarlink          Boolean?  @map("ja_starlink")
+  expAntenas          Boolean?  @map("exp_antenas")
+  equipeTecnica       Boolean?  @map("equipe_tecnica")
+  lojaFisica          Boolean?  @map("loja_fisica")
+  qtdFiliais          Int?      @map("qtd_filiais")
+  possuiEstoque       Boolean?  @map("possui_estoque")
+  produtos            String?
+  microrregiao        String?
+  siteInstagram       String?   @map("site_instagram")
+  inscricaoEstadual   String?   @map("inscricao_estadual")
+  respNome            String?   @map("resp_nome")
+  respCargo           String?   @map("resp_cargo")
+  respTelefone        String?   @map("resp_telefone")
+  respWhatsapp        String?   @map("resp_whatsapp")
+  respEmail           String?   @map("resp_email")
+  /// Nome do responsável no site dela (quando não casa com usuário da plataforma).
+  responsavelTexto    String?   @map("responsavel_texto")
+  dataLead            DateTime? @map("data_lead") @db.Date
+  dataApresentacao    DateTime? @map("data_apresentacao") @db.Date
+  dataInteresse       DateTime? @map("data_interesse") @db.Date
+  dataCadastro        DateTime? @map("data_cadastro") @db.Date
+  dataInicioCred      DateTime? @map("data_inicio_cred") @db.Date
+  dataCred            DateTime? @map("data_cred") @db.Date
+  dataPrimeiraVenda   DateTime? @map("data_primeira_venda") @db.Date
+  dataUltimaVenda     DateTime? @map("data_ultima_venda") @db.Date
+  ativacoesMes        Int?      @map("ativacoes_mes")
+  ativacoesAcum       Int?      @map("ativacoes_acum")
+  /// origem_contato dela, em texto (as classes VSM/Formulário/Outros do Dashboard saem daqui).
+  origemContato       String?   @map("origem_contato")
+
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@map("credenciamentos_starlink")
+}
+
+/// Nota do vinculo. Por operacao: nota da TIM nao aparece na Starlink.
+model CredenciamentoNota {
+  id               String   @id @default(uuid())
+  credenciamentoId String   @map("credenciamento_id")
+  autorId          String?  @map("autor_id")
+  texto            String
+  criadoEm         DateTime @default(now()) @map("criado_em")
+
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@index([credenciamentoId, criadoEm])
+  @@map("credenciamento_notas")
+}
+
+/// Contato registrado no follow-up da esteira: o que foi falado e o proximo passo combinado.
+model CredenciamentoContato {
+  id               String   @id @default(uuid())
+  credenciamentoId String   @map("credenciamento_id")
+  tipo             String
+  data             DateTime @db.Date
+  resumo           String
+  /// Nulo só em contato vindo do espelho do site de prospecção (lá a próxima ação é opcional).
+  proximaAcao      String?   @map("proxima_acao")
+  proximaAcaoEm    DateTime? @map("proxima_acao_em") @db.Date
+  autorId          String?  @map("autor_id")
+  responsavelId    String?  @map("responsavel_id")
+  criadoEm         DateTime  @default(now()) @map("criado_em")
+  /// Id do contato no site de prospecção (espelho). Nulo nos registrados na plataforma.
+  idSiteAntigo     Int?      @map("id_site_antigo")
+
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+  responsavel User? @relation("ResponsavelContatoEsteira", fields: [responsavelId], references: [id], onDelete: SetNull)
+
+  @@unique([credenciamentoId, idSiteAntigo])
+  @@index([credenciamentoId, data])
+  @@map("credenciamento_contatos")
+}
+
+/// Trilha de auditoria de edicao de campo operacional, responsavel, situacao e vendedores.
+model CredenciamentoAuditoria {
+  id               String   @id @default(uuid())
+  credenciamentoId String   @map("credenciamento_id")
+  operacao         Operacao
+  campo            String
+  de               Json?
+  para             Json?
+  usuarioId        String?  @map("usuario_id")
+  criadoEm         DateTime @default(now()) @map("criado_em")
+
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@index([credenciamentoId, criadoEm])
+  @@map("credenciamento_auditoria")
+}
+
+/// Excecoes de acesso por operacao, configuradas pelo ADMIN. Sem linha = EDICAO.
+model UsuarioOperacao {
+  id        String        @id @default(uuid())
+  usuarioId String        @map("usuario_id")
+  operacao  Operacao
+  nivel     NivelOperacao
+
+  usuario User @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, operacao])
+  @@map("usuarios_operacoes")
+}
+
+/// Preferencias de tela do usuario, guardadas no servidor para seguir entre dispositivos.
+model PreferenciaUsuario {
+  id           String   @id @default(uuid())
+  usuarioId    String   @map("usuario_id")
+  chave        String
+  valor        Json
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  usuario User @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, chave])
+  @@map("preferencias_usuario")
+}
+
+/// Conciliação do Campo Starlink: o que a gestão decidiu sobre um par de cartões
+/// parecidos. RECUSADO = não são o mesmo parceiro (o par não volta à lista);
+/// FUNDIDO = o cartão absorvido foi arquivado dentro do principal.
+/// Sem FK para os cartões: a decisão é registro e sobrevive ao cartão.
+model ConciliacaoDecisao {
+  id            String   @id @default(uuid())
+  organizacaoId String   @default("") @map("organizacao_id")
+  /// Ids dos dois cartões, em ordem (o menor em `vinculoA`).
+  vinculoA      String   @map("vinculo_a")
+  vinculoB      String   @map("vinculo_b")
+  decisao       String
+  principalId   String?  @map("principal_id")
+  usuarioId     String?  @map("usuario_id")
+  observacao    String?
+  criadoEm      DateTime @default(now()) @map("criado_em")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, vinculoA, vinculoB])
+  @@map("conciliacao_decisoes")
+}
+
+/// Histórico das buscas da Prospecção do Campo Starlink: reabrir sem gastar
+/// consulta paga. Mesma região + termo + fonte = mesma pesquisa (atualiza).
+model ProspeccaoPesquisa {
+  id            String   @id @default(uuid())
+  organizacaoId String   @default("") @map("organizacao_id")
+  chave         String
+  termo         String
+  uf            String
+  cidade        String
+  /// Busca por microrregião (sem cidade); vazio nas demais.
+  microrregiao  String   @default("")
+  escopo        String
+  consulta      String
+  total         Int
+  novos         Int
+  excluidos     Int
+  /// Candidatos normalizados (ver `campo/prospeccao/prospeccao.ts`).
+  resultados    Json
+  usuarioId     String?  @map("usuario_id")
+  criadoEm      DateTime @default(now()) @map("criado_em")
+  atualizadoEm  DateTime @updatedAt @map("atualizado_em")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, chave])
+  @@index([organizacaoId, atualizadoEm])
+  @@map("prospeccao_pesquisas")
+}
+
+/// Achados da varredura automática da Prospecção esperando alguém aprovar
+/// (vira parceiro Starlink) ou descartar. Descartado fica gravado para a
+/// varredura não trazer de novo a mesma empresa.
+model ProspeccaoPendente {
+  id            String    @id @default(uuid())
+  organizacaoId String    @default("") @map("organizacao_id")
+  /// Telefone (DDD + 8 dígitos) ou nome|cidade normalizados: a mesma empresa não entra duas vezes.
+  chave         String
+  nome          String
+  tipo          String    @default("")
+  endereco      String    @default("")
+  cidade        String    @default("")
+  uf            String    @default("")
+  telefone      String    @default("")
+  whatsapp      Boolean   @default(false)
+  site          String    @default("")
+  fonte         String    @default("")
+  rede          String?
+  lat           Float?
+  lng           Float?
+  perfil        String    @default("")
+  /// Só nos achados da Receita Federal (14 dígitos).
+  cnpj          String?
+  razaoSocial   String?   @map("razao_social")
+  email         String?
+  /// VARREDURA (Google Maps), RECEITA (base de CNPJs) ou SITE_ANTIGO (fila trazida do site de prospecção).
+  origem        String    @default("VARREDURA")
+  termo         String    @default("")
+  encontradoEm  DateTime  @default(now()) @map("encontrado_em")
+  descartadoEm  DateTime? @map("descartado_em")
+  descartadoPor String?   @map("descartado_por")
+  aprovadoEm    DateTime? @map("aprovado_em")
+  vinculoId     String?   @map("vinculo_id")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, chave])
+  @@index([organizacaoId, encontradoEm])
+  @@map("prospeccao_pendentes")
+}
+
+/// Empresas da base pública de CNPJs da Receita Federal que interessam à
+/// Prospecção (ativas, PA/TO/MA/GO, CNAE de telecom, satélite, segurança
+/// eletrônica ou comércio de telefonia). Filtradas fora do servidor e
+/// importadas pela gestão; ver `campo/prospeccao/receita.ts`.
+model ProspeccaoEmpresaReceita {
+  id              String   @id @default(uuid())
+  organizacaoId   String   @default("") @map("organizacao_id")
+  cnpj            String
+  razaoSocial     String   @map("razao_social")
+  nomeFantasia    String   @map("nome_fantasia")
+  cnaePrincipal   String   @map("cnae_principal")
+  grupo           String
+  prioridade      Int
+  uf              String
+  /// Como a Receita escreve (maiúsculas, sem acento).
+  municipio       String
+  /// "UF|nome normalizado", para casar com as cidades do mapa.
+  cidadeChave     String   @map("cidade_chave")
+  endereco        String
+  cep             String
+  telefone        String
+  telefone2       String
+  email           String
+  inicioAtividade String   @map("inicio_atividade")
+  atualizadoEm    DateTime @default(now()) @updatedAt @map("atualizado_em")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, cnpj])
+  @@index([organizacaoId, cidadeChave])
+  @@map("prospeccao_empresas_receita")
+}
+
+/// Onde a varredura diária parou (uma linha por organização).
+model ProspeccaoVarredura {
+  id            String    @id @default(uuid())
+  organizacaoId String    @default("") @map("organizacao_id")
+  cursor        Int       @default(0)
+  termoIdx      Int       @default(0) @map("termo_idx")
+  ultimaEm      DateTime? @map("ultima_em")
+  /// Resumo da última rodada (cidades, termo, novos, já na base, erros).
+  ultimoResumo  Json?     @map("ultimo_resumo")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId])
+  @@map("prospeccao_varreduras")
+}
+
+/// Empresa do site de prospecção <-> cartão da plataforma. Vários ids dela podem
+/// apontar para o mesmo cartão (cartões fundidos na Conciliação).
+model EspelhoVinculo {
+  id               String   @id @default(uuid())
+  organizacaoId    String   @default("") @map("organizacao_id")
+  idSiteAntigo     Int      @map("id_site_antigo")
+  credenciamentoId String   @map("credenciamento_id")
+  /// `atualizado_em` dela na última cópia: igual = nada a regravar.
+  atualizadoEmDela String?  @map("atualizado_em_dela")
+  criadoEm         DateTime @default(now()) @map("criado_em")
+
+  organizacao    Organizacao    @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, idSiteAntigo])
+  @@index([credenciamentoId])
+  @@map("espelho_vinculos")
+}
+
+/// Uma rodada do espelho do site de prospecção (simulada ou gravada).
+model EspelhoExecucao {
+  id                 String    @id @default(uuid())
+  organizacaoId      String    @default("") @map("organizacao_id")
+  iniciadaEm         DateTime  @default(now()) @map("iniciada_em")
+  terminadaEm        DateTime? @map("terminada_em")
+  simulacao          Boolean
+  empresasDela       Int       @default(0) @map("empresas_dela")
+  criados            Int       @default(0)
+  atualizados        Int       @default(0)
+  arquivados         Int       @default(0)
+  contatosNovos      Int       @default(0) @map("contatos_novos")
+  pendentesNovos     Int       @default(0) @map("pendentes_novos")
+  pendentesRemovidos Int       @default(0) @map("pendentes_removidos")
+  /// [{ idDela, nome, candidatos }]
+  ambiguos           Json      @default("[]")
+  /// Nomes de responsável dela sem usuário na plataforma.
+  semResponsavel     Json      @default("[]") @map("sem_responsavel")
+  erro               String?
+  /// Conferência do Dashboard contra o `/api/dashboard` dela (ver `campo/painel/conferencia.ts`).
+  conferencia        Json?
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@index([organizacaoId, iniciadaEm])
+  @@map("espelho_execucoes")
+}
+
+/// Planilha da pasta de rede (Matriz\Back office\Dep) recebida do agente (manual 13):
+/// uma linha por arquivo enviado. `simulacao` = calculou e registrou sem gravar.
+model PlanilhaSincronizacao {
+  id             String    @id @default(uuid())
+  organizacaoId  String    @default("") @map("organizacao_id")
+  iniciadaEm     DateTime  @default(now()) @map("iniciada_em")
+  terminadaEm    DateTime? @map("terminada_em")
+  simulacao      Boolean
+  /// CONSOLIDADO | VIVENSIS
+  arquivo        String
+  nomeArquivo    String    @map("nome_arquivo")
+  /// SHA-256 do arquivo: o mesmo arquivo de novo não é reprocessado.
+  impressao      String
+  linhas         Int       @default(0)
+  criados        Int       @default(0)
+  atualizados    Int       @default(0)
+  semMudanca     Int       @default(0) @map("sem_mudanca")
+  naoEncontrados Int       @default(0) @map("nao_encontrados")
+  /// [{ linha, nome, motivo, candidatos }]: linhas sem cartão certo (ambíguas, sem chave).
+  pendencias     Json      @default("[]")
+  /// { "starlink.vendasVsm": 12, ... }: em quantos cartões cada campo mudou.
+  campos         Json      @default("{}")
+  /// Alguns exemplos por campo [{ cartao, nome, campo, de, para }], para conferir.
+  exemplos       Json      @default("[]")
+  erro           String?
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@index([organizacaoId, arquivo, iniciadaEm])
+  @@map("planilha_sincronizacoes")
+}
+
+/// Campos do cartão que vêm das planilhas ("starlink.x", "conta.x", "contato.x"):
+/// a plataforma é a fonte deles e o espelho do site não os regrava.
+model PlanilhaDono {
+  id               String   @id @default(uuid())
+  organizacaoId    String   @default("") @map("organizacao_id")
+  credenciamentoId String   @map("credenciamento_id")
+  campos           String[] @default([])
+  atualizadoEm     DateTime @default(now()) @updatedAt @map("atualizado_em")
+
+  organizacao    Organizacao    @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+  credenciamento Credenciamento @relation(fields: [credenciamentoId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, credenciamentoId])
+  @@index([credenciamentoId])
+  @@map("planilha_donos")
 }

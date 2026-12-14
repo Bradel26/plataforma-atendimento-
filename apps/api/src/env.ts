@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { resolverTrustProxy } from './lib/trust-proxy';
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -56,9 +57,43 @@ const schema = z.object({
   /** Mesmo Ollama pode analisar chamadas; permite URL/modelo próprios para voz. */
   LIGACAO_IA_OLLAMA_URL: z.string().url().optional(),
   LIGACAO_IA_OLLAMA_MODELO: z.string().min(1).optional(),
+  /**
+   * Janela de contexto (tokens) do Ollama ao resumir uma ligacao. O texto vai em
+   * blocos de ~1.800 tokens, entao 8192 sobra com folga. Cada token de contexto custa
+   * memoria (qwen3:4b: ~150 KB/token; 16384 = ~2,4 GB alem do modelo). O conector le a
+   * MESMA variavel.
+   */
+  LIGACAO_IA_NUM_CTX: z.coerce.number().int().min(2048).max(262144).default(8192),
   /** Assistente conversacional de consultas somente leitura ao CRM. */
   CRM_IA_OLLAMA_URL: z.string().url().optional(),
   CRM_IA_OLLAMA_MODELO: z.string().min(1).optional(),
+  /** Prospecção do Campo Starlink (busca no Google Maps e redes sociais via Serper.dev). Sem ela, a busca fica indisponível. */
+  SERPER_API_KEY: z.string().min(10).optional(),
+  // Google Places (Text Search): fonte do Maps na Prospecção e na varredura diária (cota grátis mensal).
+  PLACES_API_KEY: z.string().min(10).optional(),
+  // Espelho do site de prospecção (só leitura). Sem as quatro, o espelho não roda.
+  // A organização é explícita: os dados do site só podem entrar nela.
+  ESPELHO_ORGANIZACAO_ID: z.string().min(1).optional(),
+  SITE_ANTIGO_URL: z.string().url().optional(),
+  SITE_ANTIGO_USUARIO: z.string().min(1).optional(),
+  SITE_ANTIGO_SENHA: z.string().min(1).optional(),
+  /** false: a rodada só calcula e registra o resumo, sem gravar nada (padrão). */
+  ESPELHO_GRAVAR: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /**
+   * Planilhas da pasta de rede (manual 13): o agente num computador da Bradel envia
+   * o consolidado e a Vivensis com esta chave (Authorization: Bearer). Sem ela, a
+   * rota responde 503. Organização: PLANILHAS_ORGANIZACAO_ID ou a do espelho.
+   */
+  PLANILHAS_TOKEN: z.string().min(32).optional(),
+  PLANILHAS_ORGANIZACAO_ID: z.string().min(1).optional(),
+  /** false: o envio só calcula e registra o que mudaria, sem gravar (padrão). */
+  PLANILHAS_GRAVAR: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   OPORTUNIDADE_IA_ORGANIZACAO_ID: z.string().uuid().optional(),
   /**
    * Pasta do front compilado, relativa ao cwd da API. Quando ela existe, a
@@ -69,11 +104,22 @@ const schema = z.object({
   /** Pasta do driver local de storage, relativa ao cwd da API. */
   STORAGE_DIR: z.string().default('./storage'),
   UPLOAD_MAX_MB: z.coerce.number().int().positive().max(100).default(10),
-  /** Ligue quando houver proxy reverso na frente (Nginx, Caddy, load balancer). */
+  /**
+   * Proxies confiaveis para resolver o IP do cliente (X-Forwarded-For).
+   * `false`, um numero de saltos (`1`) ou lista de IP/CIDR (`10.0.0.0/8`).
+   * `true` continua aceito por compatibilidade, mas confia em todo o cabecalho
+   * — ver `lib/trust-proxy.ts` e docs/seguranca/auditoria-seguranca.md.
+   */
   TRUST_PROXY: z
-    .enum(['true', 'false'])
+    .string()
     .default('false')
-    .transform((v) => v === 'true'),
+    .superRefine((v, ctx) => {
+      try {
+        resolverTrustProxy(v);
+      } catch (erro) {
+        ctx.addIssue({ code: 'custom', message: erro instanceof Error ? erro.message : 'TRUST_PROXY invalido' });
+      }
+    }),
   /**
    * HSTS so pode ser enviado quando o endereco publico atende em HTTPS.
    * O dominio temporario sslip.io opera em HTTP e, se recebesse esse cabecalho,

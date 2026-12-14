@@ -3,9 +3,11 @@ import { Alerta, Badge, Button, Card, EmptyState, Field, Input, Select } from '.
 import { useConfirm } from '../../components/ui/ConfirmDialog';
 import { ApiError, api } from '../../lib/api';
 import { COR_STATUS, LABEL_PERFIL, LABEL_STATUS, type Filial, type Perfil, type Usuario } from '../../lib/types';
+import { OperacoesUsuarioPanel } from './OperacoesUsuarioPanel';
 import { PermissoesModuloPanel } from './PermissoesModuloPanel';
 
-const FORM_VAZIO = { nome: '', email: '', senha: '', perfil: 'AGENTE' as Perfil };
+// Sem perfil padrao: quem cadastra escolhe, para ninguem nascer com acesso nao decidido.
+const FORM_VAZIO = { nome: '', email: '', senha: '', perfil: '' as Perfil | '' };
 
 export function UsuariosTab() {
   const confirmar = useConfirm();
@@ -92,8 +94,10 @@ export function UsuariosTab() {
     });
   };
 
+  const usuarioSelecionado = usuarios.find((u) => u.id === usuarioSelecionadoId);
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div className="@container"><div className="grid gap-5 @[1240px]:grid-cols-[1fr_320px]">
       <Card
         titulo="Usuários"
         descricao={`${usuarios.length} cadastrado(s)`}
@@ -109,7 +113,7 @@ export function UsuariosTab() {
           <EmptyState titulo="Nenhum usuário" descricao="Cadastre o primeiro usuário no formulário ao lado." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="pb-2 pr-3 font-medium">Selecionar</th>
@@ -142,6 +146,7 @@ export function UsuariosTab() {
                     </td>
                     <td className="py-3">
                       <Select
+                        className="min-w-[140px]"
                         aria-label={`Filial de ${u.nome}`}
                         value={u.filialId ?? ''}
                         onChange={(e) => void definirFilial(u, e.target.value)}
@@ -175,6 +180,7 @@ export function UsuariosTab() {
             </table>
           </div>
         )}
+        {usuarioSelecionado && <OperacoesUsuarioPanel usuario={usuarioSelecionado} />}
       </Card>
 
       <Card titulo="Novo usuário" descricao="Apenas administradores">
@@ -200,20 +206,20 @@ export function UsuariosTab() {
             />
           </Field>
           <Field label="Perfil">
-            <Select value={form.perfil} onChange={(e) => setForm({ ...form, perfil: e.target.value as Perfil })}>
-              <option value="AGENTE">{LABEL_PERFIL.AGENTE}</option>
+            <Select required value={form.perfil} onChange={(e) => setForm({ ...form, perfil: e.target.value as Perfil })}>
+              <option value="" disabled>Selecione o perfil</option>
               <option value="SUPORTE">{LABEL_PERFIL.SUPORTE}</option>
               <option value="COMERCIAL">{LABEL_PERFIL.COMERCIAL}</option>
               <option value="SUPERVISOR">{LABEL_PERFIL.SUPERVISOR}</option>
               <option value="ADMIN">{LABEL_PERFIL.ADMIN}</option>
             </Select>
           </Field>
-          <Button type="submit" disabled={enviando} className="w-full">
+          <Button type="submit" disabled={enviando || !form.perfil} className="w-full">
             {enviando ? 'Salvando...' : 'Criar usuário'}
           </Button>
         </form>
       </Card>
       <PermissoesModuloPanel />
-    </div>
+    </div></div>
   );
 }

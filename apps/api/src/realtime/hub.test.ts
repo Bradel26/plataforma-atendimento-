@@ -13,6 +13,7 @@ vi.mock('../lib/prisma', () => ({ prisma: { conversation: { findUnique: conversa
 
 import { comOrganizacao } from '../lib/tenant';
 import {
+  desconectarUsuario,
   notificarConversaNova,
   notificarMensagem,
   notificarPreviaAtualizada,
@@ -217,11 +218,12 @@ describe('hub — notificarMensagem / incluirSalaDaConversa', () => {
     );
 
     const alvos = (to.mock.calls[0]?.[0] as string[] | undefined) ?? [];
+    expect(alvos).not.toContain(salas.fila('org-A', 'fila-1'));
     expect(new Set(alvos)).toEqual(
       new Set([
         salas.admin('org-A'),
         salas.supervisao('org-A'),
-        salas.fila('org-A', 'fila-1'),
+        // R-01: com responsavel (agenteId) a sala da fila nao recebe mais o texto da mensagem.
         salas.usuario('org-A', 'agente-1'),
         salas.conversa('org-A', 'conv-1'),
       ]),
@@ -238,11 +240,12 @@ describe('hub — notificarMensagem / incluirSalaDaConversa', () => {
 
     const alvos = (to.mock.calls[0]?.[0] as string[] | undefined) ?? [];
     expect(alvos).not.toContain(salas.conversa('org-A', 'conv-1'));
+    expect(alvos).not.toContain(salas.fila('org-A', 'fila-1'));
     expect(new Set(alvos)).toEqual(
       new Set([
         salas.admin('org-A'),
         salas.supervisao('org-A'),
-        salas.fila('org-A', 'fila-1'),
+        // R-01: com responsavel (agenteId) a sala da fila nao recebe mais o texto da mensagem.
         salas.usuario('org-A', 'agente-1'),
       ]),
     );
@@ -312,5 +315,22 @@ describe('hub — notificarPreviaAtualizada', () => {
       }),
     ).not.toThrow();
     expect(to).not.toHaveBeenCalled();
+  });
+});
+
+describe('desconectarUsuario', () => {
+  it('derruba so os sockets da sala do usuario, na organizacao certa', () => {
+    const disconnectSockets = vi.fn();
+    const alvo = vi.fn(() => ({ disconnectSockets }));
+    registrarIo({ in: alvo } as unknown as Server);
+
+    desconectarUsuario('org-1', 'u-9');
+
+    expect(alvo).toHaveBeenCalledWith(salas.usuario('org-1', 'u-9'));
+    expect(disconnectSockets).toHaveBeenCalledWith(true);
+  });
+
+  it('a sala inclui a organizacao: o mesmo id em outra organizacao nao e atingido', () => {
+    expect(salas.usuario('org-1', 'u-9')).not.toBe(salas.usuario('org-2', 'u-9'));
   });
 });

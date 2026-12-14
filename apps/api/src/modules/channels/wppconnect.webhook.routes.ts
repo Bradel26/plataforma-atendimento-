@@ -6,8 +6,11 @@ import { log } from '../../lib/log';
 import { prismaSemIsolamento } from '../../lib/prisma';
 import { comOrganizacao, semOrganizacao } from '../../lib/tenant';
 import { obterSegredoWebhookWppConnect } from '../../config/wppconnect.config';
-import { registrarMensagemEntrante } from './inbound.service';
-import { normalizarEventoWpp } from './wppconnect.inbound';
+import { registrarMensagemEntrante, registrarMensagemPropria } from './inbound.service';
+import { env } from '../../env';
+import { normalizarEventoWpp, normalizarEventoWppPropria } from './wppconnect.inbound';
+import { registrarEstadoDaSessao } from './webhooks/eventos-de-canal';
+import { segredoRecebido } from './providers/segredo-webhook';
 
 /**
  * Entrada do WPPConnect Server: ele posta aqui todo evento (`onmessage`,
@@ -51,7 +54,11 @@ function verificarSegredo(req: Request, res: Response, next: NextFunction) {
     return;
   }
 
-  const recebido = typeof req.query.secret === 'string' ? req.query.secret : null;
+  const cabecalho = req.headers?.['x-webhook-secret'];
+  const recebido = segredoRecebido({
+    header: () => (typeof cabecalho === 'string' ? cabecalho : undefined),
+    query: req.query ?? {},
+  });
   if (!segredoValido(recebido, segredo)) {
     res.status(401).json({ error: { code: 'SEGREDO_INVALIDO', message: 'Segredo do webhook inválido' } });
     return;
@@ -79,7 +86,8 @@ async function organizacaoDaSessao(sessao: string): Promise<string | null> {
 wppconnectWebhookRoutes.post(
   '/',
   verificarSegredo,
-  json({ limit: '1mb' }),
+  // A midia vai em base64 dentro do corpo (~4/3 do binario): o limite acompanha UPLOAD_MAX_MB.
+  json({ limit: `${Math.ceil(env.UPLOAD_MAX_MB * 1.4) + 1}mb` }),
   asyncHandler(async (req, res) => {
     const corpo = req.body as unknown;
 
@@ -118,12 +126,45 @@ wppconnectWebhookRoutes.post(
         corpo && typeof corpo === 'object' && typeof (corpo as { event?: unknown }).event === 'string'
           ? (corpo as { event: string }).event
           : null;
+      if (eventoBruto === 'session_status') {
+        const statusBruto = corpo && typeof corpo === 'object' ? (corpo as { status?: unknown }).status : null;
+        const detalheBruto = corpo && typeof corpo === 'object' ? (corpo as { detail?: unknown }).detail : null;
+        const estado = statusBruto === 'connected' ? 'CONECTADO'
+          : statusBruto === 'disconnected' ? 'DESCONECTADO'
+            : statusBruto === 'failed' ? 'FALHOU' : null;
+        if (!estado) {
+          res.json({ ok: true, ignorada: true });
+          return;
+        }
+        await registrarEstadoDaSessao(sessaoBruta, {
+          estado,
+          detalhe: typeof detalheBruto === 'string' ? detalheBruto.slice(0, 500) : null,
+          telefone: null,
+        }, { provider: 'webjs', organizacaoId });
+        res.json({ ok: true, estado });
+        return;
+      }
       if (eventoBruto === 'onack') {
         const campos = corpo && typeof corpo === 'object' ? Object.keys(corpo as Record<string, unknown>) : [];
         log.info('mensagem', 'onack do wppconnect recebido, sem mapper ainda', {
           sessaoExterna: sessaoBruta,
           camposDoPayload: campos.join(','),
         });
+      }
+
+      // Mensagem enviada pelo proprio celular do dono (so com conector que manda `to`).
+      const propria = normalizarEventoWppPropria(corpo);
+      if (propria) {
+        const resultadoPropria = await registrarMensagemPropria(propria);
+        log.info('webhook', 'mensagem enviada pelo celular gravada', {
+          provider: 'webjs',
+          sessaoExterna: sessaoBruta,
+          canal: 'WHATSAPP',
+          duplicada: 'duplicada' in resultadoPropria ? resultadoPropria.duplicada : false,
+          ignorada: 'ignorada' in resultadoPropria ? resultadoPropria.ignorada : false,
+        });
+        res.json({ ok: true, propria: true });
+        return;
       }
 
       const normalizada = normalizarEventoWpp(corpo);

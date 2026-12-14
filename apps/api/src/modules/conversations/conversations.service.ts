@@ -13,13 +13,13 @@ import { apos, codificarCursor, decodificarCursor, fatiar } from '../../lib/pagi
 import { normalizarTags } from '../../lib/tags';
 import { colidiuNoIdExterno } from '../../lib/erros-prisma';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors';
-import { notificarConversaAtualizada, notificarConversaNova, notificarMensagem } from '../../realtime/hub';
+import { notificarConversaAtualizada, notificarConversaNova, notificarMensagem, notificarSaiuDaFila } from '../../realtime/hub';
 import { enviarArquivoParaCanal, enviarParaCanal, exigeEnvioExterno } from '../channels/outbound.service';
 import { obterConfig, obterConfigPorId } from '../channels/channels.service';
 import { decidirDestino, filaPadraoDoCanal } from '../channels/inbound.service';
 import { impedimentoDeEnvio, modoEfetivo, numeroNormalizado } from '../channels/whatsapp.modo';
 import { getWhatsAppProvider } from '../channels/whatsapp-provider.factory';
-import type { FotoPerfil } from '../channels/avatar';
+import { buscarFotoComValidade, type FotoPerfil } from '../channels/avatar';
 import { promoverPrevia } from '../channels/chat-previews.service';
 import { entregarParaIa } from '../bots/ia.service';
 import { TIPO_CONVITE_PESQUISA, criarPesquisa, entregarPesquisa } from '../surveys/surveys.service';
@@ -36,6 +36,7 @@ import {
 import type { ListarConversasQuery, TransferirInput } from './conversations.schemas';
 import { filtroDaVisao } from './conversations.visao';
 import { reservarProtocolo } from './protocolo';
+import { resumoDasUltimasHoras, resumosDaConversa } from './conversations.resumos';
 import { aoFalarComCliente } from './conversations.estados';
 import { registrarAceiteFluxo } from '../fluxos/fluxos.service';
 
@@ -95,9 +96,8 @@ export async function buscarFotoDaConversa(id: string): Promise<FotoPerfil | nul
   if (existente) cacheFotosPerfil.delete(chave);
 
   const entrada = { expiraEm: agora + 15_000, busca: Promise.resolve(null) as Promise<FotoPerfil | null> };
-  entrada.busca = provider.fetchAvatar(config, destino).catch(() => null).then((foto) => {
-    entrada.expiraEm = Date.now() + (foto ? 6 * 60 * 60_000 : 30_000);
-    return foto;
+  entrada.busca = buscarFotoComValidade(provider.fetchAvatar(config, destino), (expiraEm) => {
+    entrada.expiraEm = expiraEm;
   });
   cacheFotosPerfil.set(chave, entrada);
   if (cacheFotosPerfil.size > 1000) {
@@ -500,6 +500,29 @@ export async function iniciarConversa(
   // formatado ("+55 62 9812-5316") nunca bate com a resposta que chega pelo
   // WhatsApp de verdade (que sempre vem so em digitos), e vira contato duplicado.
   const enderecoExterno = numeroNormalizado(contato.telefone) ?? contato.telefone;
+
+  // "Encerrar" so tira da fila de espera: se o contato ja teve conversa nesta linha, reabre a
+  // mais recente (mesmo protocolo) em vez de abrir outra.
+  const encerrada = await prisma.conversation.findFirst({
+    where: { contatoId, canal: 'WHATSAPP', canalConfigId: resolvedCanalConfigId, status: 'FINALIZADO' },
+    orderBy: { ultimaMensagemEm: 'desc' },
+  });
+  if (encerrada) {
+    const agenteId = encerrada.agenteId ?? destino.agenteId;
+    await prisma.conversation.update({
+      where: { id: encerrada.id },
+      data: {
+        status: agenteId ? 'ATRIBUIDO' : 'EM_ESPERA',
+        agenteId,
+        atribuidoEm: agenteId ? new Date() : null,
+        finalizadoEm: null,
+        arquivada: false,
+      },
+    });
+    await publicar(encerrada.id, { filaAnteriorId: encerrada.filaId });
+    return { id: encerrada.id };
+  }
+
   const conversa = await prisma.conversation.create({
     data: {
       canal: 'WHATSAPP',
@@ -542,6 +565,18 @@ async function carregarOuFalhar(id: string) {
   });
   if (!conversa) throw notFound('Conversa não encontrada');
   return conversa;
+}
+
+/** Resumos de 2 em 2 horas; a conversa so e lida se estiver no escopo de visibilidade de quem pede. */
+export async function listarResumos(solicitante: Solicitante, id: string) {
+  await carregarOuFalhar(id);
+  return resumosDaConversa(id);
+}
+
+/** Resumo das ultimas 2 horas, sob demanda (botao da ficha). Mesmo escopo de visibilidade da conversa. */
+export async function resumirUltimasHoras(solicitante: Solicitante, id: string) {
+  await carregarOuFalhar(id);
+  return resumoDasUltimasHoras(id, 2);
 }
 
 export async function obterConversa(solicitante: Solicitante, id: string) {
@@ -1033,21 +1068,24 @@ async function publicar(
   // Mesmo cuidado de `publicarNova`: a sala da conversa e compartilhada com o
   // visitante do Webchat, entao o payload nunca leva notas internas.
   const semNotas = semNotasInternas(detalhe);
+  // Fila ANTERIOR: so o id, para a linha sair da lista dela (R-01). Antes ela recebia o detalhe
+  // inteiro (contato e ultima mensagem). Vai primeiro: quem tambem recebe o evento completo
+  // abaixo (ex.: novo responsavel vinculado as duas filas) o mantem na lista.
+  if (anterior.filaAnteriorId && anterior.filaAnteriorId !== detalhe.fila?.id) {
+    notificarSaiuDaFila(id, anterior.filaAnteriorId);
+  }
   notificarConversaAtualizada(semNotas, {
     conversaId: id,
     filaId: detalhe.fila?.id,
     agenteId: detalhe.agente?.id,
     agenteAnteriorId: anterior.agenteAnteriorId,
   });
-  if (anterior.filaAnteriorId && anterior.filaAnteriorId !== detalhe.fila?.id) {
-    notificarConversaAtualizada(semNotas, { filaId: anterior.filaAnteriorId });
-  }
 
   return detalhe;
 }
 
 /** Perfis que recebem atendimento por transferencia. ADMIN fica de fora (regra de `transferirConversa`). */
-export const PERFIS_QUE_ATENDEM: Role[] = ['SUPERVISOR', 'GESTOR', 'COMERCIAL', 'SUPORTE', 'AGENTE'];
+export const PERFIS_QUE_ATENDEM: Role[] = ['SUPERVISOR', 'GESTOR', 'COMERCIAL', 'SUPORTE'];
 
 /**
  * Para onde qualquer atendente pode transferir: pessoas e equipes (filas).

@@ -14,6 +14,7 @@ import { inclusaoDetalhe, toConversaDetalhe, toMensagem } from '../conversations
 import { reservarProtocolo } from '../conversations/protocolo';
 import type { MensagemNormalizada } from './meta.types';
 import { numeroNormalizado } from './whatsapp.modo';
+import { mesclarContatos, telefoneBrAlternativo, unificarConversasAbertas } from '../contacts/merge.service';
 
 type DestinoConversa = { canalConfigId: string | null; filaId: string | null; agenteId: string | null };
 
@@ -85,12 +86,39 @@ export async function destinoDaMensagem(canal: Channel, identificadorDestino: st
 }
 
 /**
+ * "Encerrar" so tira o atendimento da fila de espera: o historico do cliente e uma
+ * conversa so. Quando ele volta a falar (no dia seguinte, na semana seguinte), a conversa
+ * encerrada mais recente da MESMA linha reabre, com o mesmo protocolo, em vez de nascer
+ * outra. Quem tinha o atendimento continua com ele; sem responsavel, volta para a fila.
+ */
+async function reabrirUltimaFinalizada(
+  contatoId: string,
+  canal: MensagemNormalizada['canal'],
+  canalConfigId: string | null,
+  statusComResponsavel: 'ATRIBUIDO' | 'AGUARDANDO_CLIENTE',
+) {
+  const anterior = await prisma.conversation.findFirst({
+    where: { contatoId, canal, canalConfigId, status: 'FINALIZADO' },
+    orderBy: { ultimaMensagemEm: 'desc' },
+  });
+  if (!anterior) return null;
+  return prisma.conversation.update({
+    where: { id: anterior.id },
+    data: {
+      status: anterior.agenteId ? statusComResponsavel : 'EM_ESPERA',
+      finalizadoEm: null,
+      arquivada: false,
+    },
+  });
+}
+
+/**
  * Grava uma mensagem recebida de canal externo.
  *
  * Idempotente: o webhook da Meta reentrega quando nao recebe 200, e `idExterno`
  * e unico — reentrega devolve `duplicada: true` sem criar nada.
  * Reaproveita a conversa aberta do mesmo interlocutor; se a ultima foi
- * finalizada, abre uma nova conversa (novo protocolo) no mesmo contato.
+ * finalizada, REABRE a mesma conversa (mesmo protocolo; ver `reabrirUltimaFinalizada`).
  */
 export async function registrarMensagemEntrante(dados: MensagemNormalizada) {
   const jaExiste = await prisma.message.findUnique({ where: { idExterno: dados.idExterno } });
@@ -109,15 +137,16 @@ export async function registrarMensagemEntrante(dados: MensagemNormalizada) {
   const canalConfigId = config?.id ?? null;
   const contato = await encontrarOuCriarContato(dados, canalConfigId);
 
-  const emAberto = await prisma.conversation.findFirst({
-    where: {
-      contatoId: contato.id,
-      canal: dados.canal,
-      canalConfigId,
-      status: { not: 'FINALIZADO' },
-    },
-    orderBy: { ultimaMensagemEm: 'desc' },
-  });
+  const emAberto =
+    (await prisma.conversation.findFirst({
+      where: {
+        contatoId: contato.id,
+        canal: dados.canal,
+        canalConfigId,
+        status: { not: 'FINALIZADO' },
+      },
+      orderBy: { ultimaMensagemEm: 'desc' },
+    })) ?? (await reabrirUltimaFinalizada(contato.id, dados.canal, canalConfigId, 'ATRIBUIDO'));
 
   const nova = !emAberto;
   const destino = emAberto
@@ -279,10 +308,11 @@ export async function registrarMensagemPropria(dados: MensagemNormalizada) {
   const canalConfigId = config?.id ?? null;
   const contato = await encontrarOuCriarContato({ ...dados, nomeExibicao: null }, canalConfigId);
 
-  const emAberto = await prisma.conversation.findFirst({
-    where: { contatoId: contato.id, canal: dados.canal, canalConfigId, status: { not: 'FINALIZADO' } },
-    orderBy: { ultimaMensagemEm: 'desc' },
-  });
+  const emAberto =
+    (await prisma.conversation.findFirst({
+      where: { contatoId: contato.id, canal: dados.canal, canalConfigId, status: { not: 'FINALIZADO' } },
+      orderBy: { ultimaMensagemEm: 'desc' },
+    })) ?? (await reabrirUltimaFinalizada(contato.id, dados.canal, canalConfigId, 'AGUARDANDO_CLIENTE'));
 
   const nova = !emAberto;
   let conversa = emAberto;
@@ -402,22 +432,56 @@ async function criarMensagemOuDetectarCorrida(
   }
 }
 
-/**
- * O nono digito movel do Brasil pode aparecer de forma diferente entre um
- * cadastro legado e o JID que o WhatsApp devolve. So tratamos os dois formatos
- * como candidatos aqui; a associacao so ocorre se houver uma unica conversa
- * aberta, na mesma linha, aguardando resposta nas ultimas 24 horas.
- */
-function numeroBrAlternativo(numero: string): string | null {
-  if (!numero.startsWith('55')) return null;
-  const ddd = numero.slice(2, 4);
-  const local = numero.slice(4);
-  if (local.length === 8) return `55${ddd}9${local}`;
-  if (local.length === 9 && local.startsWith('9')) return `55${ddd}${local.slice(1)}`;
-  return null;
-}
-
 async function encontrarOuCriarContato(dados: MensagemNormalizada, canalConfigId: string | null) {
+  // Uma pessoa pode estar cadastrada com e sem o nono dígito brasileiro.
+  // Consolida variantes em todas as linhas da mesma organização; cada conversa
+  // conserva sua linha e seu endereço externo para que respostas saiam pelo canal certo.
+  const telefoneResolvido = numeroNormalizado(dados.telefone) ?? numeroNormalizado(dados.enderecoExterno);
+  const variantes = [...new Set([telefoneResolvido, telefoneResolvido ? telefoneBrAlternativo(telefoneResolvido) : null]
+    .filter((numero): numero is string => Boolean(numero)))];
+  if (variantes.length) {
+    const contatos = await prisma.contact.findMany({
+      where: { telefoneNormalizado: { in: variantes }, excluidoEm: null, anonimizadoEm: null },
+      orderBy: { criadoEm: 'asc' },
+    });
+    if (contatos.length) {
+      const numeroNonoDigito = variantes.find((numero) => numero.length === 13 && numero[4] === '9');
+      const contatoNonoDigito = numeroNonoDigito
+        ? contatos.find((contato) => contato.telefoneNormalizado === numeroNonoDigito)
+        : undefined;
+      const principal = contatoNonoDigito ?? contatos[0]!;
+      // Cadastro sem telefone criado so pelo @lid deste mesmo endereco (antes de o telefone ser
+      // resolvido): e o mesmo titular. Funde no contato real para nao deixar duplicata.
+      const duplicadosDoLid = await prisma.conversation.findMany({
+        where: {
+          enderecoExterno: dados.enderecoExterno,
+          canal: dados.canal,
+          contato: { telefone: null, excluidoEm: null, anonimizadoEm: null },
+        },
+        select: { contatoId: true },
+        distinct: ['contatoId'],
+      });
+      await prisma.$transaction(async (tx) => {
+        for (const contato of contatos) {
+          if (contato.id !== principal.id) await mesclarContatos(tx, principal.id, contato.id);
+        }
+        for (const { contatoId } of duplicadosDoLid) {
+          if (contatoId !== principal.id) await mesclarContatos(tx, principal.id, contatoId);
+        }
+        // Cura duplicatas ja existentes: duas conversas abertas do mesmo titular na mesma linha.
+        await unificarConversasAbertas(tx, principal.id);
+        if (
+          telefoneResolvido?.length === 13 && telefoneResolvido.startsWith('55') && telefoneResolvido[4] === '9' &&
+          principal.telefoneNormalizado !== telefoneResolvido &&
+          telefoneBrAlternativo(principal.telefoneNormalizado ?? '') === telefoneResolvido && dados.telefone
+        ) {
+          await tx.contact.update({ where: { id: principal.id }, data: { telefone: dados.telefone } });
+        }
+      });
+      return prisma.contact.findUniqueOrThrow({ where: { id: principal.id } });
+    }
+  }
+
   // O endereco externo e a chave estavel; o telefone e a forma legivel dele no WhatsApp.
   const porConversa = await prisma.conversation.findFirst({
     where: {
@@ -432,14 +496,20 @@ async function encontrarOuCriarContato(dados: MensagemNormalizada, canalConfigId
     orderBy: { ultimaMensagemEm: 'desc' },
     select: { contatoId: true, ultimaMensagemEm: true },
   });
-  const alternativo = numeroBrAlternativo(dados.enderecoExterno);
-  if (alternativo) {
+  // Em mensagens @lid o enderecoExterno nao e telefone. Use tambem o telefone
+  // resolvido pelo conector para procurar a variante brasileira com/sem nono
+  // digito, sempre limitada a uma conversa recente aguardando resposta.
+  const alternativos = [...new Set([
+    telefoneBrAlternativo(numeroNormalizado(dados.enderecoExterno) ?? ''),
+    telefoneResolvido ? telefoneBrAlternativo(telefoneResolvido) : null,
+  ].filter((numero): numero is string => Boolean(numero)))];
+  if (alternativos.length) {
     const candidatos = await prisma.conversation.findMany({
       where: {
         canal: dados.canal,
         canalConfigId,
         status: { not: 'FINALIZADO' },
-        enderecoExterno: alternativo,
+        enderecoExterno: { in: alternativos },
         ultimaMensagemEm: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
       },
       orderBy: { ultimaMensagemEm: 'desc' },
@@ -477,6 +547,12 @@ async function encontrarOuCriarContato(dados: MensagemNormalizada, canalConfigId
 
   if (porConversa) {
     const contato = await prisma.contact.findUniqueOrThrow({ where: { id: porConversa.contatoId } });
+    if (porTelefone && porTelefone.id !== contato.id && contato.telefone === null) {
+      // Cadastro criado so pelo @lid (sem telefone) e o mesmo titular do contato com telefone:
+      // funde tudo (conversas, historico, CRM) no contato real, sem deixar duplicata para tras.
+      await prisma.$transaction((tx) => mesclarContatos(tx, porTelefone.id, contato.id));
+      return porTelefone;
+    }
     if (porTelefone && porTelefone.id !== contato.id) {
       // Reassocia só as conversas deste endereço e desta linha. Mensagens e
       // CRM continuam preservados; não junta identidades de linhas distintas.

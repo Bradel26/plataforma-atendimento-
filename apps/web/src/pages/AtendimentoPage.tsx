@@ -189,7 +189,14 @@ export function AtendimentoPage() {
   const [visao, setVisao] = useState<VisaoInbox>('MINHAS');
   /** ADMIN e SUPERVISOR acompanham outros numeros; a API recusa os demais. */
   const podeAcompanhar = temPerfil('ADMIN', 'SUPERVISOR');
-  const [filtroAcompanhar, setFiltroAcompanhar] = useState<FiltroAcompanhar>(SEM_FILTRO_ACOMPANHAR);
+  /**
+   * O ADMIN abre o Acompanhar ja filtrado no Numero da empresa: ve o que entra pela
+   * linha da empresa sem misturar com as conversas pessoais dos outros usuarios. Para
+   * ver os demais, troca o seletor. A permissao e a API nao mudam.
+   */
+  const [filtroAcompanhar, setFiltroAcompanhar] = useState<FiltroAcompanhar>(() =>
+    temPerfil('ADMIN') ? { donoId: 'EMPRESA', canalConfigId: null } : SEM_FILTRO_ACOMPANHAR,
+  );
   const [acompanhaveis, setAcompanhaveis] = useState<Acompanhaveis | null>(null);
   const [busca, setBusca] = useState('');
   const [filtroRapido, setFiltroRapido] = useState<FiltroRapido>('TODAS');
@@ -244,6 +251,7 @@ export function AtendimentoPage() {
   const [conectandoLinha, setConectandoLinha] = useState(false);
   const [desconectandoLinha, setDesconectandoLinha] = useState(false);
   const [erroConectar, setErroConectar] = useState<string | null>(null);
+  const [motivoLinhaWhatsapp, setMotivoLinhaWhatsapp] = useState<string | null>(null);
   const [mostrarSucessoConexao, setMostrarSucessoConexao] = useState(false);
 
   useEffect(() => {
@@ -263,17 +271,21 @@ export function AtendimentoPage() {
   // Roda de novo quando a conexao acontece, para trazer o numero que acabou de parear.
   useEffect(() => {
     if (!minhaLinha || minhaLinha.modo !== 'NAO_OFICIAL') return;
-    void api
-      .get<{ estado: { situacao: string; detalhe: string | null; telefone?: string | null } }>(
-        `/canais/numeros/${minhaLinha.id}/ponte/estado`,
-      )
+    let vivo = true;
+    const atualizarEstado = () => void api
+      .get<{ estado: { situacao: string; detalhe: string | null; telefone?: string | null } }>(`/canais/numeros/${minhaLinha.id}/ponte/estado`)
       .then(({ estado }) => {
+        if (!vivo) return;
         const conectado = estado.situacao === 'CONECTADO';
         setMinhaLinhaConectada(conectado);
         setNumeroConectado(conectado ? (estado.telefone ?? null) : null);
+        setMotivoLinhaWhatsapp(conectado ? null : estado.detalhe ?? null);
       })
       .catch(() => undefined);
-  }, [minhaLinha, minhaLinhaConectada]);
+    atualizarEstado();
+    const timer = window.setInterval(atualizarEstado, 30_000);
+    return () => { vivo = false; window.clearInterval(timer); };
+  }, [minhaLinha]);
 
   /** Insere ou atualiza uma previa recebida por evento de socket — ver `upsertPrevia` (Fase 11.7). */
   const aplicarPrevia = useCallback((p: Previa) => {
@@ -288,9 +300,11 @@ export function AtendimentoPage() {
     const token = getAccessToken();
     if (!token) return;
     const socket = conectar({ token });
-    socket.on(EVENTOS.canalStatus, (payload: { id: string; status: string }) => {
+    socket.on(EVENTOS.canalStatus, (payload: { id: string; status: string; detalhe?: string | null }) => {
       if (payload.id !== minhaLinha.id) return;
-      setMinhaLinhaConectada(payload.status === 'CONECTADO');
+      const conectado = payload.status === 'CONECTADO';
+      setMinhaLinhaConectada(conectado);
+      setMotivoLinhaWhatsapp(conectado ? null : payload.detalhe || 'O WhatsApp foi desconectado. Conecte novamente pelo QR.');
     });
     // O payload traz `canalConfigId` (usado pelo backend para escopar o
     // destinatario), que `Previa` nao tem — descartado aqui, sem precisar
@@ -674,12 +688,16 @@ export function AtendimentoPage() {
             quase sempre com "Sem equipe" e nada mais. Agora e um bloco no topo
             da lista que abre sozinho quando ha conversa esperando alguem aceitar.
           */}
+          <div className="px-4 pb-1 pt-4">
+            <h1 className="text-[22px] font-bold leading-[30px] text-slate-900">Atendimento</h1>
+            <p className="text-xs text-slate-500">Central de conversas e suporte</p>
+          </div>
           <div className="border-b border-slate-100">
             <button
               type="button"
               onClick={() => setCaixaAberta(!caixaVisivel)}
               aria-expanded={caixaVisivel}
-              className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
+              className="flex w-full items-center gap-2.5 px-4 py-3 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
             >
               <IconeEntrada tamanho={16} className="text-slate-500" />
               <span className="font-semibold">Caixa de entrada</span>
@@ -710,7 +728,7 @@ export function AtendimentoPage() {
             <div
               role="tablist"
               aria-label="Visão da caixa"
-              className="flex gap-1 rounded-lg bg-slate-100 p-1"
+              className="flex gap-1 rounded-xl bg-slate-100 p-1"
             >
               {visoesDisponiveis(podeAcompanhar).map((v) => {
                 const ativa = visao === v;
@@ -722,15 +740,15 @@ export function AtendimentoPage() {
                     role="tab"
                     aria-selected={ativa}
                     onClick={() => setVisao(v)}
-                    className={`flex h-8 min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1.5 text-xs transition ${
-                      ativa ? 'bg-white font-semibold text-slate-800 shadow-sm' : 'font-medium text-slate-500 hover:text-slate-700'
+                    className={`flex h-9 min-w-0 flex-auto items-center justify-center gap-1.5 rounded-[9px] px-2 text-[13px] transition ${
+                      ativa ? 'bg-[var(--brand-primary)] font-semibold texto-sobre-cor-fixa shadow-[0_2px_6px_rgba(37,99,235,0.25)]' : 'font-medium text-slate-500 hover:text-slate-700'
                     }`}
                   >
                     <span className="truncate">{LABEL_VISAO_INBOX[v]}</span>
                     {n !== null && (
                       <span
                         className={`shrink-0 rounded-full px-1.5 text-[11px] tabular-nums ${
-                          ativa ? 'bg-[var(--brand-primary)] font-semibold texto-sobre-cor-fixa' : 'text-slate-500'
+                          ativa ? 'bg-white/95 font-semibold text-[var(--brand-primary)]' : 'text-slate-500'
                         }`}
                       >
                         {n}
@@ -742,7 +760,7 @@ export function AtendimentoPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <label className="relative flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-slate-400 transition focus-within:border-[var(--brand-primary)]">
+              <label className="relative flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition focus-within:border-[var(--brand-primary)] focus-within:shadow-[0_2px_8px_rgba(37,99,235,0.14)]">
                 <IconeBusca tamanho={16} />
                 <span className="sr-only">Buscar conversas</span>
                 <input
@@ -758,7 +776,7 @@ export function AtendimentoPage() {
                 title="Iniciar nova conversa"
                 aria-label="Iniciar nova conversa"
                 onClick={() => setIniciando(true)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white transition hover:bg-slate-700"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-[0_2px_6px_rgba(15,23,42,0.18)] transition hover:bg-slate-700"
               >
                 <IconeMais tamanho={18} />
               </button>
@@ -785,7 +803,7 @@ export function AtendimentoPage() {
                     type="button"
                     aria-pressed={ativo}
                     onClick={() => setFiltroRapido(f.id)}
-                    className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[11.5px] font-medium transition ${
+                    className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11.5px] font-medium transition ${
                       ativo
                         ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
@@ -877,7 +895,13 @@ export function AtendimentoPage() {
       )}
 
       {mostrarChat && (
-        <section aria-label="Conversa" className="min-w-0 flex-1 overflow-hidden bg-white">
+        <section aria-label="Conversa" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
+          {minhaLinha && !minhaLinhaConectada && motivoLinhaWhatsapp && (
+            <div className="px-4 pt-3" role="alert">
+              <Alerta>WhatsApp desconectado: {motivoLinhaWhatsapp}</Alerta>
+            </div>
+          )}
+          <div className="min-h-0 flex-1 overflow-hidden">
           {erroAberta ? (
             <div className="p-5"><Alerta>{erroAberta}</Alerta></div>
           ) : aberta ? (
@@ -1012,6 +1036,7 @@ export function AtendimentoPage() {
               )}
             </div>
           )}
+          </div>
         </section>
       )}
 

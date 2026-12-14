@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alerta } from '../components/ui';
 import { SkeletonCard } from '../components/ui/Skeleton';
+import { FollowUpPainel } from './dashboard/FollowUpPainel';
 import { PainelOperacoes } from './dashboard/PainelOperacoes';
 import { BarraComAlvo, BarraEmpilhada, Barras, Indicador, Painel, Selo, TituloSecao, type Tom } from './dashboard/blocos';
 import { useAuth } from '../features/auth/AuthProvider';
 import { ApiError, api, getAccessToken } from '../lib/api';
+import { mesPorExtenso } from '../lib/mes';
 import { EVENTOS, conectar } from '../lib/realtime';
 import { COR_STATUS_AGENTE, ESTADO, SERIES, duracao } from '../lib/viz';
 import {
@@ -52,9 +54,6 @@ function estadoDaTaxa(taxa: number | null): { tom: Tom; texto: string } | null {
   if (taxa < TAXA_ATENDIMENTO_ALVO) return { tom: 'atencao', texto: 'Abaixo do alvo' };
   return { tom: 'bom', texto: 'No alvo' };
 }
-
-const mesPorExtenso = (mes: string) =>
-  new Date(`${mes}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 
 export function DashboardsPage() {
   const [dados, setDados] = useState<Indicadores | null>(null);
@@ -272,8 +271,8 @@ export function DashboardsPage() {
               {[
                 { rotulo: 'Novas conversas', valor: dados?.conversas.novasNoPeriodo },
                 { rotulo: 'Mensagens trocadas', valor: dados?.conversas.mensagensNoPeriodo },
-                { rotulo: 'Atribuídas', valor: dados?.conversas.atribuidas },
-                { rotulo: 'Finalizadas', valor: dados?.conversas.finalizadas },
+                { rotulo: 'Atribuídas agora', valor: dados?.conversas.atribuidas },
+                { rotulo: `Finalizadas (${janela.curto})`, valor: dados?.conversas.finalizadasNoPeriodo ?? dados?.conversas.finalizadas },
               ].map((v, i) => (
                 <div key={v.rotulo} className={`flex flex-col gap-0.5 px-5 ${i % 2 === 1 ? 'border-l border-slate-200' : ''} ${i === 2 ? 'lg:border-l lg:border-slate-200' : ''}`}>
                   <dt className="text-[12.5px] text-slate-500">{v.rotulo}</dt>
@@ -438,6 +437,8 @@ export function DashboardsPage() {
       {/* Visao geral dos parceiros, uma metade por operacao (TIM | Starlink).
           A janela de "novos no periodo" e a mesma do seletor acima. */}
       <PainelOperacoes desde={desdeDaJanela} />
+      {/* A Starlink tem o seu na aba Dashboard do Campo Starlink. */}
+      <FollowUpPainel desde={desdeDaJanela} so="TIM" titulo="Follow-up dos parceiros TIM" />
     </div>
   );
 }

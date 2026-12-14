@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 import { prisma, prismaSemIsolamento } from '../src/lib/prisma';
 import { ORGANIZACAO_INICIAL, comOrganizacao } from '../src/lib/tenant';
+import { sincronizarEstrutura } from '../src/modules/esteira/estrutura.service';
 
 // O seed usa o cliente COM isolamento e roda dentro do contexto da organizacao
 // inicial. Usar um cliente cru aqui gravaria linhas com organizacao vazia, e o
@@ -50,8 +51,8 @@ const usuarios: Array<{ nome: string; email: string; senha: string; perfil: Role
         { nome: 'Vendedor 1', email: 'vendedor1@plataforma.local', senha: 'Vendedor@123', perfil: 'COMERCIAL' as Role },
         { nome: 'Vendedor 2', email: 'vendedor2@plataforma.local', senha: 'Vendedor@123', perfil: 'COMERCIAL' as Role },
         { nome: 'Vendedor 3', email: 'vendedor3@plataforma.local', senha: 'Vendedor@123', perfil: 'COMERCIAL' as Role },
-        { nome: 'Agente Um', email: 'agente1@plataforma.local', senha: 'Agente@123', perfil: 'AGENTE' as Role },
-        { nome: 'Agente Dois', email: 'agente2@plataforma.local', senha: 'Agente@123', perfil: 'AGENTE' as Role },
+        { nome: 'Suporte Um', email: 'agente1@plataforma.local', senha: 'Agente@123', perfil: 'SUPORTE' as Role },
+        { nome: 'Suporte Dois', email: 'agente2@plataforma.local', senha: 'Agente@123', perfil: 'SUPORTE' as Role },
       ]),
 ];
 
@@ -60,9 +61,16 @@ async function main() {
 
   for (const u of usuarios) {
     const email = u.email.toLowerCase();
+    const where = { organizacaoId_email: { organizacaoId: ORGANIZACAO_INICIAL, email } };
+    // Conta que ja existe e muda de perfil: as sessoes abertas com o perfil antigo
+    // tem de cair (sessaoVersao). So nesse caso — rodar o seed sem mudar nada nao
+    // pode deslogar ninguem. (Reativar uma conta nao precisa: a desativacao ja
+    // havia encerrado as sessoes.)
+    const existente = await prisma.user.findUnique({ where, select: { perfil: true } });
+    const mudaPerfil = existente !== null && existente.perfil !== u.perfil;
     await prisma.user.upsert({
-      where: { organizacaoId_email: { organizacaoId: ORGANIZACAO_INICIAL, email } },
-      update: { nome: u.nome, perfil: u.perfil, ativo: true },
+      where,
+      update: { nome: u.nome, perfil: u.perfil, ativo: true, ...(mudaPerfil ? { sessaoVersao: { increment: 1 } } : {}) },
       create: { nome: u.nome, email, perfil: u.perfil, senhaHash: await bcrypt.hash(u.senha, 10) },
     });
   }
@@ -89,7 +97,7 @@ async function main() {
     { nome: 'Suporte Tecnico', descricao: 'Chamados tecnicos', canalPadrao: 'WEBCHAT' as const },
   ];
 
-  const agentes = await prisma.user.findMany({ where: { perfil: 'AGENTE' } });
+  const agentes = await prisma.user.findMany({ where: { perfil: 'SUPORTE' } });
 
   for (const f of filas) {
     const fila = await prisma.queue.upsert({ where: { organizacaoId_nome: { organizacaoId: ORGANIZACAO_INICIAL, nome: f.nome } }, update: f, create: f });
@@ -104,7 +112,7 @@ async function main() {
 
   /*
    * Fila de Vendas: leads novos caem aqui, e quem atende e o COMERCIAL, nao o
-   * AGENTE. Politica de escopo ja trata COMERCIAL como participante de conversa
+   * SUPORTE. Politica de escopo ja trata COMERCIAL como participante de conversa
    * (ver `politicaConversas` em lib/politicas.ts) — faltava so ele estar numa
    * fila para a conversa em espera aparecer para ele.
    */
@@ -132,7 +140,7 @@ async function main() {
   } else {
     console.log(`  admin:      ${ADMIN_EMAIL} / ${ADMIN_SENHA}`);
     console.log('  supervisor: supervisor@plataforma.local / Super@123');
-    console.log('  agente:     agente1@plataforma.local / Agente@123');
+    console.log('  suporte:    agente1@plataforma.local / Agente@123  (perfil SUPORTE; e-mail mantido por compatibilidade com os scripts)');
   }
 }
 
@@ -141,9 +149,8 @@ async function main() {
  * oportunidades. Idempotente — pode rodar de novo sem duplicar.
  */
 async function semearCrm() {
-  // Mesmo vocabulario da Esteira (`semearEsteira`, mais abaixo): a operacao e
-  // credenciamento de parceiro, nao venda classica, e as duas telas devem
-  // falar a mesma lingua sobre o mesmo tipo de jornada.
+  // Vocabulario de credenciamento de parceiro, nao de venda classica. As
+  // esteiras TIM/Starlink (`semearEsteira`) tem etapas proprias, do catalogo.
   const estagios = [
     { nome: 'Novo cadastro', probabilidade: 10 },
     { nome: 'Pendencia', probabilidade: 25 },
@@ -199,28 +206,14 @@ async function semearCrm() {
 }
 
 /**
- * Esteira de Credenciamento: funil separado do CRM comercial, usado para
- * acompanhar parceiros do cadastro ate o credenciamento ativo. Idempotente,
- * mesmo shape de `semearCrm` — pipeline diferente, entao funcao propria.
+ * Esteiras TIM e Starlink: so a estrutura (funis, etapas e chaves do catalogo),
+ * nunca parceiros. Idempotente — a mesma sincronizacao da CLI `esteira:estrutura`.
  */
 async function semearEsteira() {
-  // Uma esteira por operacao: o Dashboard divide a tela ao meio, uma metade por funil.
-  const estagiosEsteira = ['Novo cadastro', 'Pendencia', 'Aprovacao', 'Credenciado', 'Ativo'];
-  for (const nome of ['Credenciamento TIM', 'Credenciamento Starlink']) {
-    const funilEsteira = await prisma.funnel.upsert({
-      where: { organizacaoId_nome: { organizacaoId: ORGANIZACAO_INICIAL, nome } },
-      update: {},
-      create: { nome, tipo: 'ESTEIRA' },
-    });
-    for (const [indice, estagio] of estagiosEsteira.entries()) {
-      await prisma.funnelStage.upsert({
-        where: { funilId_ordem: { funilId: funilEsteira.id, ordem: indice + 1 } },
-        update: {},
-        create: { funilId: funilEsteira.id, ordem: indice + 1, nome: estagio },
-      });
-    }
-    console.log(`  funil: ${funilEsteira.nome} (${estagiosEsteira.length} estagios)`);
-  }
+  const r = await sincronizarEstrutura(ORGANIZACAO_INICIAL);
+  console.log(
+    `  esteiras: ${r.funisCriados} funil(is) criado(s), ${r.etapasCriadas} etapa(s) criada(s), ${r.etapasAtualizadas} atualizada(s)`,
+  );
 }
 
 /**

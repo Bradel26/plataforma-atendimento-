@@ -15,7 +15,8 @@
  * `FatosDoCiclo` e regras novas em `decidirAutomatico`, sem mexer no resto.
  */
 
-import { DIA_MS } from './esteira';
+import { chaveConhecida } from '../esteira/catalogo';
+import { DIA_MS, papelDoEstagio } from './esteira';
 
 export const STATUS_CICLO = [
   'NOVO_PARCEIRO',
@@ -39,6 +40,40 @@ export const ETAPAS_IMPLANTACAO = [
 ] as const;
 
 export const CHAVES_ETAPAS = ETAPAS_IMPLANTACAO.map((e) => e.chave) as [string, ...string[]];
+
+type ChaveImplantacao = (typeof ETAPAS_IMPLANTACAO)[number]['chave'];
+
+/**
+ * Etapa da esteira em que o ciclo comeca. Com chave: TIM ao entrar em
+ * Acompanhamento (6 -> 7; Venda liberada ainda nao) e Starlink em Pronto p/
+ * venda (spec 5.1/5.2). Sem chave (funil antigo), o nome decide, como antes.
+ */
+export function estagioIniciaCiclo(estagio: { nome: string; chave: string | null }): boolean {
+  if (chaveConhecida(estagio.chave)) return estagio.chave === 'TIM_ACOMPANHAMENTO' || estagio.chave === 'SL_PRONTO_VENDA';
+  return papelDoEstagio(estagio.nome, estagio.chave) === 'ATIVO';
+}
+
+/**
+ * Decide se o card ganha ciclo. Com chave, so a etapa decide: `situacaoExcecao`
+ * e legado (a migracao o deixa preenchido em quem foi para a saida), e um
+ * desistente reativado ou um Nurture reengajado que chega la precisa do ciclo.
+ * Sem chave (funil antigo), card em excecao continua fora, como antes.
+ */
+export function deveIniciarCiclo(c: { situacaoExcecao: string | null; estagio: { nome: string; chave: string | null } }): boolean {
+  if (chaveConhecida(c.estagio.chave)) return estagioIniciaCiclo(c.estagio);
+  return c.situacaoExcecao === null && estagioIniciaCiclo(c.estagio);
+}
+
+/**
+ * Etapas de implantacao que a esteira ja comprova quando o ciclo nasce (spec 7):
+ * TIM exige treinamento e sistemas liberados para chegar la; a Starlink, treinamento.
+ * O operador nao precisa marca-las de novo.
+ */
+export function etapasComprovadasPelaEsteira(chave: string | null): ChaveImplantacao[] {
+  if (chave?.startsWith('TIM_') && chaveConhecida(chave)) return ['TREINAMENTO', 'LIBERACAO_ACESSO'];
+  if (chave?.startsWith('SL_') && chaveConhecida(chave)) return ['TREINAMENTO'];
+  return [];
+}
 
 /** Mais que isto sem interacao registrada e o parceiro vira SEM_ACOMPANHAMENTO. */
 export const DIAS_SEM_ACOMPANHAMENTO = 30;
@@ -155,3 +190,46 @@ export const PRIORIDADE_ATENCAO: Partial<Record<StatusCiclo, number>> = {
   INATIVO: 3,
   REATIVADO: 4,
 };
+
+export type ProximaAcao = {
+  codigo: 'DEFINIR_RESPONSAVEL' | 'PLANO_DE_RECUPERACAO' | 'RETOMAR_CONTATO' | 'AVALIAR_REATIVACAO' | 'INICIAR_IMPLANTACAO' | 'CONCLUIR_ETAPA' | 'ACOMPANHAR_OBSERVACAO' | 'MANTER_RELACIONAMENTO';
+  texto: string;
+  urgencia: 'ALTA' | 'MEDIA' | 'BAIXA';
+};
+
+/**
+ * Proxima acao SUGERIDA para o consultor, so com o que o CRM comprova (status,
+ * etapas, responsavel). E texto para uma pessoa decidir: nada aqui contata o
+ * parceiro nem cria tarefa sozinho (a tarefa so nasce quando alguem clica).
+ */
+export function proximaAcaoDoCiclo(f: {
+  status: StatusCiclo;
+  semResponsavel: boolean;
+  etapasConcluidas: string[];
+  implantacaoAtrasada: boolean;
+}): ProximaAcao {
+  if (f.semResponsavel) {
+    return { codigo: 'DEFINIR_RESPONSAVEL', texto: 'Definir quem é o responsável por este parceiro', urgencia: 'ALTA' };
+  }
+  const pendente = ETAPAS_IMPLANTACAO.find((e) => !f.etapasConcluidas.includes(e.chave));
+  switch (f.status) {
+    case 'EM_RISCO':
+      return { codigo: 'PLANO_DE_RECUPERACAO', texto: 'Combinar com o parceiro um plano de recuperação', urgencia: 'ALTA' };
+    case 'SEM_ACOMPANHAMENTO':
+      return { codigo: 'RETOMAR_CONTATO', texto: 'Retomar o contato com o parceiro (feito por uma pessoa)', urgencia: 'MEDIA' };
+    case 'INATIVO':
+      return { codigo: 'AVALIAR_REATIVACAO', texto: 'Avaliar se vale tentar a reativação', urgencia: 'BAIXA' };
+    case 'NOVO_PARCEIRO':
+      return {
+        codigo: 'INICIAR_IMPLANTACAO',
+        texto: `Iniciar a implantação${pendente ? `: ${pendente.rotulo}` : ''}`,
+        urgencia: f.implantacaoAtrasada ? 'ALTA' : 'MEDIA',
+      };
+    case 'EM_IMPLANTACAO':
+      return { codigo: 'CONCLUIR_ETAPA', texto: `Concluir a etapa${pendente ? `: ${pendente.rotulo}` : ' pendente'}`, urgencia: 'MEDIA' };
+    case 'REATIVADO':
+      return { codigo: 'ACOMPANHAR_OBSERVACAO', texto: 'Acompanhar o parceiro durante o período de observação', urgencia: 'BAIXA' };
+    default:
+      return { codigo: 'MANTER_RELACIONAMENTO', texto: 'Manter o relacionamento com o parceiro', urgencia: 'BAIXA' };
+  }
+}
