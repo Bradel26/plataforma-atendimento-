@@ -5,9 +5,10 @@ name: Imagem de producao
 # Aqui o GitHub compila o Dockerfile da raiz e publica no GHCR com a tag do
 # commit; o Coolify usa `Dockerfile.producao`, que so baixa essa imagem.
 #
-# O deploy continua manual (Redeploy no Coolify): os runners do GitHub nao
-# alcancam o Coolify desde out/2026. Ordem: push -> este workflow verde ->
-# Redeploy. Redeploy antes da imagem existir falha sem derrubar a producao.
+# O deploy continua manual. Ordem: push -> este workflow verde -> no servidor,
+# `docker pull` da imagem do SHA -> Redeploy no Coolify. Sem o pull antes, o
+# build do Coolify cai com exit 255 ao baixar a imagem ele mesmo. Redeploy antes
+# da imagem existir falha sem derrubar a producao.
 
 on:
   push:
