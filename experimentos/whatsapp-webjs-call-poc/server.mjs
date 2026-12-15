@@ -10,6 +10,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import wwebjs from 'whatsapp-web.js';
 import { RecordingAnalysisQueue } from './analysis-queue.mjs';
+import { LIMITE_SEM_CONEXAO_MS, semConexaoComWhatsapp, sessaoPresa } from './sessao-presa.mjs';
 import { BYTES_POR_SEGUNDO, contarPalavras, dividirEmTrechos, dividirTexto, estimarConfianca, fracaoAtiva, juntarFalas, montarWav } from './analise-chamada.mjs';
 
 const { Client, LocalAuth, MessageMedia } = wwebjs;
@@ -230,6 +231,7 @@ function obterSessao(nome = 'teste-local') {
       ultimoErroDaPagina: null,
       progressoDeCarregamento: null,
       estadoWeb: null,
+      estadoWebDesde: null,
       peers: new Set(),
     };
     sessoes.set(identificador, sessao);
@@ -748,6 +750,7 @@ async function iniciarCliente(nomeSessao = 'teste-local') {
       sessao.ultimoErroDaPagina = null;
       sessao.progressoDeCarregamento = null;
       sessao.estadoWeb = null;
+      sessao.estadoWebDesde = null;
       console.info(`[whatsapp:${sessao.nome}] sessao pronta`);
       setTimeout(() => { if (sessao.client === thisClient) void registrarDiagnosticoVoip(sessao, 'apos ficar pronta'); }, 30_000);
       sessao.status = 'conectado';
@@ -762,7 +765,9 @@ async function iniciarCliente(nomeSessao = 'teste-local') {
     });
     client.on('change_state', (state) => {
       if (sessao.client !== thisClient) return;
-      sessao.estadoWeb = String(state || 'desconhecido');
+      const estado = String(state || 'desconhecido');
+      if (estado !== sessao.estadoWeb) sessao.estadoWebDesde = Date.now();
+      sessao.estadoWeb = estado;
       console.info(`[whatsapp:${sessao.nome}] estado interno do WhatsApp Web: ${sessao.estadoWeb}`);
     });
     client.on('auth_failure', (message) => {
@@ -1048,7 +1053,8 @@ app.get('/api/platform/status', (req, res) => {
 });
 app.get('/api/platform/avatar', async (req, res) => {
   const sessao = obterSessao(req.query.session || 'teste-local');
-  if (!sessao.client || sessao.status !== 'conectado') return res.status(409).json({ error: 'Conecte o WhatsApp pelo Atendimento primeiro.' });
+  // Com o WhatsApp Web fora do ar a busca so gera "sendIq called before startComms".
+  if (semConexaoComWhatsapp(sessao)) return res.status(409).json({ error: 'A linha está sem conexão com o WhatsApp.' });
   const informado = String(req.query.numero || '').trim();
   if (!informado) return res.status(400).json({ error: 'Informe o telefone ou identificador do contato.' });
   try {
@@ -1571,6 +1577,35 @@ async function persistRecording(sessao) {
   await saveWav(`${base}-microfone-atendente.wav`, local);
   broadcast(sessao, { type: 'recordings-ready', data: { ...(info || {}), base, files: [`${base}-audio-completo.wav`, `${base}-audio-remoto.wav`, `${base}-microfone-atendente.wav`].filter((_, index) => [frames > 0, remote.length > 0, local.length > 0][index]) } });
 }
+
+// Fecha o Chrome da linha presa e abre de novo com o login salvo (sem QR). A
+// plataforma recebe "disconnected" agora e "connected" quando autenticar.
+async function reabrirSessaoPresa(sessao) {
+  const client = sessao.client;
+  if (!client || encerrando) return;
+  const minutos = Math.round((Date.now() - sessao.estadoWebDesde) / 60_000);
+  console.warn(`[whatsapp:${sessao.nome}] sessao presa: WhatsApp Web em ${sessao.estadoWeb} ha ${minutos} min com status "conectado"; reabrindo`);
+  sessao.client = null;
+  sessao.status = 'desconectado';
+  sessao.lastError = `WhatsApp Web sem conexão (${sessao.estadoWeb}) há ${minutos} min; reabrindo a sessão.`;
+  sessao.estadoWeb = null;
+  sessao.estadoWebDesde = null;
+  sessao.latestQr = null;
+  encerrarChamadaPendente(sessao);
+  broadcast(sessao, { type: 'status', data: sessao.status });
+  void avisarEstadoNaPlataforma(sessao, 'disconnected', 'O WhatsApp perdeu a conexão; o conector está reabrindo a sessão.');
+  await client.destroy().catch((error) => console.error(`[whatsapp:${sessao.nome}] falha ao fechar sessao presa:`, error));
+  sessao.retryAfter = 0;
+  await iniciarCliente(sessao.nome).catch((error) => console.error(`[whatsapp:${sessao.nome}] falha ao reabrir sessao presa:`, error));
+}
+const reabrindo = new Set();
+setInterval(() => {
+  for (const sessao of sessoes.values()) {
+    if (reabrindo.has(sessao.nome) || !sessaoPresa(sessao)) continue;
+    reabrindo.add(sessao.nome);
+    void reabrirSessaoPresa(sessao).finally(() => reabrindo.delete(sessao.nome));
+  }
+}, Math.min(30_000, LIMITE_SEM_CONEXAO_MS)).unref();
 
 server.listen(PORT, HOST, () => {
   console.log(`POC local: http://${HOST}:${PORT}`);
