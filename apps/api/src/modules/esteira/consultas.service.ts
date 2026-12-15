@@ -52,6 +52,15 @@ export async function whereDoCampo(operacao: Operacao, filtros: FiltrosEsteira, 
   return { AND: [permitidas, meus, whereDosFiltros(operacao, filtros, agora)] };
 }
 
+/**
+ * Escopo da Lista. Starlink: a base inteira, como a lista de empresas do site de
+ * prospecção (lá só o Follow-up e a ficha ficam presos à carteira); abrir a ficha
+ * de outra carteira continua barrado em `carregarVisivel`. TIM: pela carteira.
+ */
+export async function whereDaLista(operacao: Operacao, filtros: FiltrosEsteira, agora: Date): Promise<Where> {
+  return operacao === 'STARLINK' ? whereDoCampo(operacao, filtros, agora, 'BASE') : whereDaConsulta(operacao, filtros, agora);
+}
+
 /** `?meus=1` (ou `true`) → só os cartões de quem pede; o resto, a base inteira. */
 export function escopoDaQuery(query: Record<string, unknown>): EscopoCampo {
   const v = String(query.meus ?? '').toLowerCase();
@@ -214,7 +223,7 @@ export async function lista(
   const orderBy = opcoes.ordenarPor ? ordenacaoDaColuna(operacao, opcoes.ordenarPor, opcoes.direcao) : ORDEM_PADRAO;
   if (!orderBy) throw badRequest('Esta coluna não pode ser ordenada');
   const agora = new Date();
-  const where = await whereDaConsulta(operacao, filtros, agora);
+  const where = await whereDaLista(operacao, filtros, agora);
   const [total, vinculos] = await Promise.all([
     prisma.credenciamento.count({ where }),
     prisma.credenciamento.findMany({
